@@ -109,5 +109,20 @@ partial class Grove{
     }
     ReadWorld(save);
     Check(foxMeat == 2 && pelts == 1, "closing collects completed hunt-only response");
+
+    sent = new Block(2, 25, 1, 0, 3);
+    Frame late = player.Poll(me, sent);
+    Check(late.status == 1, "host accepted edit just before death");
+    Die();
+    Check(EmptyPockets(), "LAN death clears all possessions");
+    using (var game = new Grove()) {
+        game.Mode(DeathMode);
+        game.Respawn();
+        Apply(late);
+        Check(EmptyPockets() && edits[Key(2, 25, 1)] == 0, "late edit updates world without restoring loot");
+        game.Mode(2);
+    }
+    ReadWorld(save);
+    Check(!Dead && EmptyPockets(), "LAN revival does not restore previous inventory");
  }
 }

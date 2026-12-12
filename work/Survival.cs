@@ -6,14 +6,26 @@ partial class Grove {
     static bool Dead { get { return life <= 0; } }
     static byte HealthPoints { get { return (byte)Math.Ceiling(Math.Max(0, life)); } }
 
+    static void LosePossessions() {
+        pim = berries = 0;
+        Array.Clear(bag, 0, bag.Length);
+        gear = 0;
+        toolMode = 0;
+        slot = 1;
+        EmptyLoot();
+        offer = false;
+        result = hint = "";
+    }
+
     static void Die() {
         life = 0;
         vy = swing = 0;
         dig = false;
-        // Cancel unsent input. A request already accepted by the host still gets settled.
-        pending = null;
-        requestedHunt = 0;
-        waitingHunt = huntSent != 0;
+        LosePossessions();
+        // Still apply world updates from an in-flight poll, but never pay or debit a new life.
+        pending = sent = null;
+        requestedHunt = huntSent = 0;
+        waitingHunt = false;
         outbound.Clear();
         Save();
     }
@@ -49,25 +61,27 @@ partial class Grove {
         if (max <= 3) for (int i = 1; i < max; i++) Box(g, dark, x + w * i / max - 1, y, 2, h);
     }
 
-    static void QuarryPanel(Graphics g, Critter target) {
-        int max = Critter.MaxHealth(target.kind);
-        Box(g, panel, 512, 379, 256, 54);
-        TextAt(g, Species(target.kind) + "  " + target.health + " / " + max, 526, 385, 17, white);
-        TextAt(g, waitingHunt ? "판정 중" : age < huntAt ? "다음 공격 준비" : "좌클릭 사냥",
-               643, 385, 16, gold);
-        HealthBar(g, 528, 416, 224, 8, target.health, max);
+    static void HuntPrompt(Graphics g) {
+        string prompt = waitingHunt ? "판정 중" : age < huntAt ? "다음 공격 준비" : "좌클릭 사냥";
+        Box(g, panel, 562, 379, 156, 36);
+        TextAt(g, prompt, 582, 385, 17, gold);
     }
 
-    static void WoundedAnimals(Graphics g, Critter target) {
+    static void AnimalHealth(Graphics g, Critter target) {
         foreach (Critter c in fauna) {
             int max = Critter.MaxHealth(c.kind);
-            if (c == target || c.health >= max) continue;
+            if (max == 0) continue;
             P3 body = ScreenAt(c.x, c.y + .4, c.z);
             if (body.d < .4 || body.d > 12 || body.x < 0 || body.x >= W || body.y < 0 || body.y >= B) continue;
-            // Use the visible model, so the indicator never reveals an animal behind a wall.
-            if (actorPixels[(int)body.y * W + (int)body.x] != c.id) continue;
-            P3 top = ScreenAt(c.x, c.y + 1.22, c.z);
-            HealthBar(g, (float)(top.x * 1280 / W) - 33, (float)(top.y * 720 / B) - 8, 66, 6, c.health, max);
+            // Unaimed animals need a visible body pixel. Never reveal them through walls.
+            if (c != target && actorPixels[(int)body.y * W + (int)body.x] != c.id) continue;
+            P3 top = ScreenAt(c.x, c.y + 1.2, c.z);
+            float x = (float)Math.Max(4, Math.Min(1168, top.x * 1280 / W - 54));
+            float y = (float)Math.Max(5, Math.Min(671, top.y * 720 / B - 44));
+            Box(g, panel, x, y, 108, 42);
+            TextAt(g, Species(c.kind) + "   " + c.health + " / " + max, x + 12, y + 3, 15,
+                   c == target ? gold : white);
+            HealthBar(g, x + 9, y + 28, 90, 8, c.health, max);
         }
     }
 
@@ -82,7 +96,7 @@ partial class Grove {
         TextAt(g, "생명이 다했습니다", 395, 252, 39, white);
         TextAt(g, "생명  0 / 100", 398, 322, 17, white);
         HealthBar(g, 533, 331, 348, 10, 0, 100);
-        TextAt(g, "가방과 PIM을 유지한 채 출발지에서 부활할 수 있습니다.", 398, 367, 17, gold);
+        TextAt(g, "PIM과 모든 소지품을 잃었습니다. 출발지에서 부활합니다.", 398, 367, 17, gold);
         Box(g, Color.FromArgb(26, 128, 111), ReviveButton.X, ReviveButton.Y, ReviveButton.Width, ReviveButton.Height);
         TextAt(g, "부활하기    Enter", 437, 441, 19, white);
         Box(g, slate, LobbyButton.X, LobbyButton.Y, LobbyButton.Width, LobbyButton.Height);

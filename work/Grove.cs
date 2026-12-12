@@ -216,6 +216,7 @@ partial class Grove : Form {
  TextAt(g,"해가 지기 전에 나무 3개와 돌 2개로 불을 피우세요.",82,299,20,white);
  Box(g,Color.FromArgb(178,98,38),84,374,316,66);Box(g,Color.FromArgb(255,181,76),84,369,316,64);
  TextAt(g,mode==2||saved?"이어서 탐험하기   Enter":"숲으로 들어가기   Enter",109,385,22,white);
+ TextAt(g,"사망하면 PIM과 모든 소지품을 잃습니다.",82,452,17,Color.Salmon);
  TextAt(g,"WASD  이동     Shift  달리기     Space  점프     마우스  시점",82,494,17,white);
  TextAt(g,"좌클릭  사냥    길게 눌러 채집    우클릭  설치    1–6  선택    F  모닥불",82,528,17,white);
  TextAt(g,"I  가방·제작    E  열매    G  쉼터    M  지도    F5  시점    F11  전체 화면",82,562,17,white);
@@ -246,7 +247,7 @@ partial class Grove : Form {
  TextAt(g,"노랑  내 위치    /    빨강  전망탑    /    M  닫기",368,616,19,white);
  }else{
  Critter quarry=Quarry();
- Weather(g);WoundedAnimals(g,quarry);if(!external)Hands(g);Badge(g);Box(g,panel,24,22,273,114);Mascot(g,32,42,4);
+ Weather(g);AnimalHealth(g,quarry);if(!external)Hands(g);Badge(g);Box(g,panel,24,22,273,114);Mascot(g,32,42,4);
  TextAt(g,"솔     "+pim+" PIM",111,30,20,gold);
  TextAt(g,"생명 "+HealthPoints+"   체온 "+(int)heat,111,58,17,white);
  HealthBar(g,112,85,165,8,HealthPoints,100);
@@ -263,7 +264,7 @@ partial class Grove : Form {
  if(danger)TextAt(g,"서리귀 접근  ·  불빛을 찾으세요",482,119,21,Color.Salmon);
  var cross=g.Save();g.TranslateTransform((float)aimU-640,(float)aimV-360);
  Box(g,white,629,359,23,3);Box(g,white,639,349,3,23);
- if(quarry!=null)QuarryPanel(g,quarry);
+ if(quarry!=null)HuntPrompt(g);
  else if(hit!=0)TextAt(g,names[hit],615,382,16,white);
  if(progress>0)Box(g,gold,594,410,(float)progress*92,5);
  g.Restore(cross);if(until>age){Box(g,panel,360,544,560,42);TextAt(g,msg,376,551,18,gold);}

@@ -146,6 +146,7 @@ partial class Grove {
             EmptyLoot();
             rabbitMeat = rabbit; foxMeat = fox; fluff = fur; pelts = leather;
             roast = cooked; stew = soup; lining = insulated;
+            if (Dead) LosePossessions();
             edits = changes;
             FreshWild();
             saved = true;

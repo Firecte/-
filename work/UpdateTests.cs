@@ -34,6 +34,7 @@ partial class Grove {
  ResetPlay();mode=1;Stream();Wildlife(0);
  using(var game=new Grove()){
  var rabbit=fauna.Find(c=>c.kind==1);AimAt(rabbit);Render();Check(Quarry()!=null,"visible rabbit");
+ Shot("animal-health");
  var click=new MouseEventArgs(MouseButtons.Left,1,100,100,0);
  game.OnMouseDown(click);
  Check(!dig&&rabbit.health==1&&rabbitMeat==0&&fluff==0,"first rabbit hit wounds without loot");
@@ -83,9 +84,18 @@ partial class Grove {
  System.Threading.Thread.Sleep(710);
  Check(!a.Poll(hunter,null,null,rabbit.id).strike.Hit,"duplicate hunt rejected after cooldown");
  }
+ static bool EmptyPockets(){
+ return pim==0&&berries==0&&Array.TrueForAll(bag,item=>item==0)&&gear==0&&toolMode==0&&
+ rabbitMeat==0&&foxMeat==0&&fluff==0&&pelts==0&&roast==0&&stew==0&&!lining&&!offer;
+ }
  static void DeathTests(){
  link=null;ResetPlay();mode=1;Stream();
- age=115;next=150;X=3.5;Z=-2.5;heat=0;life=.05;bag[2]=7;pim=80;gear=3;
+ age=115;next=150;X=3.5;Z=-2.5;heat=0;life=.05;
+ for(int i=1;i<bag.Length;i++)bag[i]=i;
+ pim=80;gear=3;toolMode=2;berries=5;offer=true;
+ rabbitMeat=foxMeat=fluff=pelts=roast=stew=1;lining=true;
+ Put(-2,25,3,0);
+ Save();
  Check(HealthPoints==1,"positive health never shown as zero");
  using(var game=new Grove()){
  frameCheck=true;
@@ -95,24 +105,25 @@ partial class Grove {
  Check(mode==DeathMode,"frame loop opens death screen");
  }
  Check(Dead&&life==0&&Me("SOL").health==0,"zero health is death, not automatic respawn");
+ Check(EmptyPockets(),"death clears all PIM, items, tools, food and worn lining");
  double stopped=age;
  Tick(1);
  Check(age==stopped&&X==3.5,"dead player simulation is paused");
  Join(null);
  using(var game=new Grove()){
  game.Mode(1);
- Check(mode==DeathMode&&Dead,"death persists on re-entry");
+ Check(mode==DeathMode&&Dead&&EmptyPockets(),"death and item loss persist on re-entry");
  Shot("death");
  game.OnKeyDown(new KeyEventArgs(Keys.Escape));
  game.OnKeyDown(new KeyEventArgs(Keys.E));
  game.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,100,100,0));
- Check(mode==DeathMode&&Dead&&!dig&&berries==2,"normal controls cannot bypass death");
+ Check(mode==DeathMode&&Dead&&!dig&&EmptyPockets(),"normal controls cannot bypass death");
  game.OnKeyDown(new KeyEventArgs(Keys.Enter));
  Check(mode==1&&life==100&&heat==100&&X==.5&&Z==.5&&age==180,"explicit revival at dawn");
  game.Mode(2);
  }
  Join(null);
- Check(!Dead&&bag[2]==7&&pim==80&&gear==3,"revival preserves inventory and is saved");
+ Check(!Dead&&EmptyPockets()&&vox[I(-2,25,3)]==0,"revival saves empty inventory but keeps world changes");
  using(var game=new Grove()){
  Die();game.Mode(DeathMode);
  game.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,game.ClientSize.Width*515/1280,game.ClientSize.Height*455/720,0));
