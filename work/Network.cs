@@ -112,7 +112,15 @@ class Realm {
  if(r.BaseStream.Position!=r.BaseStream.Length)throw new IOException("월드 기록이 손상됐습니다.");
  }
  log.AddRange(latest.Values);foreach(var b in latest.Values)simulation.Change(b.Key,b.m);
- socket=new TcpListener(addr,Net.port+i);socket.ExclusiveAddressUse=true;socket.Start(20);
+ socket=new TcpListener(addr,Net.port+i);
+ #if TEST
+ // Mono on Unix keeps closed loopback connections in TIME_WAIT between test hosts.
+ if(Environment.OSVersion.Platform==PlatformID.Unix&&IPAddress.IsLoopback(addr))
+     socket.Server.SetSocketOption(SocketOptionLevel.Socket,SocketOptionName.ReuseAddress,true);
+ else
+ #endif
+     socket.ExclusiveAddressUse=true;
+ socket.Start(20);
  Task.Run((Action)Listen);
  }
  public void Stop(){socket.Stop();}
@@ -163,8 +171,9 @@ class Realm {
  }
  frame.cues.AddRange(sounds[id]);sounds[id].Clear();
  if(b!=null&&cursor>=0){
- Block prev;bool valid=Math.Abs(p.x-b.x-.5)<7&&Math.Abs(p.y-b.y)<8&&Math.Abs(p.z-b.z-.5)<7&&((b.m==0)!=(b.old==0));
- if(latest.TryGetValue(b.Key,out prev)&&prev.m!=b.old)valid=false;
+ bool valid=Math.Abs(p.x-b.x-.5)<7&&Math.Abs(p.y-b.y)<8&&Math.Abs(p.z-b.z-.5)<7&&((b.m==0)!=(b.old==0));
+ // Routes includes the generated terrain and every accepted edit, including air.
+ if(valid&&simulation.routes.At(b.x,b.y,b.z)!=b.old)valid=false;
  if(b.m!=0)foreach(var q in players.Values)if(Math.Abs(q.x-b.x-.5)<.78&&Math.Abs(q.z-b.z-.5)<.78&&q.y<b.y+1&&q.y+1.74>=b.y)valid=false;
  if(valid&&latest.Count<250000){
  using(var outp=new BinaryWriter(new FileStream(file,FileMode.Append,FileAccess.Write,FileShare.Read)))b.Write(outp);
@@ -212,7 +221,7 @@ class Link : IDisposable {
  public Frame Poll(Peer p,Block change,Cue[] events=null,int quarry=0){
  using(var ms=new MemoryStream()){
  var t=new BinaryWriter(ms);p.Write(t);t.Write(quarry);t.Write(change!=null);if(change!=null)change.Write(t);t.Write((byte)(events==null?0:events.Length));if(events!=null)foreach(Cue cue in events)cue.Write(t);ms.WriteTo(w.BaseStream);}
- Frame f=new Frame();f.time=r.ReadDouble();f.status=r.ReadByte();f.hunted=r.ReadByte();if(f.hunted>2)throw new InvalidDataException();
+ Frame f=new Frame();f.time=r.ReadDouble();f.status=r.ReadByte();f.hunted=r.ReadByte();if(f.status>2||f.hunted>2)throw new InvalidDataException();
  if(!(f.time>=0&&f.time<1e10))throw new InvalidDataException();
  int n=r.ReadByte();if(n>96)throw new InvalidDataException();while(n-->0)f.wild.Add(Critter.Read(r));
  n=r.ReadByte();if(n>16)throw new InvalidDataException();

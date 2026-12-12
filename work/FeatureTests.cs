@@ -61,6 +61,12 @@ partial class Grove {
  Frame f=b.Poll(guest,null);Frame g=a.Poll(me,null);
  Check(f.wild.Count>=2&&g.wild[0].id==f.wild[0].id&&g.peers[0].run>.99&&g.peers[0].tool==2,"shared animals, tool and sprint");
  Apply(g);Interpolate(.21);Shot("online");
+ sent=new Block(3,25,3,0,2);
+ Frame stale=a.Poll(me,sent);
+ Apply(stale);
+ Check(stale.status==2&&bag[2]==0&&bag[3]==0&&!File.Exists(save),"initial material mismatch gives no reward");
+ Check(a.Poll(me,new Block(3,25,3,2,0)).status==2,"cannot build over natural terrain");
+ Check(b.Poll(guest,null).changes.Count==0,"rejected edits are not broadcast");
  var edit=new Block(2,25,1,16,0);
  Check(a.Poll(me,edit).status==1&&b.Poll(guest,null).changes.Exists(v=>v.m==16),"shared bench");
  Check(a.Poll(me,new Block(2,25,1,0,16)).status==1,"recover bench");

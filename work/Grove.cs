@@ -341,7 +341,15 @@ partial class Grove : Form {
  protected override void OnMouseUp(MouseEventArgs e){dig=false;FinishDrag();}
  protected override void OnMouseWheel(MouseEventArgs e){slot=(slot+5-Math.Sign(e.Delta))%6+1;}
  protected override void OnDeactivate(EventArgs e){if(mode==1){Save();Mode(2);}else if(mode==6){FinishDrag();}base.OnDeactivate(e);}
- protected override void OnFormClosing(FormClosingEventArgs e){animate=false;timer.Stop();if(poll!=null&&sent!=null){try{if(poll.Wait(600))Apply(poll.Result);}catch{}}if(mode!=0)Save();Mode(0);timer.Dispose();base.OnFormClosing(e);}
+ protected override void OnFormClosing(FormClosingEventArgs e){
+ animate=false;timer.Stop();
+ if(poll!=null&&(sent!=null||huntSent!=0)){
+ try{if(poll.Wait(600))Apply(poll.Result);}
+ catch(AggregateException ex){Debug.WriteLine(ex.GetBaseException().Message);}
+ }
+ if(mode!=0)Save();
+ Mode(0);timer.Dispose();base.OnFormClosing(e);
+ }
  Timer timer=new Timer();
  Grove(){
  Text="불씨의 숲  |  Ember Grove 1.4";DoubleBuffered=true;ResizeRedraw=true;StartPosition=FormStartPosition.CenterScreen;

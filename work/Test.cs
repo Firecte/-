@@ -50,6 +50,7 @@ partial class Grove{
  mode=4;Shot("map");mode=1;
  until=0;X=10.5;Z=28.5;Y=33;angle=-.54;pitch=-.27;serverTime=50;Stream();Fire();Shot("tower");X=-18;Z=57;Y=42;angle=2.6;pitch=-.42;Stream();Shot("summit");
  X=.5;Y=25;Z=.5;Save();
+ RewardChecks(third);
  }
  Thread.Sleep(250);hub.Stop();Thread.Sleep(150);hub=new Hub(ip);
  using(var t=new Link(ip,0,"Sol",Net.Identity("SOL"))){Join(t);Check(warm&&edits.Count==7&&bag[3]==0,"restart");using(var game=new Grove()){game.timer.Stop();mode=1;using(var other=new Link(ip,0,"BORA",b)){other.Poll(new Peer("BORA",.9,25,5.4),null);for(int i=0;i<25;i++){game.Pump();Thread.Sleep(20);}Check(peers.Count==1&&peers[0].z==5.4,"live game polling");}}}
@@ -62,11 +63,44 @@ partial class Grove{
  }
  hub.Stop();
  }
+
+ static void RewardChecks(Link player) {
+    Join(player);
+    var rabbit = fauna.Find(c => c.kind == 1);
+    var hunter = new Peer(player.id, rabbit.x, rabbit.y, rabbit.z - 1.45);
+    sent = new Block(1, 25, 4, 0, 7);
+    huntSent = rabbit.id;
+    waitingHunt = true;
+    Frame both = player.Poll(hunter, sent, null, huntSent);
+    Check(both.status == 1 && both.hunted == 1, "hunt and harvest accepted together");
+    Apply(both);
+    Apply(both);
+    Check(berries == 4 && rabbitMeat == 1 && fluff == 1 && !waitingHunt,
+          "one payout per confirmed request");
+    ReadWorld(save);
+    Check(berries == 4 && rabbitMeat == 1 && fluff == 1 && edits.Count == 0,
+          "combined payout persisted without local realm edits");
+
+    Peer me = player.spawn;
+    sent = new Block(3, 25, 3, 0, 3);
+    Apply(player.Poll(me, sent));
+    ReadWorld(save);
+    Check(bag[3] == 1, "confirmed harvest saved immediately");
+    sent = new Block(2, 25, 1, 3, 0);
+    Apply(player.Poll(me, sent));
+    ReadWorld(save);
+    Check(bag[3] == 0, "confirmed placement saved immediately");
+
+    var fox = player.Poll(me, null).wild.Find(c => c.kind == 2);
+    hunter = new Peer(player.id, fox.x, fox.y, fox.z - 1.45);
+    huntSent = fox.id;
+    waitingHunt = true;
+    poll = System.Threading.Tasks.Task.FromResult(player.Poll(hunter, null, null, huntSent));
+    using (var game = new Grove()) {
+        mode = 1;
+        game.OnFormClosing(new FormClosingEventArgs(CloseReason.UserClosing, false));
+    }
+    ReadWorld(save);
+    Check(foxMeat == 2 && pelts == 1, "closing collects completed hunt-only response");
+ }
 }
-
-
-
-
-
-
-

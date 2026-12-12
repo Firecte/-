@@ -10,7 +10,7 @@ partial class Grove {
  static void Loot(int kind){
  if(kind==1){rabbitMeat++;fluff++;Note("토끼고기 +1    부드러운 털 +1    ·    I 전리품");}
  if(kind==2){foxMeat+=2;pelts++;Note("여우고기 +2    여우 가죽 +1    ·    I 전리품");}
- Stage.Success(kind);Save();
+ Stage.Success(kind);
  }
  static void Meal(int id,bool quick){
  if(id==4){

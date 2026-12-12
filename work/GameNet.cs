@@ -19,18 +19,27 @@ partial class Grove {
  static float[] depth=new float[480*270];
  [ThreadStatic]static float rayDist;
  static void Apply(Frame f){
- serverTime=f.time;SmoothWild(f.wild);if(huntSent!=0){HuntResult(f.hunted);huntSent=0;}UpdatePeers(f.peers);Hear(f);
+ serverTime=f.time;SmoothWild(f.wild);UpdatePeers(f.peers);Hear(f);
+ bool progressChanged=false;
  foreach(var b in f.changes){
  edits[b.Key]=b.m;
  if(cx!=int.MinValue&&b.x>=cx*16-128&&b.x<cx*16+128&&b.z>=cz*16-128&&b.z<cz*16+128)vox[I(b.x,b.y,b.z)]=b.m;
  }
  if(sent!=null){
  if(f.status==1){
+ progressChanged=true;
  if(sent.m==0)Reward(sent.old);
  else{BlockSound(sent,true);bag[Item(sent.m)]--;if(sent.m==5)Note("모닥불을 피웠어요");}
  }else Note("다른 탐험가와 겹쳐서 변경할 수 없어요");
  sent=null;
  }
+ if(huntSent!=0){
+ huntSent=0;
+ HuntResult(f.hunted);
+ if(f.hunted!=0)progressChanged=true;
+ }
+ // One host reply may acknowledge both actions. Persist the complete result once.
+ if(progressChanged)Save();
  }
  void Pump(){
  if(link==null)return;

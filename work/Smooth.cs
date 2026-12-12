@@ -33,7 +33,8 @@ partial class Grove {
  var t=new Thread(FrameLoop);t.IsBackground=true;t.Name="Ember Grove pacing";t.Start();
  }
  void FrameLoop(){
- IntPtr h=CreateWaitableTimerEx(IntPtr.Zero,null,2,0x1F0003);
+ IntPtr h=Environment.OSVersion.Platform==PlatformID.Win32NT
+     ? CreateWaitableTimerEx(IntPtr.Zero,null,2,0x1F0003) : IntPtr.Zero;
  try{
  double due=watch.Elapsed.TotalSeconds;
  MethodInvoker paint=delegate{

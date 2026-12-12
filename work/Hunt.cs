@@ -51,7 +51,7 @@ partial class Grove {
  if(waitingHunt||age<huntAt)return;
  Critter target=Quarry();if(target==null){Note("가까이 있는 토끼나 여우를 조준하세요.");return;}
  huntAt=age+.7;
- if(link==null){byte n=localWild.Hunt(Me("SOL"),target.id,age);HuntResult(n);if(n>0)fauna.Remove(target);}
+ if(link==null){byte n=localWild.Hunt(Me("SOL"),target.id,age);HuntResult(n);if(n>0){fauna.Remove(target);Save();}}
  else{requestedHunt=target.id;waitingHunt=true;}
  }
 }
