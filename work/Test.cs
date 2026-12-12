@@ -21,7 +21,7 @@ partial class Grove{
  switch(args[1]){
  case "pace":Paced();return;
  case "tour":Tour();return;
- case "features":FeatureTests();UpdateTests();RecoveryTests();return;
+ case "features":FeatureTests();UpdateTests();RecoveryTests();DeathTests();return;
  case "watch":Watch();return;
  }
  }
@@ -68,11 +68,13 @@ partial class Grove{
     Join(player);
     var rabbit = fauna.Find(c => c.kind == 1);
     var hunter = new Peer(player.id, rabbit.x, rabbit.y, rabbit.z - 1.45);
+    Check(player.Poll(hunter, null, null, rabbit.id).strike.remaining == 1, "nonlethal network hit");
+    Thread.Sleep(710);
     sent = new Block(1, 25, 4, 0, 7);
     huntSent = rabbit.id;
     waitingHunt = true;
     Frame both = player.Poll(hunter, sent, null, huntSent);
-    Check(both.status == 1 && both.hunted == 1, "hunt and harvest accepted together");
+    Check(both.status == 1 && both.strike.Killed && both.strike.kind == 1, "hunt and harvest accepted together");
     Apply(both);
     Apply(both);
     Check(berries == 4 && rabbitMeat == 1 && fluff == 1 && !waitingHunt,
@@ -93,6 +95,11 @@ partial class Grove{
 
     var fox = player.Poll(me, null).wild.Find(c => c.kind == 2);
     hunter = new Peer(player.id, fox.x, fox.y, fox.z - 1.45);
+    for (int hp = 2; hp >= 1; hp--) {
+        Thread.Sleep(710);
+        Check(player.Poll(hunter, null, null, fox.id).strike.remaining == hp, "shared fox HP " + hp);
+    }
+    Thread.Sleep(710);
     huntSent = fox.id;
     waitingHunt = true;
     poll = System.Threading.Tasks.Task.FromResult(player.Poll(hunter, null, null, huntSent));

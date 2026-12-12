@@ -8,8 +8,8 @@ partial class Grove {
  static void EmptyLoot(){rabbitMeat=foxMeat=fluff=pelts=roast=stew=painting=0;lining=lootPage=false;}
  static int FreshFood(){return rabbitMeat+foxMeat;}
  static void Loot(int kind){
- if(kind==1){rabbitMeat++;fluff++;Note("토끼고기 +1    부드러운 털 +1    ·    I 전리품");}
- if(kind==2){foxMeat+=2;pelts++;Note("여우고기 +2    여우 가죽 +1    ·    I 전리품");}
+ if(kind==1){rabbitMeat++;fluff++;Note("토끼 사냥 성공   ·   토끼고기 +1    부드러운 털 +1");}
+ if(kind==2){foxMeat+=2;pelts++;Note("여우 사냥 성공   ·   여우고기 +2    여우 가죽 +1");}
  Stage.Success(kind);
  }
  static void Meal(int id,bool quick){
@@ -51,7 +51,7 @@ partial class Grove {
  }
  static void LootUI(Graphics g){
  Box(g,Color.FromArgb(128,5,18,26),0,0,1280,720);Box(g,dark,82,48,1116,624);Box(g,teal,82,48,1116,5);
- TextAt(g,"사냥 전리품",115,78,34,white);TextAt(g,"생명 "+(int)life+"   체온 "+(int)heat,355,94,18,gold);
+ TextAt(g,"사냥 전리품",115,78,34,white);TextAt(g,"생명 "+HealthPoints+"   체온 "+(int)heat,355,94,18,gold);
  Box(g,slate,925,76,227,50);TextAt(g,"←  가방과 제작",957,88,19,teal);
  TextAt(g,"생고기",117,150,19,teal);TextAt(g,warm?"모닥불 근처 · 조리 가능":"모닥불이 필요합니다",329,152,16,gold);
  TextAt(g,"보관한 요리",645,150,19,teal);
@@ -69,7 +69,7 @@ partial class Grove {
  for(int i=4;i<=5;i++){int x=145+(i-4)*310;MeatIcon(g,x,481,i);TextAt(g,text[i]+"    "+count[i]+" / 1",x+67,483,19,white);}
  Box(g,!lining&&fluff>0&&pelts>0?Color.Teal:dark,905,472,211,54);
  TextAt(g,lining?"착용 중":"제작 · 착용",958,486,18,gold);
- TextAt(g,hint==""?"동물에 조준점을 맞추고 왼쪽 버튼을 한 번 클릭하세요.":hint,118,595,17,gold);
+ TextAt(g,hint==""?"조준 후 좌클릭으로 사냥하세요. 토끼는 2회, 여우는 3회 적중해야 합니다.":hint,118,595,17,gold);
  TextAt(g,"I  또는  Esc  닫기",974,595,16,white);
  }
  static void LootClick(int x,int y){

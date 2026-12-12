@@ -80,7 +80,7 @@ partial class Grove {
  if(lootPage){LootUI(g);return;}
  Box(g,Color.FromArgb(128,5,16,26),0,0,1280,720);Box(g,dark,82,48,1116,624);
  Box(g,teal,82,48,1116,5);TextAt(g,"탐험 가방",115,79,34,white);
- TextAt(g,"생명 "+(int)life+"     체온 "+(int)heat+"     "+pim+" PIM",313,94,17,gold);
+ TextAt(g,"생명 "+HealthPoints+"     체온 "+(int)heat+"     "+pim+" PIM",313,94,17,gold);
  TextAt(g,"제작",622,79,34,white);TextAt(g,Bench()?"●  작업대 연결됨":"○  작업대 범위 밖",962,92,17,Bench()?teal:gold);
  TextAt(g,"블록 선택    /    1 – 6",116,155,18,teal);
  TextAt(g,"왼쪽을 눌러 목표 추적    /    오른쪽 버튼으로 제작",622,145,17,teal);
