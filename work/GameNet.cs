@@ -19,7 +19,7 @@ partial class Grove {
  static float[] depth=new float[480*270];
  [ThreadStatic]static float rayDist;
  static void Apply(Frame f){
- serverTime=f.time;UpdatePeers(f.peers);Hear(f);
+ serverTime=f.time;fauna=f.wild;UpdatePeers(f.peers);Hear(f);
  foreach(var b in f.changes){
  edits[b.Key]=b.m;
  if(cx!=int.MinValue&&b.x>=cx*16-128&&b.x<cx*16+128&&b.z>=cz*16-128&&b.z<cz*16+128)vox[I(b.x,b.y,b.z)]=b.m;
@@ -27,7 +27,7 @@ partial class Grove {
  if(sent!=null){
  if(f.status==1){
  if(sent.m==0)Reward(sent.old);
- else{BlockSound(sent,true);bag[sent.m]--;if(sent.m==5)Note("모닥불을 피웠어요");}
+ else{BlockSound(sent,true);bag[Item(sent.m)]--;if(sent.m==5)Note("모닥불을 피웠어요");}
  }else Note("다른 탐험가와 겹쳐서 변경할 수 없어요");
  sent=null;
  }
@@ -35,7 +35,7 @@ partial class Grove {
  void Pump(){
  if(link==null)return;
  if(poll!=null&&poll.IsCompleted){
- try{Apply(poll.GetAwaiter().GetResult());poll=null;if(mode==4)Invalidate();}
+ try{Apply(poll.GetAwaiter().GetResult());poll=null;if(mode==4||mode==5)Invalidate();}
  catch{timer.Stop();Mode(2);MessageBox.Show(this,"호스트 연결이 끊겼습니다. 입장 화면으로 돌아갑니다.");Close();return;}
  }
  if(poll==null&&watch.Elapsed.TotalSeconds>=nextPoll){
@@ -44,9 +44,9 @@ partial class Grove {
  }
  }
  static void ResetPlay(){
- ClearMotion();
+ ClearMotion();FreshWild();third=false;gear=0;toolMode=0;hint="";Ambience.playing=false;
  X=Z=.5;Y=25;angle=vy=age=until=progress=0;pitch=-.055;life=heat=100;seed=4589;ground=true;
- bag=new int[6];slot=1;berries=2;pim=30;round=0;next=30;offer=hasFire=warm=saved=dig=false;
+ bag=new int[7];slot=1;berries=2;pim=30;round=0;next=30;offer=hasFire=warm=saved=dig=false;
  edits.Clear();cx=int.MinValue;cz=0;keys.Clear();mode=0;pending=sent=null;poll=null;nextPoll=0;peers.Clear();save=Path.Combine(folder,"world.dat");
  }
  static void Join(Link l){
@@ -64,27 +64,7 @@ partial class Grove {
  edits.Clear();Apply(l.Poll(Me(l.id),null));
  }
  Stream();while(Y<78&&Solid(X,Y,Z))Y++;
- Fire();Render();
- }
- static Color[] skin={Color.FromArgb(21,44,51),Color.FromArgb(255,251,232),Color.Peru,Color.Coral,Color.Teal,Color.FromArgb(255,209,121),Color.LightSeaGreen};
- static void People(Graphics g){
- List<Peer> group=new List<Peer>(peers);
- group.Sort((a,b)=>((b.x-X)*(b.x-X)+(b.z-Z)*(b.z-Z)).CompareTo((a.x-X)*(a.x-X)+(a.z-Z)*(a.z-Z)));
- foreach(Peer p in group){
- double dx=p.x-X,dz=p.z-Z,dy=p.y+.9-Y-1.55;
- double ahead=dx*si+dz*co,d=ahead*cp+dy*sp;
- if(d<.84||d>70)continue;
- float scale=(float)(1280/1.65/d);
- int u=(int)(640+(dx*co-dz*si)*scale),v=(int)(360-(dy*cp-ahead*sp)*scale);
- if(u<0||u>=1280||v<0||v>=720||depth[(v*B/720)*W+u*W/1280]<d-.25)continue;
- int size=Math.Min(28,Math.Max(1,(int)(scale*1.8/17+.5)));
- Partner(g,p,u,v,size,d);
- int tw=p.id.Length*18+22,top=Math.Max(3,v-size*9-38);
- Box(g,panel,u-tw/2,top,tw,31);
- using(Font ft=new Font("Malgun Gothic",17,FontStyle.Bold,GraphicsUnit.Pixel)){
- var sf=new StringFormat();sf.Alignment=StringAlignment.Center;
- g.DrawString(p.id,ft,Brushes.White,new PointF(u,top+3),sf);sf.Dispose();}
- }
+ Fire();Wildlife(0);Render();
  }
  static void Badge(Graphics g){
  if(link==null)return;
@@ -119,7 +99,7 @@ partial class Grove {
  selected=id;for(int i=0;i<3;i++){tabs[i].BackColor=i==id?mint:Color.FromArgb(40,72,79);tabs[i].ForeColor=i==id?ink:white;}
  }
  public Gate(){
- Text="불씨의 숲    /    Multiplayer 1.2";DoubleBuffered=true;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+ Text="불씨의 숲    /    Multiplayer 1.3";DoubleBuffered=true;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
  ClientSize=new Size(1024,608);
  string old="",ip="127.0.0.1";try{string[] prefs=File.ReadAllLines(Path.Combine(Net.root,"last.txt"));old=prefs[0];ip=prefs[1];}catch{}
  Field(name,64,211,217,old);name.MaxLength=12;Field(address,301,211,234,ip);address.MaxLength=15;
@@ -155,7 +135,7 @@ partial class Grove {
  protected override void OnPaint(PaintEventArgs e){
  var g=e.Graphics;g.InterpolationMode=InterpolationMode.NearestNeighbor;g.DrawImage(bmp,0,0,1080,608);
  Box(g,ink,0,0,596,608);
- TextAt(g,"E M B E R   G R O V E     /     M U L T I P L A Y E R    1.2",62,44,14,mint);
+ TextAt(g,"E M B E R   G R O V E     /     M U L T I P L A Y E R    1.3",62,44,14,mint);
  TextAt(g,"불씨의 숲",58,67,51,white);
  TextAt(g,"처음 쓰는 아이디는 이 Windows 계정에 연결됩니다.",63,145,15,white);
  TextAt(g,"아이디   2 ~ 12자",63,183,14,gold);TextAt(g,"호스트 IPv4 주소",300,183,14,gold);
@@ -166,7 +146,7 @@ partial class Grove {
  class ServerPanel:Form {
  Hub hub;ComboBox ips=new ComboBox();Label state=new Label();Button start=new Button();Timer timer=new Timer();
  public ServerPanel(){
- Text="Ember Grove  /  호스트 1.2";BackColor=panelColor();ForeColor=white;ClientSize=new Size(536,334);FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+ Text="Ember Grove  /  호스트 1.3";BackColor=panelColor();ForeColor=white;ClientSize=new Size(536,334);FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
  Font=new Font("Malgun Gothic",15,FontStyle.Bold,GraphicsUnit.Pixel);
  var label=new Label{Text="접속 주소를 선택하세요. 127.0.0.1은 이 PC 전용입니다.",Bounds=new Rectangle(26,24,490,35)};Controls.Add(label);
  ips.DropDownStyle=ComboBoxStyle.DropDownList;ips.SetBounds(26,69,268,40);

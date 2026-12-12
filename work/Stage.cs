@@ -22,7 +22,7 @@ static class Stage {
  public static bool ready;
  public static int framesWritten; public static string driver="initializing";
  public static void Prepare(){
- if(bank[4]!=null)return;
+ if(bank[4]!=null)return;Ambience.Prepare();
  using(var r=new BinaryReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Foley.pcm"))){
  while(r.BaseStream.Position<r.BaseStream.Length){
  int index=(r.ReadByte()*15+r.ReadByte())*4+r.ReadByte(),n=r.ReadInt32();
@@ -57,7 +57,7 @@ static class Stage {
  for(int j=0;j<n;j++){float f=v.data[v.pos++];scratch[j*2]+=f*v.l;scratch[j*2+1]+=f*v.r;}
  if(v.pos==v.data.Length)v.data=null;voices[i]=v;
  }}
- float k=level*.01f;
+ Ambience.Mix(scratch,frames);float k=level*.01f;
  for(int j=0;j<2*frames;j++){
  double a=scratch[j]*k;
  if(Math.Abs(a)>24500)a=Math.Sign(a)*(24500+8100*Math.Tanh((Math.Abs(a)-24500)/8100));
@@ -82,7 +82,7 @@ static class Stage {
  live=true;worker=new Thread(Feed);worker.IsBackground=true;worker.Name="EmberGrove audio";worker.Start();
  }
  public static void Stop(){
- live=false;if(worker!=null&&worker.Join(1200))worker=null;Clear();
+ Ambience.playing=false;live=false;if(worker!=null&&worker.Join(1200))worker=null;Clear();
  }
  static void Feed(){
  Format fmt=new Format{type=1,channels=2,rate=Rate,avg=Rate*4,align=4,bits=16};

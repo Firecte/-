@@ -26,10 +26,10 @@ function Add-Row($table,$fields,$values){
  Invoke-Query ("INSERT INTO ~$table~ ("+($cols -join ',')+") VALUES ("+($vals -join ',')+")")
 }
 Add-Table Property 'Property CHAR(72) NOT NULL,Value CHAR(0) NOT NULL LOCALIZABLE' Property
-$props=@{ProductCode='{A0ABF2C3-68D9-44D3-ADF4-C8467EE94F20}';UpgradeCode='{37AAF47D-3BA1-4EB0-9BEB-0A6FD61CC6FE}';ProductName='Ember Grove Multiplayer';ProductVersion='1.2.0';ProductLanguage='1033';Manufacturer='Ember Grove Multiplayer';ARPNOMODIFY='1';SecureCustomProperties='PREVIOUSGROVE';INSTALLLEVEL='1'}
+$props=@{ProductCode='{A704E569-DD98-4ACB-AD0A-829D3F6800FC}';UpgradeCode='{37AAF47D-3BA1-4EB0-9BEB-0A6FD61CC6FE}';ProductName='Ember Grove Multiplayer';ProductVersion='1.3.0';ProductLanguage='1033';Manufacturer='Ember Grove Multiplayer';ARPNOMODIFY='1';SecureCustomProperties='PREVIOUSGROVE';INSTALLLEVEL='1'}
 foreach($p in $props.GetEnumerator()){Add-Row Property 'Property,Value' @($p.Key,$p.Value)}
 Add-Table Upgrade 'UpgradeCode CHAR(38) NOT NULL,VersionMin CHAR(20),VersionMax CHAR(20),Language CHAR(255),Attributes LONG NOT NULL,Remove CHAR(255),ActionProperty CHAR(72) NOT NULL' 'UpgradeCode~,~VersionMin~,~VersionMax~,~Language~,~Attributes'
-Add-Row Upgrade 'UpgradeCode,VersionMin,VersionMax,Language,Attributes,ActionProperty' @($props.UpgradeCode,'1.1.0','1.2.0','1033',256,'PREVIOUSGROVE')
+Add-Row Upgrade 'UpgradeCode,VersionMin,VersionMax,Language,Attributes,ActionProperty' @($props.UpgradeCode,'1.1.0','1.3.0','1033',256,'PREVIOUSGROVE')
 Add-Table Directory 'Directory CHAR(72) NOT NULL,Directory_Parent CHAR(72),DefaultDir CHAR(255) NOT NULL LOCALIZABLE' Directory
 Add-Row Directory 'Directory,DefaultDir' @('TARGETDIR','SourceDir')
 foreach($d in @('LocalAppDataFolder','ProgramMenuFolder','DesktopFolder')){
@@ -45,7 +45,7 @@ Add-Row Feature 'Feature,Title,Display,Level,Directory_,Attributes' @('Main','Em
 Add-Table FeatureComponents 'Feature_ CHAR(38) NOT NULL,Component_ CHAR(72) NOT NULL' 'Feature_~,~Component_'
 Add-Row FeatureComponents 'Feature_,Component_' @('Main','Game')
 Add-Table File 'File CHAR(72) NOT NULL,Component_ CHAR(72) NOT NULL,FileName CHAR(255) NOT NULL LOCALIZABLE,FileSize LONG NOT NULL,Version CHAR(72),Language CHAR(20),Attributes SHORT,Sequence SHORT NOT NULL' File
-Add-Row File 'File,Component_,FileName,FileSize,Version,Attributes,Sequence' @('EmberGroveMP.exe','Game','EMBERGMP.EXE|EmberGroveMP.exe',[int](Get-Item EmberGroveMP.exe).Length,'1.2.0.0',512,1)
+Add-Row File 'File,Component_,FileName,FileSize,Version,Attributes,Sequence' @('EmberGroveMP.exe','Game','EMBERGMP.EXE|EmberGroveMP.exe',[int](Get-Item EmberGroveMP.exe).Length,'1.3.0.0',512,1)
 Add-Table Media 'DiskId SHORT NOT NULL,LastSequence LONG NOT NULL,DiskPrompt CHAR(64) LOCALIZABLE,Cabinet CHAR(255),VolumeLabel CHAR(32),Source CHAR(72)' DiskId
 Add-Row Media 'DiskId,LastSequence,Cabinet' @(1,1,'#Game.cab')
 Add-Table Shortcut 'Shortcut CHAR(72) NOT NULL,Directory_ CHAR(72) NOT NULL,Name CHAR(128) NOT NULL LOCALIZABLE,Component_ CHAR(72) NOT NULL,Target CHAR(72) NOT NULL,Arguments CHAR(255),Description CHAR(255) LOCALIZABLE,Hotkey SHORT,Icon_ CHAR(72),IconIndex SHORT,ShowCmd SHORT,WkDir CHAR(72)' Shortcut

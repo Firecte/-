@@ -18,7 +18,7 @@ class Cue {
 partial class Grove {
  static List<Cue> outbound=new List<Cue>();
  static bool snapshot;
- static float leftReach,rightReach,sway,compression;
+ static float leftReach,rightReach,sway,compression,jog,pace;
  static double walk,stepDist;
  static int foot;
  static double settle;
@@ -27,7 +27,7 @@ partial class Grove {
  static double[] burst=new double[2];static int[] burstMat=new int[2];
 
  static void ClearMotion(){
- leftReach=rightReach=sway=compression=backL=backR=0;
+ jog=pace=leftReach=rightReach=sway=compression=backL=backR=0;
  walk=settle=idleStep=0;stepDist=.73;foot=0;burst[0]=burst[1]=-1;oldHit=-1;
  snapshot=true;outbound.Clear();Stage.Clear();
  }
@@ -46,7 +46,7 @@ partial class Grove {
  Stage.Play(k,m,gain*(float)((1-d/22)/(1+.089*d)),(float)(pan*.87));
  }
  static void BlockSound(Block b,bool local){
- int k=b.m==0?2:b.m==5?5:1,m=k==5?0:b.m==0?b.old:b.m;
+ int k=b.m==0?2:b.m==5?5:1,m=k==5?0:b.m==0?b.old:b.m;if(m==16)m=3;
  if(local)Stage.Play(k,m,1,0);else Here(k,m,b.x+.5,b.y,b.z+.5,.88f);
  }
  static void Hear(Frame frame){
@@ -59,14 +59,14 @@ partial class Grove {
  }
  static Peer Me(string id){
  Peer p=new Peer(id,X,Y,Z);
- p.left=leftReach;p.right=rightReach;p.stride=sway;p.facing=(float)Math.IEEERemainder(angle,Math.PI*2);
+ p.tool=(byte)ToolFor(hit);p.run=jog;p.energy=pace;p.jumping=!ground;p.left=leftReach;p.right=rightReach;p.stride=sway;p.facing=(float)Math.IEEERemainder(angle,Math.PI*2);
  return p;
  }
  static int Under(){
  int h=(int)Math.Floor(Y-.04);
  if(h<0||h>=H)return 1;
  foreach(double a in support)foreach(double b in support){
- int m=vox[I((int)Math.Floor(X+a),h,(int)Math.Floor(Z+b))];if(m!=0)return m;
+ int m=vox[I((int)Math.Floor(X+a),h,(int)Math.Floor(Z+b))];if(m!=0)return m==16?3:m;
  }
  return 1;
  }
@@ -74,6 +74,9 @@ partial class Grove {
  static void Gait(double beforeX,double beforeZ,bool stood,double speedY,double dt){
  double moved=Math.Sqrt((X-beforeX)*(X-beforeX)+(Z-beforeZ)*(Z-beforeZ));
  bool fast=K(Keys.ShiftKey)>0;
+ float blend=(float)(1-Math.Exp(-dt*14));
+ pace+=((moved>.00002?1:0)-pace)*blend;
+ jog+=((fast&&moved>.00002?1:0)-jog)*blend;
  compression=(float)(compression*Math.Exp(-dt*13));
  if(ground&&!stood&&speedY< -3){
  float force=(float)Math.Min(1.5,.68-speedY*.058);
@@ -117,16 +120,16 @@ partial class Grove {
  if(!working)return;
  if(progress==0){oldHit=id;backL=leftReach;backR=rightReach;settle=0;}
  double prev=progress;
- progress=Math.Min(1,prev+dt/HarvestTime(hit));double p=progress;
+ progress=Math.Min(1,prev+dt/(HarvestTime(hit)*(ToolFor(hit)>0?.60:1)));double p=progress;
  leftReach=p<.16?(float)Mix(backL,-.13,Curve(p/.16)):p<.44?-.13f+1.13f*Curve((p-.16)/.28):p<.75?1-.79f*Curve((p-.44)/.31):.21f+.37f*Curve((p-.75)/.25);
  rightReach=p<.38?(float)Mix(backR,.23,Curve(p/.38)):p<.67?.23f-.39f*Curve((p-.38)/.29):-.16f+1.16f*Curve((p-.67)/.33);
  if(prev<.19&&p>=.19)Emit(3,0,.87f,-.43f);
  if(prev<.44&&p>=.44){
- Emit(1,hit,.94f,-.16f);burst[0]=age;burstMat[0]=hit;
+ Emit(1,hit==16?3:hit,.94f,-.16f);burst[0]=age;burstMat[0]=hit;
  }
  if(prev<.72&&p>=.72)Emit(3,0,1.09f,.45f);
  if(p>=1){
- Emit(1,hit,.63f,.16f);burst[1]=age;burstMat[1]=hit;
+ Emit(1,hit==16?3:hit,.63f,.16f);burst[1]=age;burstMat[1]=hit;
  Recover();Mine();
  }
  }
@@ -145,11 +148,11 @@ partial class Grove {
  float positive=Math.Max(0,reach);
  float breathe=(float)Math.Sin(age*2.3);
  float dx=440-317*reach,dy=588-214*reach;
- dx+=sway*side*23*(1-positive);
- dy+=(1-positive)*(breathe*4+side*sway*34+compression*28+(float)Math.Min(24,Math.Max(-24,vy*3)));
+ dx+=(sway*side*(17+58*jog)-jog*36)*(1-positive);
+ dy+=(1-positive)*(breathe*4+side*sway*(26+53*jog)-jog*29+pace*(float)Math.Cos(2*walk)*(6+7*jog)+compression*28+(float)Math.Min(24,Math.Max(-24,vy*3)));
  float x=640+side*dx;
  // A bent arm opens from the lower corner. The cuff is narrower than the elbow.
- float roll=-(31+positive*22+side*sway*6)*(float)Math.PI/180;
+ float roll=-(31+positive*22+side*sway*(5+13*jog)+jog*11)*(float)Math.PI/180;
  float sc=1.04f-.17f*positive;
  var old=g.Save();g.TranslateTransform(x,dy);g.ScaleTransform(side*sc,sc);
  g.RotateTransform(roll*180/(float)Math.PI);
@@ -159,6 +162,12 @@ partial class Grove {
  Face(g,0x55c6ad,Pt(-64,80),Pt(-46,80),Pt(-69,740),Pt(-96,740));
  Face(g,0x185e5e,Pt(58,60),Pt(82,60),Pt(155,740),Pt(102,740));
  Tile(g,0x238a7d,-43,148,38,26);Tile(g,0x40b7a3,-15,208,28,30);
+ if(side>0&&ToolFor(hit)>0){
+ Tile(g,0x422c24,-21,-198,37,176);Tile(g,0x995933,-15,-192,25,166);
+ Tile(g,0xe2a757,-10,-185,7,160);
+ if(ToolFor(hit)==1){Tile(g,0x51747b,-85,-189,114,62);Tile(g,0xc2d7d5,-93,-184,77,63);Tile(g,0xf2f7da,-105,-189,22,91);}
+ else {Tile(g,0x568085,-92,-199,183,41);Tile(g,0xd1e0d3,-80,-198,158,16);for(int e=-1;e<=1;e+=2){Tile(g,0x85a0a2,e*88-14,-176,31,42);Tile(g,0xcde0df,e*104-10,-144,20,39);}}
+ }
  // Padded timber-orange cuffs and matching brass tabs.
  Tile(g,0x6b3b31,-84,37,178,71);
  Tile(g,0xc05026,-80,42,170,57);Tile(g,0xf58638,-80,42,136,52);

@@ -49,27 +49,27 @@ class Net {
 }
 class Peer {
  public string id;
- public double x,y,z;public float left,right,stride,facing,shownLeft,shownRight,shownStride;
+ public float run,energy,shownRun;public bool jumping;public byte tool;public double x,y,z;public float left,right,stride,facing,shownLeft,shownRight,shownStride;
  public Peer(string name,double a,double b,double c){
  if(!(Math.Abs(a)<=1000000&&Math.Abs(c)<=1000000&&b>=0&&b<=78.25))throw new InvalidDataException();
  id=name;x=a;y=b;z=c;
  }
- public void Write(BinaryWriter w){w.Write(x);w.Write(y);w.Write(z);w.Write(left);w.Write(right);w.Write(stride);w.Write(facing);}
+ public void Write(BinaryWriter w){w.Write(x);w.Write(y);w.Write(z);w.Write(left);w.Write(right);w.Write(stride);w.Write(facing);w.Write(tool);w.Write((byte)(run*255));w.Write((byte)(energy*255));w.Write(jumping);}
  public static Peer Read(BinaryReader r,string id){var p=new Peer(id,r.ReadDouble(),r.ReadDouble(),r.ReadDouble());
- p.left=r.ReadSingle();p.right=r.ReadSingle();p.stride=r.ReadSingle();p.facing=r.ReadSingle();
+ p.left=r.ReadSingle();p.right=r.ReadSingle();p.stride=r.ReadSingle();p.facing=r.ReadSingle();p.tool=r.ReadByte();p.run=r.ReadByte()/255f;p.energy=r.ReadByte()/255f;p.jumping=r.ReadBoolean();if(p.tool>2)throw new InvalidDataException();
  if(!(Math.Abs(p.left)<=1.01&&Math.Abs(p.right)<=1.01&&Math.Abs(p.stride)<=1.01&&Math.Abs(p.facing)<3.15))throw new InvalidDataException();
  return p;}
 }
 class Block {
  public int x,y,z;public byte m,old;
  public Block(int a,int b,int c,byte d,byte prev){x=a;y=b;z=c;m=d;old=prev;
- if(a< -1000006||a>1000006||c< -1000006||c>1000006||b<1||b>79||m>5||old>14||old==8)throw new InvalidDataException();}
+ if(a< -1000006||a>1000006||c< -1000006||c>1000006||b<1||b>79||m>5&&m!=16||old>14&&old!=16||old==8)throw new InvalidDataException();}
  public long Key{get{return ((long)(x+2000000)<<32)|((long)(z+2000000)<<8)|(byte)y;}}
  public void Write(BinaryWriter w){w.Write(x);w.Write((byte)y);w.Write(z);w.Write(m);w.Write(old);}
  public static Block Read(BinaryReader r){return new Block(r.ReadInt32(),r.ReadByte(),r.ReadInt32(),r.ReadByte(),r.ReadByte());}
 }
 class Frame {
- public double time;public byte status;public List<Cue> cues=new List<Cue>();
+ public List<Critter> wild=new List<Critter>();public double time;public byte status;public List<Cue> cues=new List<Cue>();
  public List<Peer> peers=new List<Peer>();public List<Block> changes=new List<Block>();
 }
 class Hub {
@@ -94,7 +94,7 @@ class Hub {
  }}
 }
 class Realm {
- Hub hub;TcpListener socket;string file;
+ Wilds simulation=new Wilds();Hub hub;TcpListener socket;string file;
  Dictionary<string,Queue<Cue>> sounds=new Dictionary<string,Queue<Cue>>();
  Dictionary<string,Peer> players=new Dictionary<string,Peer>();
  Dictionary<long,Block> latest=new Dictionary<long,Block>();
@@ -108,7 +108,7 @@ class Realm {
  while(r.BaseStream.Position+11<=r.BaseStream.Length){Block b=Block.Read(r);latest[b.Key]=b;}
  if(r.BaseStream.Position!=r.BaseStream.Length)throw new IOException("월드 기록이 손상됐습니다.");
  }
- log.AddRange(latest.Values);
+ log.AddRange(latest.Values);foreach(var b in latest.Values)simulation.Change(b.Key,b.m);
  socket=new TcpListener(addr,Net.port+i);socket.ExclusiveAddressUse=true;socket.Start(20);
  Task.Run((Action)Listen);
  }
@@ -123,7 +123,7 @@ class Realm {
  try{using(client){
  client.NoDelay=true;client.ReceiveTimeout=12000;client.SendTimeout=6000;
  var stream=client.GetStream();var r=new BinaryReader(stream);var w=new BinaryWriter(stream);
- if(r.ReadInt32()!=0x45474D33)return;
+ if(r.ReadInt32()!=0x45474D34)return;
  string id=Net.ReadId(r);byte[] pub=Net.Bytes(r,r.ReadUInt16());
  byte[] challenge=new byte[32];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(challenge);
  w.Write(challenge);byte[] sig=Net.Bytes(r,256);
@@ -165,17 +165,17 @@ class Realm {
  if(b.m!=0)foreach(var q in players.Values)if(Math.Abs(q.x-b.x-.5)<.78&&Math.Abs(q.z-b.z-.5)<.78&&q.y<b.y+1&&q.y+1.74>=b.y)valid=false;
  if(valid&&latest.Count<250000){
  using(var outp=new BinaryWriter(new FileStream(file,FileMode.Append,FileAccess.Write,FileShare.Read)))b.Write(outp);
- latest[b.Key]=b;log.Add(b);frame.status=1;
+ latest[b.Key]=b;simulation.Change(b.Key,b.m);log.Add(b);frame.status=1;
  }else frame.status=2;
  }
- frame.time=watch.Elapsed.TotalSeconds;
+ frame.time=watch.Elapsed.TotalSeconds;simulation.Tick(frame.time,players.Values);frame.wild=simulation.Near(p);
  foreach(var q in players.Values)if(q.id!=id)frame.peers.Add(q);
  if(cursor<0)frame.changes.AddRange(latest.Values);
  else if(log.Count>cursor)frame.changes.AddRange(log.GetRange(cursor,log.Count-cursor));
  cursor=log.Count;
  }
  using(var ms=new MemoryStream()){
- var t=new BinaryWriter(ms);t.Write(frame.time);t.Write(frame.status);t.Write((byte)frame.peers.Count);
+ var t=new BinaryWriter(ms);t.Write(frame.time);t.Write(frame.status);t.Write((byte)frame.wild.Count);foreach(var beast in frame.wild)beast.Write(t);t.Write((byte)frame.peers.Count);
  foreach(Peer q in frame.peers){Net.WriteId(t,q.id);q.Write(t);}
  t.Write((byte)frame.cues.Count);foreach(Cue cue in frame.cues){Net.WriteId(t,cue.actor);cue.Write(t);}
  t.Write(frame.changes.Count);foreach(Block v in frame.changes)v.Write(t);
@@ -199,8 +199,8 @@ class Link : IDisposable {
  var s=socket.GetStream();r=new BinaryReader(s);w=new BinaryWriter(s);
  using(var rsa=Net.RSA()){
  rsa.ImportCspBlob(key);byte[] pub=rsa.ExportCspBlob(false);
- w.Write(0x45474D33);Net.WriteId(w,id);w.Write((ushort)pub.Length);w.Write(pub);
- try{w.Write(rsa.SignData(Net.Bytes(r,32),"SHA256"));}catch(EndOfStreamException){throw new IOException("호스트와 게임 모두 1.2 버전인지 확인하세요.");}}
+ w.Write(0x45474D34);Net.WriteId(w,id);w.Write((ushort)pub.Length);w.Write(pub);
+ try{w.Write(rsa.SignData(Net.Bytes(r,32),"SHA256"));}catch(EndOfStreamException){throw new IOException("호스트와 게임 모두 1.3 버전인지 확인하세요.");}}
  byte status=r.ReadByte();
  if(status!=0)throw new IOException(status==1?"다른 사용자가 등록한 아이디입니다.":status==2?"이미 접속 중인 아이디입니다.":"서버 인원이 가득 찼습니다.");
  cluster=new Guid(Net.Bytes(r,16)).ToString("N");spawn=Peer.Read(r,id);
@@ -211,7 +211,8 @@ class Link : IDisposable {
  var t=new BinaryWriter(ms);p.Write(t);t.Write(change!=null);if(change!=null)change.Write(t);t.Write((byte)(events==null?0:events.Length));if(events!=null)foreach(Cue cue in events)cue.Write(t);ms.WriteTo(w.BaseStream);}
  Frame f=new Frame();f.time=r.ReadDouble();f.status=r.ReadByte();
  if(!(f.time>=0&&f.time<1e10))throw new InvalidDataException();
- int n=r.ReadByte();if(n>16)throw new InvalidDataException();
+ int n=r.ReadByte();if(n>96)throw new InvalidDataException();while(n-->0)f.wild.Add(Critter.Read(r));
+ n=r.ReadByte();if(n>16)throw new InvalidDataException();
  while(n-->0)f.peers.Add(Peer.Read(r,Net.ReadId(r)));
  n=r.ReadByte();if(n>48)throw new InvalidDataException();while(n-->0){string name=Net.ReadId(r);Cue cue=Cue.Read(r);cue.actor=name;f.cues.Add(cue);}
  n=r.ReadInt32();if(n<0||n>250000)throw new InvalidDataException();

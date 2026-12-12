@@ -5,9 +5,10 @@ $csc="C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if($LASTEXITCODE){exit 1}
 .\Foley.exe
 if($LASTEXITCODE){exit 1}
-& $csc /nologo /optimize+ /platform:x64 /target:winexe /out:EmberGroveMP.exe /reference:System.Security.dll /resource:Foley.pcm,Foley.pcm Grove.cs Network.cs GameNet.cs Stage.cs Motion.cs Partner.cs
+& $csc /nologo /optimize+ /platform:x64 /target:winexe /out:EmberGroveMP.exe /reference:System.Security.dll /resource:Foley.pcm,Foley.pcm Grove.cs Network.cs GameNet.cs Stage.cs Motion.cs Partner.cs Models.cs Wildlife.cs Inventory.cs Ambience.cs
 if($LASTEXITCODE){exit 1}
-& $csc /nologo /optimize+ /define:TEST /platform:x64 /out:Test.exe /reference:System.Security.dll /resource:Foley.pcm,Foley.pcm Grove.cs Network.cs GameNet.cs Stage.cs Motion.cs Partner.cs Test.cs Preview.cs
+& $csc /nologo /optimize+ /define:TEST /platform:x64 /out:Test.exe /reference:System.Security.dll /resource:Foley.pcm,Foley.pcm Grove.cs Network.cs GameNet.cs Stage.cs Motion.cs Partner.cs Models.cs Wildlife.cs Inventory.cs Ambience.cs Test.cs Preview.cs FeatureTests.cs
 if($LASTEXITCODE){exit 1}
 if($RunTests){.\Test.exe}
+
 
