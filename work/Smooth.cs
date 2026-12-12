@@ -77,10 +77,11 @@ partial class Grove {
  }
  static void Camera(){
  double dt=Math.Max(0,Math.Min(.1,age-cameraStamp));cameraStamp=age;
- eyeX=X;eyeY=Y+1.55-stepRise;eyeZ=Z;external=false;aimU=640;aimV=360;
- if(!third){cameraDistance=-1;return;}
- double max=2.72+.04*Preferences.values[6],safe=0;
- double dx=-si*cp+co*.304-si*sp*.003,dy=-sp+cp*.003,dz=-co*cp-si*.304-co*sp*.003;
+ double offset=ride==0?.304:0;
+ eyeX=X;eyeY=Y+1.55-stepRise+Seat(ride)+ImpactLift();eyeZ=Z;external=false;aimU=640;aimV=360;
+ if(!third){cameraDistance=-1;if(ride!=0){eyeY-=.22;eyeX+=.17*si;eyeZ+=.17*co;}return;}
+ double max=(ride==0?2.72:4.1)+.04*Preferences.values[6],safe=0;
+ double dx=-si*cp+co*offset-si*sp*.003,dy=-sp+cp*.003,dz=-co*cp-si*offset-co*sp*.003;
  for(double a=.06;a<max+.06;a+=.06){
  double d=Math.Min(max,a);
  if(!FreeCamera(eyeX+dx*d,eyeY+dy*d,eyeZ+dz*d))break;

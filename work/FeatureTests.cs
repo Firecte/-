@@ -8,7 +8,7 @@ partial class Grove {
  static void StepN(int count){for(int i=0;i<count;i++)Tick(1.0/60);}
  static void FeatureTests(){
  Stage.Prepare();ResetPlay();Join(null);mode=1;
- Check(fauna.Count==2,"forest occupants");
+ Check(fauna.Count==4&&fauna.Exists(c=>c.kind==4)&&fauna.Exists(c=>c.kind==5),"forest occupants");
  bag[3]=17;bag[2]=14;bag[1]=9;bag[4]=5;berries=4;
  Make(1);Check(gear==0&&bag[3]==17,"workbench requirement");
  Make(0);Check(bag[6]==1&&slot==6,"bench craft");

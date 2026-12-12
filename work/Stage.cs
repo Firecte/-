@@ -22,7 +22,7 @@ static partial class Stage {
  public static bool ready;
  public static int framesWritten; public static string driver="initializing";
  public static void Prepare(){
- if(bank[4]!=null)return;Ambience.Prepare();
+ if(bank[4]!=null)return;Ambience.Prepare();NatureClips();
  using(var r=new BinaryReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Foley.pcm"))){
  while(r.BaseStream.Position<r.BaseStream.Length){
  int index=(r.ReadByte()*15+r.ReadByte())*4+r.ReadByte(),n=r.ReadInt32();
@@ -48,7 +48,7 @@ static partial class Stage {
  short[] a=bank[key*4+((seq[key]++)&3)];if(a==null)return;
  float g=gain*(kind==0?.26f:kind==1?.56f:kind==2?.72f:kind==3?.135f:kind==4?.23f:.48f);
  pan=Math.Min(.97f,Math.Max(-.97f,pan));
- voices[voice]=new Voice{data=a,channel=remote?4:3,l=g*(float)Math.Sqrt(1-pan),r=g*(float)Math.Sqrt(1+pan)};
+ voices[voice]=new Voice{data=a,channel=kind==5&&mat==5?2:remote?4:3,l=g*(float)Math.Sqrt(1-pan),r=g*(float)Math.Sqrt(1+pan)};
  voice=(voice+1)%voices.Length;
  }}
  public static void Mix(short[] output,int frames){

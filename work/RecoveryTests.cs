@@ -81,14 +81,14 @@ partial class Grove {
             Join(null);
             Check(X == .5 && bag[3] == 7, "non-finite position rejected before rendering");
 
-            // The final edit precedes the 33-byte 1.4 extension.
+            // The final edit precedes the 41-byte 1.6 extension.
             invalid = (byte[])good.Clone();
-            invalid[invalid.Length - 34] = 255;
+            invalid[invalid.Length - 42] = 255;
             File.WriteAllBytes(save, invalid);
             Join(null);
             Check(gear == 0 && vox[I(-2, 25, 3)] == 0, "invalid block rejected before streaming");
             invalid = (byte[])good.Clone();
-            invalid[invalid.Length - 42] = 80;
+            invalid[invalid.Length - 50] = 80;
             File.WriteAllBytes(save, invalid);
             Join(null);
             Check(gear == 0 && bag[3] == 7, "invalid edit height rejected");

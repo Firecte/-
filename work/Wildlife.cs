@@ -4,14 +4,14 @@ using System.IO;
 using System.Drawing;
 class Critter {
  public int health;
- public static int MaxHealth(int kind){return kind==1?2:kind==2?3:0;}
+ public static int MaxHealth(int kind){return kind==1?2:kind==2?3:kind==4?1:0;}
  public int floor,gx,gy,gz,revision;public double nextPlan,y,tx,ty,tz,heading;
  public Queue<Routes.Cell> path;public int id,kind;public double x,z,dir,homeX,homeZ;public bool moving;
  public void Write(BinaryWriter w){w.Write(id);w.Write((byte)kind);w.Write(x);w.Write(z);w.Write((float)dir);w.Write(moving);w.Write((float)y);w.Write((byte)health);}
  public static Critter Read(BinaryReader r){
  Critter c=new Critter{id=r.ReadInt32(),kind=r.ReadByte(),x=r.ReadDouble(),z=r.ReadDouble(),dir=r.ReadSingle(),moving=r.ReadBoolean(),y=r.ReadSingle(),health=r.ReadByte()};
- if(c.health>MaxHealth(c.kind)||(c.kind!=3&&c.health==0))throw new InvalidDataException();
- if(!(c.y>=0&&c.y<80&&c.kind>=1&&c.kind<=3&&Math.Abs(c.x)<1000256&&Math.Abs(c.z)<1000256&&Math.Abs(c.dir)<7))throw new InvalidDataException();return c;
+ if(c.health>MaxHealth(c.kind)||(MaxHealth(c.kind)>0&&c.health==0))throw new InvalidDataException();
+ if(!(c.y>=0&&c.y<80&&c.kind>=1&&c.kind<=5&&Math.Abs(c.x)<1000256&&Math.Abs(c.z)<1000256&&Math.Abs(c.dir)<7))throw new InvalidDataException();return c;
  }
  public Critter Copy(){return (Critter)MemberwiseClone();}
 }
@@ -32,6 +32,7 @@ partial class Wilds {
  foreach(Peer p in players){if(p.health==0)continue;double n=Sq(p.x-c.x,p.z-c.z);if(n<d){nearest=p;d=n;}}
  if(c.floor<0||nearest==null||!dark&&c.kind==3){all.RemoveAt(i);continue;}
  double a=nearest.x-c.x,b=nearest.z-c.z;
+ if(c.kind==5){Flight(c,time,dt);continue;}
  double rate=0;
  if(c.kind==3){
  rate=d>1.6||Math.Abs(c.floor-nearest.y)>1?2.38:0;
@@ -61,23 +62,25 @@ partial class Wilds {
  double rot=dir+turn*1.5707963,x=c.x+Math.Sin(rot)*rate*dt,z=c.z+Math.Cos(rot)*rate*dt;
  int ix=(int)Math.Floor(c.x),iz=(int)Math.Floor(c.z);
  int h=routes.Step(ix,c.floor,iz,(int)Math.Floor(x)-ix,(int)Math.Floor(z)-iz);
- if(h<0)continue;
+ if(h<0||routes.At((int)Math.Floor(x),h-1,(int)Math.Floor(z))==11)continue;
  c.x=x;c.z=z;c.floor=h;c.dir=rot>Math.PI?rot-2*Math.PI:rot;c.moving=true;break;
  }}}
  if(c.floor>=1)c.y+=Math.Sign(c.floor-c.y)*Math.Min(Math.Abs(c.floor-c.y),dt*5);
  }
  foreach(Peer p in players){
  if(p.health==0)continue;
- for(int kind=1;kind<=(dark?3:2);kind++){
+ for(int kind=1;kind<=5;kind++){
+ if(kind==3&&!dark)continue;
  int count=0;foreach(Critter c in all)if(c.kind==kind&&Sq(p.x-c.x,p.z-c.z)<23*23)count++;
  if(count>0||IsResting(p,kind,time))continue;
- double x=p.x+(kind==1?-.96:kind==2?2.1:-.65),z=p.z+(kind==1?4.23:kind==2?6.3:11.8);
+ double x=p.x+(kind==1?-.96:kind==2?2.1:kind==4?-2.82:kind==5?2.5:-.65),z=p.z+(kind==1?4.23:kind==2?6.3:kind==4?1.98:kind==5?4.9:11.8);
  int h=-1;
  for(int attempt=0;attempt<16;attempt++){
- h=routes.SpawnHeight((int)Math.Floor(x),(int)Math.Floor(z));if(h>0)break;
+ h=routes.SpawnHeight((int)Math.Floor(x),(int)Math.Floor(z));if(h>0&&(kind==5||kind==3||routes.At((int)Math.Floor(x),h-1,(int)Math.Floor(z))!=11))break;
+ h=-1;
  x=p.x+Math.Sin(attempt*2.4)*(kind==3?11:5);z=p.z+Math.Cos(attempt*2.4)*(kind==3?11:5);}
  if(h<0)continue;
- all.Add(new Critter{floor=h,y=h,id=++seq,kind=kind,health=Critter.MaxHealth(kind),x=x,z=z,homeX=x,homeZ=z,dir=kind==1?2.5:-2.83});
+ all.Add(new Critter{floor=h,y=kind==5?h+3:h,id=++seq,kind=kind,health=Critter.MaxHealth(kind),x=x,z=z,homeX=x,homeZ=z,dir=kind==1?2.5:-2.83});
  }}
  }
  public List<Critter> Near(Peer p){
@@ -117,9 +120,11 @@ partial class Grove {
  }
  static void Animal(Critter c){
  double t=Clock+c.id,h=c.y;
+ ImpactPose(ref c,ref h);
  P3 a=ScreenAt(c.x,h+.58,c.z);if(a.d<.2||a.d>39||a.x< -70||a.x>W+70)return;
  int trunk=vox[I((int)Math.Floor(c.x),(int)h,(int)Math.Floor(c.z))];if(trunk==3||trunk==4||trunk==12)return;
  double step=c.moving?Math.Sin(t*10):0;
+ if(c.kind>=4){Bird(c,h,t);return;}
  if(c.kind==1){
  Model(c.x,h+Math.Max(0,step)*.24,c.z,c.dir);
  Cube(0,.26,0,.385,.355,.546,0xf2e1cd);Cube(0,.44,.227,.41,.385,.34,0xffeddd);

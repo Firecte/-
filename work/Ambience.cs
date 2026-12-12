@@ -17,6 +17,7 @@ static class Ambience {
  static bool initialized;
  public static void Prepare(){
  if(initialized)return;
+ Score.Prepare();
  foreach(int root in bass){Wave(root,true);Wave(root+7,true);Wave(root+4,true);Wave(root+12,false);}
  foreach(int n in tune)if(n!=0){Wave(n,false);Wave(n-12,false);}
  initialized=true;
@@ -61,6 +62,7 @@ static class Ambience {
  double a=v.table[v.index++];l+=a*v.left;r+=a*v.right;
  if(v.index==v.table.Length)v.table=null;voices[k]=v;
  }
+ Score.Mix(ref l,ref r);
  double n1=noise.NextDouble()*2-1,n2=noise.NextDouble()*2-1;
  low+=.015*(n1-low);mid+=.093*(n1-mid);high+=.43*(n2-high);
  if(phase%480==0)gust=.76+.23*Math.Sin(.81*t)+.18*Math.Sin(t*1.76);

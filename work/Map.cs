@@ -26,8 +26,8 @@ partial class Grove {
             double light = 1 + Math.Max(-.36, Math.Min(.3, slope * .064));
             if (h > 17 && h % 5 == 0 && (heights[i - 1] < h || heights[i - stride] < h)) light *= .82;
             double snow = Math.Min(1, Math.Max(0, (h - 32) / 13.0));
-            rgb[row * MapSize + col] = h <= 16 ? RGB(15, 50 + h * 3, 85 + h * 4) :
-                h == 17 ? 0x9bac85 : RGB((15 + h * 1.4 + snow * 142) * light,
+            rgb[row * MapSize + col] = h < 16 ? RGB(15, 50 + h * 3, 85 + h * 4) :
+                h <= 17 ? 0x9bac85 : RGB((15 + h * 1.4 + snow * 142) * light,
                     (58 + h * 2.15 + snow * 68) * light, (64 + h * 1.55 + snow * 87) * light);
         }
         if (terrainMap == null) terrainMap = new Bitmap(MapSize, MapSize, PixelFormat.Format32bppRgb);

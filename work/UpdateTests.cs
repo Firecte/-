@@ -84,29 +84,32 @@ partial class Grove {
  Check(rabbit!=null&&rabbit.health==2,"living observer sees an uninjured rabbit");
  hunter=FollowRabbit(rabbit);
  var first=a.Poll(hunter,null,null,rabbit.id);
+ Check(first.impacts.Count==1&&first.impacts[0].id==rabbit.id&&!first.impacts[0].final,"host sends confirmed contact");
  Check(first.strike.Hit&&!first.strike.Killed&&first.strike.remaining==1,"server wounds rabbit");
  Check(!a.Poll(hunter,null,null,rabbit.id).strike.Hit,"host enforces real-time cooldown");
  // Let the animal move, then use the second player's latest snapshot to aim again.
  System.Threading.Thread.Sleep(70);
  var observer=b.Poll(hunter,null);
+ Check(observer.impacts.Count==1&&observer.impacts[0].id==rabbit.id,"other player receives contact");
  Check(observer.peers[0].health==100,"peer revival visible");
  var shared=observer.wild.Find(c=>c.id==rabbit.id);
  Check(shared!=null&&shared.health==1,"injury visible to second player");
  var finish=b.Poll(FollowRabbit(shared),null,null,rabbit.id);
+ Check(finish.impacts.Count==1&&finish.impacts[0].final,"last hit event after despawn, no repeat");
  Check(finish.strike.Killed&&finish.strike.kind==1&&!finish.wild.Exists(c=>c.id==rabbit.id),"only final hit earns loot");
  System.Threading.Thread.Sleep(710);
  Check(!a.Poll(hunter,null,null,rabbit.id).strike.Hit,"duplicate hunt rejected after cooldown");
  }
  static bool EmptyPockets(){
  return pim==0&&berries==0&&Array.TrueForAll(bag,item=>item==0)&&gear==0&&toolMode==0&&
- rabbitMeat==0&&foxMeat==0&&fluff==0&&pelts==0&&roast==0&&stew==0&&!lining&&!offer;
+ quail==0&&skewers==0&&rabbitMeat==0&&foxMeat==0&&fluff==0&&pelts==0&&roast==0&&stew==0&&!lining&&!offer;
  }
  static void DeathTests(){
  link=null;ResetPlay();mode=1;Stream();
  age=115;next=150;X=3.5;Z=-2.5;heat=0;life=.05;
  for(int i=1;i<bag.Length;i++)bag[i]=i;
  pim=80;gear=3;toolMode=2;berries=5;offer=true;
- rabbitMeat=foxMeat=fluff=pelts=roast=stew=1;lining=true;
+ quail=skewers=rabbitMeat=foxMeat=fluff=pelts=roast=stew=1;lining=true;
  Put(-2,25,3,0);
  Save();
  Check(HealthPoints==1,"positive health never shown as zero");

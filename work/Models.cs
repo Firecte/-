@@ -38,6 +38,7 @@ partial class Grove {
  static void Quad(int a,int b,int c,int d,int color,double light){
  double k=color<0?1:light*brightness;
  int col=RGB(((color>>16)&255)*k,((color>>8)&255)*k,(color&255)*k);
+ if(flash>0)col=Blend(col,0xffcf89,flash);
  Triangle(verts[a],verts[b],verts[c],col);Triangle(verts[c],verts[d],verts[a],col);
  }
  static void Cube(double x,double y,double z,double w,double h,double l,int col,double bend=0){
@@ -55,7 +56,8 @@ partial class Grove {
  double run=own?jog:p.shownRun,strength=own?pace:p.energy;
  bool airborne=own?!ground:p.jumping;
  double bob=.016*Math.Sin(Clock*3)*(1-strength)+Math.Abs(walk)*(.035+.078*run);
- Model(p.x,p.y+bob,p.z,p.facing);lean=run*.244;
+ if(p.ride!=0){Vehicle(p);bob=Seat(p.ride);airborne=false;walk=run=0;}
+ Model(p.x,p.y+bob,p.z,p.facing);lean=p.ride!=0?.12:run*.244;
  const int fur=0xffe7b7,mask=0xd39553,ink=0x19313b,coat=0x1c9085,hem=0x135563,scarf=0xf16a34;
  Cube(0,.727,0,.61,.69,.44,coat);Cube(0,.48,0,.67,.14,.48,hem);
  Cube(0,.74,.24,.09,.38,.05,0xf7bc58);Cube(0,.78,-.29,.48,.5,.22,0x814a35);
@@ -69,11 +71,12 @@ partial class Grove {
  Cube(i*.296,1.78,0,.213,.226,.223,mask);Cube(i*.296,1.78,.108,.118,.123,.036,0xf8a478);
  Cube(i*.331,1.61,.343,.189,.14,.036,mask);Cube(i*.422,1.59,.005,.034,.175,.71,mask);
  Cube(i*.198,1.483,.36,.084,.119,.046,ink);Cube(i*.19,1.512,.39,.029,.035,.013,0xfffdf0);
- double a=airborne?i*.62:walk*i*(.67+.48*run);
+ double a=p.ride!=0?1.28:airborne?i*.62:walk*i*(.67+.48*run);
  Cube(i*.175,.278,Math.Sin(a)*.15,.24,.38,.239,0x264554,a);
  double lift=airborne?.12:Math.Abs(walk)*.045+run*Math.Max(0,-a)*.143;
  Cube(i*.175,.105+lift,.043+Math.Sin(a)*(.308+.095*run),.265,.184,.33,0x643f33,a*(.35+.3*run));
  double hand=i<0?l:r,b=hand*1.86-(.64+.24*run)*a+(airborne?.37:0);
+ if(p.ride!=0)b=1.27;
  Cube(i*.419,.98-.232*Math.Cos(b),Math.Sin(b)*.232,.218,.49,.248,coat,b);
  Cube(i*.419,.98-.43*Math.Cos(b),Math.Sin(b)*.43,.252,.103,.27,scarf,b);
  double bend=b+(.12+run*1.03)*(1-Math.Min(1,Math.Abs(hand)));
@@ -91,15 +94,16 @@ partial class Grove {
  static void Models(){
  Array.Clear(actorPixels,0,W*B);painting=0;
  if(external){drawingSelf=true;Explorer(Me("SOL"),true);drawingSelf=false;}
+ else if(ride!=0)Vehicle(Me("SOL"));
  foreach(Peer p in peers){
  if(p.health==0)continue;
  P3 at=ScreenAt(p.x,p.y+.96,p.z);if(at.d>.42&&at.d<60&&at.x>-W*.3&&at.x<1.3*W)Explorer(p,false);}
- foreach(var c in fauna){painting=c.id;Animal(c);}painting=0;
+ foreach(var c in fauna){painting=c.id;Animal(c);flash=0;}painting=0;
  }
  static void People(Graphics g){
  foreach(var p in peers){
  if(p.health==0)continue;
- P3 a=ScreenAt(p.x,p.y+2.01,p.z);if(a.d<.7||a.d>55||a.x<0||a.x>=W||a.y<0||a.y>=B)continue;
+ P3 a=ScreenAt(p.x,p.y+2.01+Seat(p.ride),p.z);if(a.d<.7||a.d>55||a.x<0||a.x>=W||a.y<0||a.y>=B)continue;
  if(depth[(int)a.y*W+(int)a.x]<a.d-.55)continue;
  int tw=p.id.Length*18+20,top=(int)(a.y*720/B)-30,u=(int)(a.x*1280/W);
  Box(g,panel,u-tw/2,top,tw,35);

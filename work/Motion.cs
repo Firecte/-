@@ -59,8 +59,8 @@ partial class Grove {
  }
  static Peer Me(string id){
  Peer p=new Peer(id,X,Y,Z);
- p.health=HealthPoints;
- p.tool=(byte)ToolFor(hit);p.run=jog;p.energy=pace;p.jumping=!ground;p.left=leftReach;p.right=rightReach;p.stride=sway;p.facing=(float)Math.IEEERemainder(angle,Math.PI*2);
+ p.health=HealthPoints;p.ride=Dead?(byte)0:ride;
+ p.tool=ride!=0?(byte)0:(byte)ToolFor(hit);p.run=jog;p.energy=pace;p.jumping=!ground;p.left=leftReach;p.right=rightReach;p.stride=sway;p.facing=(float)Math.IEEERemainder(angle,Math.PI*2);
  return p;
  }
  static int Under(){
@@ -120,7 +120,7 @@ partial class Grove {
  leftReach=backL*Curve(settle/.23);
  rightReach=backR*Curve(settle/.23);
  }
- bool working=dig&&hit>0&&hit!=8&&pending==null&&sent==null;
+ bool working=dig&&hit>0&&hit!=8&&hit!=11&&pending==null&&sent==null;
  long id=Key(hx,hy,hz);
  if(progress>0&&(!working||oldHit!=id)){Recover();progress=0;}
  if(!working)return;

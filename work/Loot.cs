@@ -1,15 +1,17 @@
 using System;
 using System.Drawing;
 partial class Grove {
+ static int quail,skewers;
  static int rabbitMeat,foxMeat,fluff,pelts,roast,stew;
  static bool lining,lootPage;
  static int painting;
- static void EmptyLoot(){rabbitMeat=foxMeat=fluff=pelts=roast=stew=painting=0;lining=lootPage=false;}
- static int FreshFood(){return rabbitMeat+foxMeat;}
+ static void EmptyLoot(){quail=skewers=rabbitMeat=foxMeat=fluff=pelts=roast=stew=painting=0;lining=lootPage=false;}
+ static int FreshFood(){return rabbitMeat+foxMeat+quail;}
  static void Loot(int kind){
  if(kind==1){rabbitMeat++;fluff++;Note("토끼 사냥 성공   ·   토끼고기 +1    부드러운 털 +1");}
  if(kind==2){foxMeat+=2;pelts++;Note("여우 사냥 성공   ·   여우고기 +2    여우 가죽 +1");}
- Stage.Success(kind);
+ if(kind==4){quail++;Note("들메추라기 사냥 성공   ·   메추라기 고기 +1");}
+ Stage.Success(kind==4?1:kind);
  }
  static void Meal(int id,bool quick){
  if(id==4){
@@ -63,18 +65,29 @@ partial class Grove {
  TextAt(g,i==0?"모닥불에서 굽기":i==1?"모닥불에서 끓이기":i==2?"생명 +45    체온 +30":"생명 +30    체온 +55",x+80,y+45,16,gold);
  Box(g,count[i]>0&&(warm||i>=2)?Color.Teal:dark,x+363,y+20,122,46);TextAt(g,i<2?"조리하기":"먹기",x+387,y+31,17,teal);
  }
- TextAt(g,"방한 안감   /   착용하면 야간 기본 체온 감소 30% 완화",117,403,18,teal);
+ for(int i=0;i<2;i++){
+ int x=i==0?118:644;
+ Box(g,slate,x,386,508,64);
+ Box(g,Color.Wheat,x+26,394,5,47);
+ for(int j=0;j<3;j++)Box(g,i==0?Color.Salmon:Color.Peru,x+15,394+12*j,27,10);
+ TextAt(g,i==0?"메추라기 고기  × "+quail:"메추라기 꼬치  × "+skewers,x+80,391,18,white);
+ TextAt(g,i==0?"모닥불에서 굽기":"생명 +25    체온 +20",x+80,419,15,gold);
+ Box(g,(i==0?quail>0&&warm:skewers>0)?Color.Teal:dark,x+363,395,122,46);
+ TextAt(g,i==0?"조리하기":"먹기",x+387,406,17,teal);
+ }
+ TextAt(g,"방한 안감   /   착용하면 야간 기본 체온 감소 30% 완화",117,555,17,teal);
  Box(g,slate,118,452,1034,99);
  for(int i=4;i<=5;i++){int x=145+(i-4)*310;MeatIcon(g,x,481,i);TextAt(g,text[i]+"    "+count[i]+" / 1",x+67,483,19,white);}
  Box(g,!lining&&fluff>0&&pelts>0?Color.Teal:dark,905,472,211,54);
  TextAt(g,lining?"착용 중":"제작 · 착용",958,486,18,gold);
- TextAt(g,hint==""?"조준 후 좌클릭으로 사냥하세요. 토끼는 2회, 여우는 3회 적중해야 합니다.":hint,118,595,17,gold);
+ TextAt(g,hint==""?"조준 후 좌클릭으로 사냥하세요. 토끼 2회, 여우 3회, 들메추라기 1회":hint,118,595,17,gold);
  TextAt(g,"I  또는  Esc  닫기",974,595,16,white);
  }
  static void LootClick(int x,int y){
  if(y>=76&&y<=126&&x>=925&&x<1152){lootPage=false;hint="";return;}
  if(x>=905&&x<=1116&&y>=472&&y<=526){Meal(4,false);return;}
  int x0=x>=644?644:118;
+ if(y>=395&&y<=441&&x>=x0+363&&x<=x0+485){CookBird(x0==644,false);return;}
  if(x<x0+363||x>x0+485||y<190||y>=386)return;
  int row=(y-190)/98,k=(y-190)%98;
  if(k>=20&&k<=66)Meal(row+(x0==644?2:0),false);

@@ -12,8 +12,8 @@ partial class Grove {
             Directory.CreateDirectory(Path.GetDirectoryName(save));
             string temp = save + ".tmp";
             using (var w = new BinaryWriter(File.Create(temp))) {
-                // Keep the 1.4 layout. LAN block history belongs to the host.
-                w.Write(102); w.Write(seed);
+                // 103 appends two bird food counts to the 1.4/1.5 layout. LAN block history belongs to the host.
+                w.Write(103); w.Write(seed);
                 w.Write(X); w.Write(Y); w.Write(Z); w.Write(angle); w.Write(pitch);
                 w.Write(age); w.Write(life); w.Write(heat);
                 w.Write(pim); w.Write(berries); w.Write(round); w.Write(offer); w.Write(next);
@@ -26,7 +26,7 @@ partial class Grove {
                 }
                 w.Write(LootMarker); w.Write(goal);
                 w.Write(rabbitMeat); w.Write(foxMeat); w.Write(fluff); w.Write(pelts);
-                w.Write(roast); w.Write(stew); w.Write(lining);
+                w.Write(roast); w.Write(stew); w.Write(lining); w.Write(quail); w.Write(skewers);
             }
             // The first replacement after recovery must not rotate a bad file over .bak.
             if (File.Exists(save)) File.Replace(temp, save, save + (recoveredSave ? ".damaged.bak" : ".bak"));
@@ -89,7 +89,7 @@ partial class Grove {
         using (var r = new BinaryReader(File.OpenRead(path))) {
             // Parse into locals. A rejected 102 record must not contaminate a 101 fallback.
             int version = r.ReadInt32();
-            RequireRecord(version == 101 || version == 102);
+            RequireRecord(version == 101 || version == 102 || version == 103);
             int worldSeed = r.ReadInt32();
             RequireRecord(link == null || worldSeed == 4589 + link.realm * 1417);
             double x = r.ReadDouble(), y = r.ReadDouble(), z = r.ReadDouble();
@@ -107,7 +107,7 @@ partial class Grove {
             int[] items = new int[7];
             for (int i = 0; i < (version == 101 ? 6 : 7); i++) items[i] = ReadCount(r);
             byte tools = 0, selected = 0;
-            if (version == 102) {
+            if (version >= 102) {
                 tools = r.ReadByte();
                 selected = r.ReadByte();
                 RequireRecord(tools <= 3 && selected <= 3);
@@ -117,7 +117,7 @@ partial class Grove {
             RequireRecord(link == null || count == 0);
             long remaining = r.BaseStream.Length - r.BaseStream.Position - count * 9L;
             // 1.2 and 1.3 end at the edits. 1.4 always writes the complete loot section.
-            RequireRecord(remaining == 0 || (version == 102 && remaining == LootBytes));
+            RequireRecord(version==103 ? remaining==LootBytes+8 : remaining==0 || (version==102 && remaining==LootBytes));
             var changes = new Dictionary<long, byte>();
             for (int i = 0; i < count; i++) {
                 long key = r.ReadInt64();
@@ -127,6 +127,7 @@ partial class Grove {
                 changes.Add(key, material);
             }
             int tracked = -1;
+            int bird = 0, sticks = 0;
             int rabbit = 0, fox = 0, fur = 0, leather = 0, cooked = 0, soup = 0;
             bool insulated = false;
             if (remaining != 0) {
@@ -136,6 +137,7 @@ partial class Grove {
                 rabbit = ReadCount(r); fox = ReadCount(r); fur = ReadCount(r);
                 leather = ReadCount(r); cooked = ReadCount(r); soup = ReadCount(r);
                 insulated = ReadFlag(r);
+                if(version==103){bird=ReadCount(r);sticks=ReadCount(r);}
             }
 
             if (version == 101 && !File.Exists(save + ".v12")) File.Copy(path, save + ".v12");
@@ -144,6 +146,7 @@ partial class Grove {
             pim = balance; berries = fruit; round = turns; offer = available; next = bonus;
             bag = items; gear = tools; toolMode = selected; goal = tracked;
             EmptyLoot();
+            quail=bird;skewers=sticks;
             rabbitMeat = rabbit; foxMeat = fox; fluff = fur; pelts = leather;
             roast = cooked; stew = soup; lining = insulated;
             if (Dead) LosePossessions();

@@ -14,6 +14,7 @@ static class Preferences {
  public static float Gain(int channel){return values[channel]*.01f;}
  public static void Load(){
  resolution=0;
+ Score.Load();
  try{
  int width;
  if(int.TryParse(File.ReadAllText(DisplayFile),out width)&&Array.IndexOf(resolutions,width)>=0)resolution=width;
@@ -29,7 +30,7 @@ static class Preferences {
  public static void Save(){
  try{
  Directory.CreateDirectory(Net.root);
- Stage.WriteVolume();string[] a=new string[9];
+ Stage.WriteVolume();Score.Save();string[] a=new string[9];
  for(int i=0;i<7;i++)a[i]=values[i].ToString();
  a[7]=cap.ToString();a[8]=Ambience.music?"1":"0";
  File.WriteAllLines(Path.Combine(Net.root,"options14.txt"),a);
@@ -58,6 +59,7 @@ partial class Grove {
  Sample(drag);drag=-1;Preferences.Save();Invalidate();
  }
  void OptionDown(int x,int y){
+ if(x>=536&&x<=916&&y>=62&&y<=108){NextTrack();Invalidate();return;}
  if(x>=964&&x<=1043&&y>=62&&y<=111){Options();return;}
  if(y>=479&&y<523){
  if(x>=740&&x<1040){Preferences.cap=new[]{30,60,90}[(x-740)/100];Preferences.Save();}
@@ -68,16 +70,22 @@ partial class Grove {
  return;
  }
  if(y>=599&&y<=650){
- if(x>=223&&x<=405){for(int i=0;i<7;i++)Adjust(i,Preferences.defaults[i]);Preferences.cap=60;SelectResolution(0);}
+ if(x>=223&&x<=405){for(int i=0;i<7;i++)Adjust(i,Preferences.defaults[i]);Preferences.cap=60;Score.Selected=0;SelectResolution(0);}
  if(x>=848&&x<=1043){Options();return;}
  }
  if(y>=138&&y<474&&x>505&&x<954){drag=audioRow=(y-138)/48;OptionSlide(x);}
  Invalidate();
  }
  void OptionSlide(int x){Adjust(drag,(int)Math.Round((x-525)/4.1));Invalidate();}
+ static void NextTrack(){
+ Score.Selected=(Score.Selected+1)%4;
+ Preferences.Save();
+ Note("F4   "+Score.Label+(Ambience.music?"":"   ·   F6 음악 켜기"));
+ }
  static void OptionsPage(Graphics g){
  Box(g,Color.FromArgb(122,4,17,24),0,0,1280,720);
  Box(g,dark,186,38,908,645);Box(g,teal,186,38,908,5);
+ Box(g,slate,536,62,380,46);TextAt(g,"F4  다음 곡   /   "+Score.Label,553,73,17,teal);
  TextAt(g,"환경 설정",225,68,31,white);TextAt(g,"F10  닫기",961,75,17,gold);
  TextAt(g,"막대를 드래그하거나 방향키로 조절하세요.",227,113,16,teal);
  for(int i=0;i<7;i++){
@@ -135,6 +143,8 @@ partial class Grove {
  }
  static void Cook(){
  if(roast>0||stew>0)Meal(roast>0?2:3,false);
+ else if(skewers>0)CookBird(true,false);
+ else if(quail>0)CookBird(false,true);
  else if(FreshFood()>0)Meal(rabbitMeat>0?0:1,true);
  else{hint="사냥한 고기가 없습니다.";Note(hint);}
  }

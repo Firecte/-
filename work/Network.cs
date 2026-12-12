@@ -12,7 +12,7 @@ using System.Windows.Forms;
 using System.Drawing;
 
 class Net {
- public const int Protocol=0x45474D36; // 1.5 includes health and separate hit/kill results.
+ public const int Protocol=0x45474D37; // 1.6 adds transport, birds and host-confirmed contact effects.
  public static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EmberGroveMP");
  public static string[] titles={"솔바람 숲","서리 호수","노을 능선"};
  public static int port=31431;
@@ -50,15 +50,15 @@ class Net {
 }
 class Peer {
  public string id;
- public byte health=100;
+ public byte health=100,ride;
  public float run,energy,shownRun;public bool jumping;public byte tool;public double x,y,z,tx,ty,tz,heading;public float left,right,stride,facing,shownLeft,shownRight,shownStride;
  public Peer(string name,double a,double b,double c){
  if(!(Math.Abs(a)<=1000000&&Math.Abs(c)<=1000000&&b>=0&&b<=78.25))throw new InvalidDataException();
  id=name;x=a;y=b;z=c;
  }
- public void Write(BinaryWriter w){w.Write(x);w.Write(y);w.Write(z);w.Write(left);w.Write(right);w.Write(stride);w.Write(facing);w.Write(tool);w.Write((byte)(run*255));w.Write((byte)(energy*255));w.Write(jumping);w.Write(health);}
+ public void Write(BinaryWriter w){w.Write(x);w.Write(y);w.Write(z);w.Write(left);w.Write(right);w.Write(stride);w.Write(facing);w.Write(tool);w.Write((byte)(run*255));w.Write((byte)(energy*255));w.Write(jumping);w.Write(health);w.Write(ride);}
  public static Peer Read(BinaryReader r,string id){var p=new Peer(id,r.ReadDouble(),r.ReadDouble(),r.ReadDouble());
- p.left=r.ReadSingle();p.right=r.ReadSingle();p.stride=r.ReadSingle();p.facing=r.ReadSingle();p.tool=r.ReadByte();p.run=r.ReadByte()/255f;p.energy=r.ReadByte()/255f;p.jumping=r.ReadBoolean();p.health=r.ReadByte();if(p.tool>2||p.health>100)throw new InvalidDataException();
+ p.left=r.ReadSingle();p.right=r.ReadSingle();p.stride=r.ReadSingle();p.facing=r.ReadSingle();p.tool=r.ReadByte();p.run=r.ReadByte()/255f;p.energy=r.ReadByte()/255f;p.jumping=r.ReadBoolean();p.health=r.ReadByte();p.ride=r.ReadByte();if(p.ride>2||p.tool>2||p.health>100)throw new InvalidDataException();
  if(!(Math.Abs(p.left)<=1.01&&Math.Abs(p.right)<=1.01&&Math.Abs(p.stride)<=1.01&&Math.Abs(p.facing)<3.15))throw new InvalidDataException();
  return p;}
 }
@@ -74,6 +74,7 @@ class Block {
  public static Block Read(BinaryReader r){return new Block(r.ReadInt32(),r.ReadByte(),r.ReadInt32(),r.ReadByte(),r.ReadByte());}
 }
 class Frame {
+ public List<Impact> impacts=new List<Impact>();
  public List<Critter> wild=new List<Critter>();public double time;public byte status;public Strike strike;public List<Cue> cues=new List<Cue>();
  public List<Peer> peers=new List<Peer>();public List<Block> changes=new List<Block>();
 }
@@ -100,6 +101,7 @@ class Hub {
 }
 class Realm {
  Wilds simulation;Hub hub;TcpListener socket;string file;
+ Dictionary<string,Queue<Impact>> impacts=new Dictionary<string,Queue<Impact>>();
  Dictionary<string,Queue<Cue>> sounds=new Dictionary<string,Queue<Cue>>();
  Dictionary<string,Peer> players=new Dictionary<string,Peer>();
  Dictionary<long,Block> latest=new Dictionary<long,Block>();
@@ -154,7 +156,7 @@ class Realm {
  bool free=true;foreach(Peer p in players.Values)if(p.health>0&&Math.Abs(p.x-a)<1&&Math.Abs(p.z-b)<1)free=false;
  if(free)break;slot++;
  }
- sounds[id]=new Queue<Cue>();players[id]=new Peer(id,sx[slot%4],25,sz[(slot%4+slot/4)%4]);
+ impacts[id]=new Queue<Impact>();sounds[id]=new Queue<Cue>();players[id]=new Peer(id,sx[slot%4],25,sz[(slot%4+slot/4)%4]);
  w.Write((byte)0);w.Write(hub.uid);players[id].Write(w);
  }
  int cursor=-1;double nextHunt=0;
@@ -173,7 +175,7 @@ class Realm {
  }
  frame.cues.AddRange(sounds[id]);sounds[id].Clear();
  if(b!=null&&cursor>=0){
- bool valid=p.health>0&&Math.Abs(p.x-b.x-.5)<7&&Math.Abs(p.y-b.y)<8&&Math.Abs(p.z-b.z-.5)<7&&((b.m==0)!=(b.old==0));
+ bool valid=p.ride==0&&p.health>0&&b.old!=11&&Math.Abs(p.x-b.x-.5)<7&&Math.Abs(p.y-b.y)<8&&Math.Abs(p.z-b.z-.5)<7&&((b.m==0)!=(b.old==0));
  // Routes includes the generated terrain and every accepted edit, including air.
  if(valid&&simulation.routes.At(b.x,b.y,b.z)!=b.old)valid=false;
  if(b.m!=0)foreach(var q in players.Values)if(q.health>0&&Math.Abs(q.x-b.x-.5)<.78&&Math.Abs(q.z-b.z-.5)<.78&&q.y<b.y+1&&q.y+1.74>=b.y)valid=false;
@@ -183,11 +185,18 @@ class Realm {
  }else frame.status=2;
  }
  frame.time=watch.Elapsed.TotalSeconds;simulation.Tick(frame.time,players.Values);
- if(quarry>0&&frame.time>=nextHunt){
+ if(quarry>0&&p.ride==0&&frame.time>=nextHunt){
  frame.strike=simulation.Hunt(p,quarry,frame.time);
  // Leave a small margin for jitter between the client's 0.7-second swings.
- if(frame.strike.Hit)nextHunt=frame.time+.6;
+ if(frame.strike.Hit){
+ nextHunt=frame.time+.6;
+ var impact=simulation.lastImpact;
+ foreach(Peer listener in players.Values)if(impact.Near(listener)){
+ var events=impacts[listener.id];if(events.Count>=32)events.Dequeue();events.Enqueue(impact);
  }
+ }
+ }
+ frame.impacts.AddRange(impacts[id]);impacts[id].Clear();
  frame.wild=simulation.Near(p);
  foreach(var q in players.Values)if(q.id!=id)frame.peers.Add(q);
  if(cursor<0)frame.changes.AddRange(latest.Values);
@@ -195,7 +204,7 @@ class Realm {
  cursor=log.Count;
  }
  using(var ms=new MemoryStream()){
- var t=new BinaryWriter(ms);t.Write(frame.time);t.Write(frame.status);frame.strike.Write(t);t.Write((byte)frame.wild.Count);foreach(var beast in frame.wild)beast.Write(t);t.Write((byte)frame.peers.Count);
+ var t=new BinaryWriter(ms);t.Write(frame.time);t.Write(frame.status);frame.strike.Write(t);t.Write((byte)frame.impacts.Count);foreach(var fx in frame.impacts)fx.Write(t);t.Write((byte)frame.wild.Count);foreach(var beast in frame.wild)beast.Write(t);t.Write((byte)frame.peers.Count);
  foreach(Peer q in frame.peers){Net.WriteId(t,q.id);q.Write(t);}
  t.Write((byte)frame.cues.Count);foreach(Cue cue in frame.cues){Net.WriteId(t,cue.actor);cue.Write(t);}
  t.Write(frame.changes.Count);foreach(Block v in frame.changes)v.Write(t);
@@ -203,7 +212,7 @@ class Realm {
  System.Threading.Thread.Sleep(20);
  }
  }}catch(Exception ex){Debug.WriteLine(ex.Message);}
- finally{if(joined!=null){lock(players){players.Remove(joined);sounds.Remove(joined);}lock(hub.online)hub.online.Remove(joined);}System.Threading.Interlocked.Decrement(ref connections);}
+ finally{if(joined!=null){lock(players){players.Remove(joined);sounds.Remove(joined);impacts.Remove(joined);}lock(hub.online)hub.online.Remove(joined);}System.Threading.Interlocked.Decrement(ref connections);}
  }
 }
 class Link : IDisposable {
@@ -220,7 +229,7 @@ class Link : IDisposable {
  using(var rsa=Net.RSA()){
  rsa.ImportCspBlob(key);byte[] pub=rsa.ExportCspBlob(false);
  w.Write(Net.Protocol);Net.WriteId(w,id);w.Write((ushort)pub.Length);w.Write(pub);
- try{w.Write(rsa.SignData(Net.Bytes(r,32),"SHA256"));}catch(EndOfStreamException){throw new IOException("호스트와 참가자 모두 1.5 버전인지 확인하세요.");}}
+ try{w.Write(rsa.SignData(Net.Bytes(r,32),"SHA256"));}catch(EndOfStreamException){throw new IOException("호스트와 참가자 모두 1.6 버전인지 확인하세요.");}}
  byte status=r.ReadByte();
  if(status!=0)throw new IOException(status==1?"다른 사용자가 등록한 아이디입니다.":status==2?"이미 접속 중인 아이디입니다.":"서버 인원이 가득 찼습니다.");
  cluster=new Guid(Net.Bytes(r,16)).ToString("N");spawn=Peer.Read(r,id);
@@ -231,6 +240,7 @@ class Link : IDisposable {
  var t=new BinaryWriter(ms);p.Write(t);t.Write(quarry);t.Write(change!=null);if(change!=null)change.Write(t);t.Write((byte)(events==null?0:events.Length));if(events!=null)foreach(Cue cue in events)cue.Write(t);ms.WriteTo(w.BaseStream);}
  Frame f=new Frame();f.time=r.ReadDouble();f.status=r.ReadByte();f.strike=Strike.Read(r);if(f.status>2||(quarry==0&&f.strike.Hit))throw new InvalidDataException();
  if(!(f.time>=0&&f.time<1e10))throw new InvalidDataException();
+ int eventsCount=r.ReadByte();if(eventsCount>32)throw new InvalidDataException();while(eventsCount-->0)f.impacts.Add(Impact.Read(r));
  int n=r.ReadByte();if(n>96)throw new InvalidDataException();while(n-->0)f.wild.Add(Critter.Read(r));
  n=r.ReadByte();if(n>16)throw new InvalidDataException();
  while(n-->0)f.peers.Add(Peer.Read(r,Net.ReadId(r)));

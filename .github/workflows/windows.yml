@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    tags: [v1.5.0-preview.1]
+    tags: [v1.6.0-preview.1]
 
 permissions:
   contents: read
@@ -52,9 +52,9 @@ jobs:
               Start-Sleep -Milliseconds 250
               $game.Refresh()
               if ($game.HasExited) { throw 'The installed game quit before opening the lobby.' }
-            } until ($game.MainWindowTitle -like '*Multiplayer 1.5' -or [DateTime]::UtcNow -gt $deadline)
-            if ($game.MainWindowTitle -notlike '*Multiplayer 1.5') { throw 'Lobby timed out.' }
-            Write-Host 'Installed game opened the 1.5 lobby.'
+            } until ($game.MainWindowTitle -like '*Multiplayer 1.6' -or [DateTime]::UtcNow -gt $deadline)
+            if ($game.MainWindowTitle -notlike '*Multiplayer 1.6') { throw 'Lobby timed out.' }
+            Write-Host 'Installed game opened the 1.6 lobby.'
             if (-not $game.CloseMainWindow() -or -not $game.WaitForExit(10000) -or $game.ExitCode -ne 0) {
               throw 'The game did not close cleanly.'
             }
@@ -98,9 +98,15 @@ jobs:
             work/animal-health.png
             work/hunt.png
             work/death.png
+            work/impact.png
+            work/quail.png
+            work/songbird.png
+            work/car.png
+            work/boat.png
+            work/helm.png
 
   preview:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.5.0-preview.1' && github.repository == 'Firecte/-'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v1.6.0-preview.1' && github.repository == 'Firecte/-'
     needs: windows
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -121,18 +127,20 @@ jobs:
 
           아래 파일 중 하나를 선택하세요. .NET Framework 4.8을 권장합니다.
 
-          - [무설치 EXE 다운로드](https://github.com/Firecte/-/releases/download/v1.5.0-preview.1/EmberGroveMP.exe) 후 파일을 더블클릭하고 **싱글 플레이**를 누르세요.
-          - [설치용 MSI 다운로드](https://github.com/Firecte/-/releases/download/v1.5.0-preview.1/EmberGroveMP-Setup.msi) 후 설치하고 시작 메뉴에서 **Ember Grove Multiplayer**를 여세요.
+          - [무설치 EXE 다운로드](https://github.com/Firecte/-/releases/download/v1.6.0-preview.1/EmberGroveMP.exe) 후 파일을 더블클릭하고 **싱글 플레이**를 누르세요.
+          - [설치용 MSI 다운로드](https://github.com/Firecte/-/releases/download/v1.6.0-preview.1/EmberGroveMP-Setup.msi) 후 설치하고 시작 메뉴에서 **Ember Grove Multiplayer**를 여세요.
+
+          V로 탐험차나 나룻배를 타고 F4로 음악을 바꿉니다. 들메추라기를 사냥해 꼬치를 만들고 파랑새를 찾아보세요.
 
           F10에서 3D 해상도를 선택할 수 있습니다. M으로 주변 지도를 엽니다. 토끼는 2회, 여우는 3회 맞혀야 전리품을 받습니다. **사망하면 PIM과 모든 소지품을 잃습니다.** Enter를 누르면 출발지에서 부활합니다.
 
-          서명되지 않은 개발판입니다. 업데이트 전에 게임과 서버를 닫고 저장 폴더를 백업하세요. 멀티플레이는 신뢰하는 사설 LAN에서 호스트와 참가자 모두 1.5로 실행하세요.
+          서명되지 않은 개발판입니다. 업데이트 전에 게임과 서버를 닫고 저장 폴더를 백업하세요. 멀티플레이는 신뢰하는 사설 LAN에서 호스트와 참가자 모두 1.6로 실행하세요.
 
-          [조작법과 저장 위치](https://github.com/Firecte/-/blob/v1.5.0-preview.1/docs/PLAY.ko.txt) · [개발 이력](https://github.com/Firecte/-/blob/v1.5.0-preview.1/CHANGELOG.md)
+          [조작법과 저장 위치](https://github.com/Firecte/-/blob/v1.6.0-preview.1/docs/PLAY.ko.txt) · [개발 이력](https://github.com/Firecte/-/blob/v1.6.0-preview.1/CHANGELOG.md)
           NOTES
           gh release create "$GITHUB_REF_NAME" EmberGroveMP.exe EmberGroveMP-Setup.msi SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
-            --title '불씨의 숲 1.5 개발판 1 · Windows x64' --notes-file notes.md
+            --title '불씨의 숲 1.6 개발판 1 · Windows x64' --notes-file notes.md
       - name: Verify public downloads without authentication
         run: |
           mkdir downloaded

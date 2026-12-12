@@ -19,6 +19,7 @@ partial class Grove {
 
     static void Die() {
         life = 0;
+        ClearTravel(); impacts.Clear();
         vy = swing = 0;
         dig = false;
         LosePossessions();
@@ -76,14 +77,15 @@ partial class Grove {
             // Unaimed animals need a visible body pixel. Never reveal them through walls.
             if (c != target && actorPixels[(int)body.y * W + (int)body.x] != c.id) continue;
             P3 top = ScreenAt(c.x, c.y + 1.2, c.z);
-            float x = (float)Math.Max(4, Math.Min(1168, top.x * 1280 / W - 54));
+            int width=c.kind==4?152:108;
+            float x = (float)Math.Max(4, Math.Min(1276-width, top.x * 1280 / W - width/2));
             float y = (float)Math.Max(5, Math.Min(671, top.y * 720 / B - 44));
             if (aimU > x - 14 && aimU < x + 122 && aimV > y - 14 && aimV < y + 56)
                 y = (float)Math.Max(5, aimV - 58);
-            Box(g, panel, x, y, 108, 42);
+            Box(g, panel, x, y, width, 42);
             TextAt(g, Species(c.kind) + "   " + c.health + " / " + max, x + 12, y + 3, 15,
                    c == target ? gold : white);
-            HealthBar(g, x + 9, y + 28, 90, 8, c.health, max);
+            HealthBar(g, x + 9, y + 28, width-18, 8, c.health, max);
         }
     }
 
