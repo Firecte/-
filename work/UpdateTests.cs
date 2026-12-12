@@ -14,6 +14,10 @@ partial class Grove {
  Stage.Prepare();link=null;ResetPlay();mode=1;Stream();Wildlife(0);
  var nav=localWild.routes;
  for(int i=-2;i<=2;i++)for(int y=25;y<28;y++)Put(i,y,1,2);
+ var hidden=fauna.Find(c=>c.kind==1);
+ AimAt(hidden);
+ Check(!localWild.Hunt(Me("SOL"),hidden.id,age).Hit&&localWild.Near(Me("SOL")).Find(c=>c.id==hidden.id).health==2,
+       "solid wall prevents a wound even with correct aim");
  var path=nav.Search(new Routes.Cell(0,25,-1),0,25,2);
  bool around=false;foreach(var p in path)if(p.z==1&&Math.Abs(p.x)>2)around=true;
  Check(around,"detour around three-high wall");
@@ -64,6 +68,9 @@ partial class Grove {
  for(int i=0;i<180;i++){double t=sw.Elapsed.TotalMilliseconds;angle+=.014;StepN(1);Render();Draw(g,1152,648);if(i>=10)samples.Add(sw.Elapsed.TotalMilliseconds-t);}
  samples.Sort();Console.WriteLine("render plus update ms median "+samples[85].ToString("F2")+" p95 "+samples[161].ToString("F2"));}
  }
+ static Peer FollowRabbit(Critter c){
+ return new Peer("SOL",c.x+1.45,c.y,c.z){facing=(float)(-Math.PI/2)};
+ }
  static void NetworkHunt(Link a,Link b,Peer p){
  var rabbit=a.Poll(p,null).wild.Find(c=>c.kind==1);
  if(rabbit==null)throw new Exception("rabbit missing");
@@ -75,16 +82,17 @@ partial class Grove {
  Check(!denied.strike.Hit&&denied.status==2&&observed.peers[0].health==0,"dead player cannot hunt or gather");
  rabbit=observed.wild.Find(c=>c.kind==1);
  Check(rabbit!=null&&rabbit.health==2,"living observer sees an uninjured rabbit");
- // Approach from +Z. The berry bush at (1, 25, 4) blocks the view from the spawn side.
- hunter=new Peer("SOL",rabbit.x,rabbit.y,rabbit.z+1.45){facing=(float)Math.PI};
+ hunter=FollowRabbit(rabbit);
  var first=a.Poll(hunter,null,null,rabbit.id);
  Check(first.strike.Hit&&!first.strike.Killed&&first.strike.remaining==1,"server wounds rabbit");
  Check(!a.Poll(hunter,null,null,rabbit.id).strike.Hit,"host enforces real-time cooldown");
+ // Let the animal move, then use the second player's latest snapshot to aim again.
+ System.Threading.Thread.Sleep(70);
  var observer=b.Poll(hunter,null);
  Check(observer.peers[0].health==100,"peer revival visible");
  var shared=observer.wild.Find(c=>c.id==rabbit.id);
  Check(shared!=null&&shared.health==1,"injury visible to second player");
- var finish=b.Poll(hunter,null,null,rabbit.id);
+ var finish=b.Poll(FollowRabbit(shared),null,null,rabbit.id);
  Check(finish.strike.Killed&&finish.strike.kind==1&&!finish.wild.Exists(c=>c.id==rabbit.id),"only final hit earns loot");
  System.Threading.Thread.Sleep(710);
  Check(!a.Poll(hunter,null,null,rabbit.id).strike.Hit,"duplicate hunt rejected after cooldown");

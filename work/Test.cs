@@ -36,7 +36,9 @@ partial class Grove{
  Join(first);mode=1;
  bool blocked=false;try{using(var t=new Link(ip,2,"sol",a)){} }catch(IOException){blocked=true;}Check(blocked,"unique online");
  blocked=false;try{using(var t=new Link(ip,1,"SOL",b)){} }catch(IOException){blocked=true;}Check(blocked,"ownership");
- Peer me=new Peer("SOL",.5,25,.5),friend=new Peer("BORA",-.55,25,4.7);
+ // Stand to the east of the rabbit. Its escape route then stays on the clear side
+ // of the berry bush at (1,25,4), even when rendering takes several wildlife ticks.
+ Peer me=new Peer("SOL",.5,25,.5),friend=new Peer("BORA",.5,25,4.7);
  Check(second.Poll(friend,null).peers.Count==1,"same server");
  Check(third.Poll(me,null).peers.Count==0,"other server");
  Apply(first.Poll(me,null));Check(peers.Count==1&&peers[0].z==4.7,"movement");pitch=-.13;Shot("together");PeerTest(first,second,third,me,friend);NetworkChecks(first,second,me,friend);NetworkHunt(first,second,me);
