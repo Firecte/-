@@ -1,5 +1,8 @@
 불씨의 숲 1.5 개발판  |  검증 결과와 남은 작업
 
+Windows 배포 검사
+https://github.com/Firecte/-/actions/runs/48944386875 에서 GitHub의 임시 Windows Server 2022 환경을 사용했습니다. 아래의 123개 검사와 MSI 관리 추출을 통과한 뒤 실제로 MSI를 설치했습니다. 설치된 EXE와 빌드본의 SHA-256이 일치했고 1.5 입장 창이 열렸습니다. 게임을 정상 종료하고 MSI를 제거한 뒤 EXE가 사라졌는지 확인했습니다. Windows 10·11 실기기와 기존 설치본을 사용한 업그레이드 검사는 남아 있습니다.
+
 Windows 자동 검사
 게임 코드 기준 9f1636d  /  GitHub Actions windows-2022  /  https://github.com/Firecte/-/actions/runs/48941938389
 저장소 루트에서 pwsh -NoProfile -File ./dev.ps1 -Test -Package 실행 후 work/verify.ps1로 MSI를 관리 추출했습니다.

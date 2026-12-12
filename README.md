@@ -6,6 +6,17 @@
 
 [개발 이력](CHANGELOG.md) · [팀 개발 절차](CONTRIBUTING.md) · [조작법과 저장 위치](docs/PLAY.ko.txt) · [검증 결과](docs/QA.ko.txt) · [1.4 구조 분석과 보안 과제](docs/REVIEW.ko.md)
 
+## Windows에서 바로 플레이하기
+
+Windows 10·11 x64에서 아래 두 파일 중 하나를 받으세요. .NET Framework 4.8을 권장합니다.
+
+| 다운로드 | 실행 방법 |
+| --- | --- |
+| [무설치 EXE](https://github.com/Firecte/-/releases/download/v1.5.0-preview.1/EmberGroveMP.exe) | 파일을 더블클릭하고 입장 창에서 **싱글 플레이**를 선택합니다. |
+| [설치용 MSI](https://github.com/Firecte/-/releases/download/v1.5.0-preview.1/EmberGroveMP-Setup.msi) | 설치 후 시작 메뉴에서 **Ember Grove Multiplayer**를 엽니다. |
+
+두 파일은 같은 게임과 음원을 포함합니다. 무설치판과 설치판은 저장 폴더를 공유하므로 동시에 실행하지 마세요. 서명되지 않은 개발판으로 Windows에서 게시자 확인 안내가 나타날 수 있습니다. [릴리스 페이지](https://github.com/Firecte/-/releases/tag/v1.5.0-preview.1)에 파일별 SHA-256을 함께 제공합니다.
+
 ## 1.5에서 달라진 점
 
 - 가까이 보이는 동물 위에 체력 게이지가 뜹니다. 좌클릭으로 토끼는 두 번, 여우는 세 번 맞혀야 합니다. 마지막 일격을 가한 사람만 전리품을 받습니다. 블록은 여전히 왼쪽 버튼을 길게 눌러 채집합니다.
