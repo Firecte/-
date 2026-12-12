@@ -45,8 +45,8 @@ class Foley {
  bool foot=kind==0,br=kind==2;
  double t=.004;
  if(foot){
- Mode(t,Pick(68,89),.64,.035,.74,.003);Noise(t,38,400,2.7,.043,.003);
- double heel=Pick(.045,.071);Noise(heel,75,685,1.28,.029,.004);Mode(heel,93,.26,.032,.4);
+ Mode(t,Pick(92,121),.46,.026,.41,.003);Noise(t,38,400,2.7,.043,.003);
+ double heel=Pick(.045,.071);Noise(heel,75,685,1.28,.029,.004);Mode(heel,139,.17,.027,.33);
  }
  switch(m){
  case 1: // packed earth
@@ -117,7 +117,7 @@ class Foley {
  Rock(t,.51,1.2);Mode(t,784,.24,.115);Mode(t,1174,.21,.092);
  if(br){Mode(.073,987.77,.24,.12);Mode(.15,1568,.21,.128);Mode(.22,1975.53,.107,.11);}break;
  }
- if(!foot)Mode(t,86,.17,.04,.8);
+ if(!foot)Mode(t,128,.12,.031,.58);
  }
  static short[] Make(int kind,int m){
  jitter=Pick(.937,1.067);

@@ -52,7 +52,7 @@ partial class Grove {
  Render();Draw(g,960,540);
  var data=target.LockBits(new Rectangle(0,0,960,540),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
  Marshal.Copy(data.Scan0,v,0,v.Length);target.UnlockBits(data);video.Write(v,0,v.Length);
- byte[] chunk=Samples(Stage.Rate/fps);audio.Write(chunk,0,chunk.Length);
+ byte[] chunk=Samples(Stage.Rate/captureFPS);audio.Write(chunk,0,chunk.Length);
  if(i==16||i==80||i==89||i==144||i==213||i==267||i==325||i==412||i==461)target.Save("scene"+i+".png",ImageFormatForTest());
  }
  Wav("game.wav",audio.ToArray());
@@ -69,4 +69,5 @@ partial class Grove {
  b.Poll(guest,null);guest.tool=0;guest.run=guest.stride=guest.energy=0;
  }
 }
+
 

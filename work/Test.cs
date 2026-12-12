@@ -16,7 +16,7 @@ partial class Grove{
  static void Tests(){
  Application.EnableVisualStyles();
  Net.root=Path.Combine(Environment.CurrentDirectory,"test-"+Guid.NewGuid().ToString("N"));folder=Net.root;Net.port=41331;
- if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="features"){FeatureTests();Showcase();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="watch"){Watch();return;}Stage.Prepare();Stage.Start();Thread.Sleep(400);Console.WriteLine(Stage.driver+" buffers "+Stage.framesWritten);Stage.Stop();if(Environment.GetCommandLineArgs().Length>1){AudioTest();Preview();return;}ResetPlay();Stream();Render();
+ if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="pace"){Paced();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="tour"){Tour();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="features"){FeatureTests();UpdateTests();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="watch"){Watch();return;}Stage.Prepare();Stage.Start();Thread.Sleep(400);Console.WriteLine(Stage.driver+" buffers "+Stage.framesWritten);Stage.Stop();if(Environment.GetCommandLineArgs().Length>1){AudioTest();Preview();return;}ResetPlay();Stream();Render();
  using(var gate=new Gate())using(var img=new Bitmap(gate.Width,gate.Height)){
  gate.StartPosition=FormStartPosition.Manual;gate.Location=new Point(-8000,-8000);gate.ShowInTaskbar=false;gate.Show();Application.DoEvents();gate.Controls[0].Text="SOL";gate.DrawToBitmap(img,new Rectangle(0,0,img.Width,img.Height));img.Save("gate.png",ImageFormatForTest());}
  var ip=IPAddress.Loopback;Hub hub=new Hub(ip);
@@ -30,7 +30,7 @@ partial class Grove{
  Peer me=new Peer("SOL",.5,25,.5),friend=new Peer("BORA",-.55,25,4.7);
  Check(second.Poll(friend,null).peers.Count==1,"same server");
  Check(third.Poll(me,null).peers.Count==0,"other server");
- Apply(first.Poll(me,null));Check(peers.Count==1&&peers[0].z==4.7,"movement");pitch=-.13;Shot("together");PeerTest(first,second,third,me,friend);NetworkChecks(first,second,me,friend);
+ Apply(first.Poll(me,null));Check(peers.Count==1&&peers[0].z==4.7,"movement");pitch=-.13;Shot("together");PeerTest(first,second,third,me,friend);NetworkChecks(first,second,me,friend);NetworkHunt(first,second,me);
  for(int i=0;i<3;i++){hit=Ray(3/4.3,(25.5+i-Y-1.55)/4.3,3/4.3,true);Mine();sent=pending;pending=null;Apply(first.Poll(me,sent));}
  for(int i=-2;i>=-3;i--){hit=Ray(i/4.0,-1.05/4,3/4.0,true);Mine();sent=pending;pending=null;Apply(first.Poll(me,sent));}
  Check(bag[3]==3&&bag[2]==2,"gather");Craft();hit=Ray(0,-.53,.85,true);Place();sent=pending;pending=null;Apply(first.Poll(me,sent));Fire();Check(warm&&bag[5]==0,"craft fire");
@@ -54,6 +54,8 @@ partial class Grove{
  hub.Stop();
  }
 }
+
+
 
 
 

@@ -31,10 +31,10 @@ class Movie{
  GuidAttr(p,"F7E34C9A-42E8-4714-B74B-CB29D72C35E5",(video?(output?"34363248":"00000016"):(output?"00001610":"00000001"))+tail);
  if(video){
  Pair(p,"1652C33D-D6B2-4012-B834-72030849A37D",960,540);
- Pair(p,"C459A2E8-3D2C-4E44-B132-FEE5156C7BB0",30,1);
+ Pair(p,"C459A2E8-3D2C-4E44-B132-FEE5156C7BB0",60,1);
  Pair(p,"C6376A1E-8D0A-4027-BE45-6D9A0AD39BB6",1,1);
  Attr(p,"E2724BB8-E676-4806-B4B2-A8D6EFB44CCD",2);
- if(output)Attr(p,"20332624-FB0D-4D9E-BD0D-CBF6786C102E",4700000);
+ if(output)Attr(p,"20332624-FB0D-4D9E-BD0D-CBF6786C102E",6300000);
  else Attr(p,"644B4E48-1E02-4516-B0EB-C01CA9D49AC6",960*4);
  }else{
  Attr(p,"37E48BF5-645E-4C5B-89DE-ADA9E29B696A",2);
@@ -51,7 +51,7 @@ class Movie{
  Marshal.Copy(data,0,p,data.Length);
  Test(((Single)Fn(buffer,4,typeof(Single)))(buffer));Test(((SetSize)Fn(buffer,6,typeof(SetSize)))(buffer,data.Length));
  Test(MFCreateSample(out s));Test(((Add)Fn(s,42,typeof(Add)))(s,buffer));Marshal.Release(buffer);
- long a=(long)frame*10000000/30,b=(long)(frame+1)*10000000/30;
+ long a=(long)frame*10000000/60,b=(long)(frame+1)*10000000/60;
  Test(((SetLong)Fn(s,36,typeof(SetLong)))(s,a));Test(((SetLong)Fn(s,38,typeof(SetLong)))(s,b-a));
  Test(((Write)Fn(writer,6,typeof(Write)))(writer,track,s));Marshal.Release(s);
  }
@@ -66,10 +66,11 @@ class Movie{
  using(var video=new BinaryReader(File.OpenRead(observer?"observer.bgr":"frames.bgr")))using(var sound=new BinaryReader(File.OpenRead(observer?"observer.wav":"game.wav"))){
  sound.ReadBytes(44);
  for(int i=0;i<video.BaseStream.Length/(960*540*4);i++){
- Put(w,idx[0],video.ReadBytes(960*540*4),i);Put(w,idx[1],sound.ReadBytes(6400),i);
+ Put(w,idx[0],video.ReadBytes(960*540*4),i);Put(w,idx[1],sound.ReadBytes(3200),i);
  }}
  Test(((Single)Fn(w,11,typeof(Single)))(w));Marshal.Release(w);MFShutdown();Console.WriteLine("Done");
  }catch(Exception x){Console.WriteLine(x.HResult.ToString("X")+" "+x.Message+" "+x.StackTrace);Environment.ExitCode=1;}
  }
 }
+
 

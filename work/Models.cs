@@ -5,20 +5,6 @@ using System.Collections.Generic;
 partial class Grove {
  static bool third,external;
  static double eyeX,eyeY,eyeZ,aimU=640,aimV=360;
- static void Camera(){
- eyeX=X;eyeY=Y+1.55;eyeZ=Z;external=false;aimU=640;aimV=360;
- if(!third)return;
- for(double t=.05;t<=1.001;t+=.05){
- double x=X+t*(-si*cp*5.32+co*1.62-si*sp*.015),y=Y+1.55+t*(-sp*5.32+cp*.015),z=Z+t*(-co*cp*5.32-si*1.62-co*sp*.015);
- if(y<.2||y>79.8||vox[I((int)Math.Floor(x),(int)y,(int)Math.Floor(z))]!=0)break;
- eyeX=x;eyeY=y;eyeZ=z;
- }
- if(Math.Abs(eyeX-X)+Math.Abs(eyeY-Y-1.55)+Math.Abs(eyeZ-Z)<1.6){eyeX=X;eyeY=Y+1.55;eyeZ=Z;return;}
- external=true;
- double reach=hit==0?5:Math.Sqrt((hx+.5-X)*(hx+.5-X)+(hy+.5-Y-1.55)*(hy+.5-Y-1.55)+(hz+.5-Z)*(hz+.5-Z));
- P3 dot=ScreenAt(X+si*cp*reach,Y+1.55+sp*reach,Z+co*cp*reach);
- aimU=dot.x*1280/W;aimV=dot.y*720/B;
- }
  struct P3 {public double x,y,d;public P3(double a,double b,double c){x=a;y=b;d=c;}}
  static P3 ScreenAt(double x,double y,double z){
  double dx=x-eyeX,dy=y-eyeY,dz=z-eyeZ,a=dx*si+dz*co,d=a*cp+dy*sp;
@@ -38,7 +24,8 @@ partial class Grove {
  for(int x=x0;x<=x1;x++,u+=ux,v+=vx){
  if(u<-.00001||v<-.00001||u+v>1.00001)continue;
  int j=y*W+x;double dz=1/(u*ia+v*ib+(1-u-v)*ic);
- if(depth[j]>dz){depth[j]=(float)dz;pixels[j]=col;}
+ if(drawingSelf&&bodyAlpha<1&&dither[(x&3)+(y&3)*4]>=16*bodyAlpha)continue;
+ if(depth[j]>dz){depth[j]=(float)dz;pixels[j]=col;actorPixels[j]=painting;}
  }}
  }
  static P3[] verts=new P3[8];
@@ -102,10 +89,11 @@ partial class Grove {
  }
  }
  static void Models(){
- if(external)Explorer(Me("SOL"),true);
+ Array.Clear(actorPixels,0,actorPixels.Length);painting=0;
+ if(external){drawingSelf=true;Explorer(Me("SOL"),true);drawingSelf=false;}
  foreach(Peer p in peers){
  P3 at=ScreenAt(p.x,p.y+.96,p.z);if(at.d>.42&&at.d<60&&at.x>-W*.3&&at.x<1.3*W)Explorer(p,false);}
- foreach(var c in fauna)Animal(c);
+ foreach(var c in fauna){painting=c.id;Animal(c);}painting=0;
  }
  static void People(Graphics g){
  foreach(var p in peers){

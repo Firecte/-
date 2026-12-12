@@ -1,0 +1,104 @@
+using System;
+using System.Drawing;
+using System.Threading;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Windows.Forms;
+using System.Collections.Generic;
+
+partial class Grove {
+ // Keep a single pending draw even if the machine cannot reach the requested cap.
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]static extern IntPtr CreateWaitableTimerEx(IntPtr attr,string name,uint flags,uint access);
+ [DllImport("kernel32.dll")]static extern bool SetWaitableTimer(IntPtr h,ref long due,int period,IntPtr cb,IntPtr arg,bool resume);
+ [DllImport("kernel32.dll")]static extern uint WaitForSingleObject(IntPtr h,uint ms);
+ [DllImport("kernel32.dll")]static extern bool CloseHandle(IntPtr h);
+ volatile bool animate;
+ int queued;
+ static int fps,frameCount;
+ static double measured;
+ static bool stats;
+ int slow,fast;
+ static void SetPixels(int width){
+ if(W==width)return;
+ W=width;B=W*9/16;
+ bmp.Dispose();bmp=new Bitmap(W,B,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+ }
+ void Adapt(int measuredFPS){
+ if(measuredFPS<Preferences.cap*.85){slow++;fast=0;}else{slow=0;if(measuredFPS>=Preferences.cap*.96)fast++;else fast=0;}
+ if(slow>=2){SetPixels(W>384?384:320);slow=fast=0;}
+ if(fast>=9&&W<480){SetPixels(W<384?384:480);slow=fast=0;}
+ }
+ void BeginLoop(){
+ animate=true;measured=watch.Elapsed.TotalSeconds;fps=frameCount=0;
+ var t=new Thread(FrameLoop);t.IsBackground=true;t.Name="Ember Grove pacing";t.Start();
+ }
+ void FrameLoop(){
+ IntPtr h=CreateWaitableTimerEx(IntPtr.Zero,null,2,0x1F0003);
+ try{
+ double due=watch.Elapsed.TotalSeconds;
+ MethodInvoker paint=delegate{
+ try{if(animate&&!IsDisposed)Step(null,EventArgs.Empty);}finally{Interlocked.Exchange(ref queued,0);}
+ };
+ while(animate){
+ double now=watch.Elapsed.TotalSeconds,extra=due-now;
+ if(extra>.0001){
+ long ticks=-(long)(extra*10000000);
+ if(h!=IntPtr.Zero&&SetWaitableTimer(h,ref ticks,0,IntPtr.Zero,IntPtr.Zero,false))WaitForSingleObject(h,70);
+ else Thread.Sleep(Math.Max(1,(int)(extra*1000)));
+ continue;
+ }
+ if(Interlocked.CompareExchange(ref queued,1,0)==0){
+ if(!animate)break;
+ BeginInvoke(paint);due=Math.Max(due+1.0/(mode==1?Preferences.cap:20),now+.0001);
+ }else due=now+.001;
+ }
+ }catch(InvalidOperationException){}finally{if(h!=IntPtr.Zero)CloseHandle(h);}
+ }
+ static double cameraDistance=-1,cameraStamp,stepRise,vxMove,vzMove;
+ static float bodyAlpha=1;
+ static bool FreeCamera(double x,double y,double z){
+ if(y<.19||y>79.79)return false;
+ for(int i=(int)Math.Floor(x-.17);i<=x+.17;i++)for(int k=(int)Math.Floor(z-.17);k<=z+.17;k++)
+ for(int j=(int)(y-.17);j<=y+.17;j++)if(vox[I(i,j,k)]!=0)return false;
+ return true;
+ }
+ static void Camera(){
+ double dt=Math.Max(0,Math.Min(.1,age-cameraStamp));cameraStamp=age;
+ eyeX=X;eyeY=Y+1.55-stepRise;eyeZ=Z;external=false;aimU=640;aimV=360;
+ if(!third){cameraDistance=-1;return;}
+ double max=2.72+.04*Preferences.values[6],safe=0;
+ double dx=-si*cp+co*.304-si*sp*.003,dy=-sp+cp*.003,dz=-co*cp-si*.304-co*sp*.003;
+ for(double a=.06;a<max+.06;a+=.06){
+ double d=Math.Min(max,a);
+ if(!FreeCamera(eyeX+dx*d,eyeY+dy*d,eyeZ+dz*d))break;
+ safe=d;
+ }
+ if(cameraDistance<0)cameraDistance=safe;
+ double goal=safe<max-.02?Math.Max(0,safe-.27):max;
+ cameraDistance=Math.Min(safe,Mix(cameraDistance,goal,1-Math.Exp(-dt*(goal<cameraDistance?23:5.6))));
+ eyeX+=dx*cameraDistance;eyeY+=dy*cameraDistance;eyeZ+=dz*cameraDistance;
+ bodyAlpha=Curve((cameraDistance-.72)/1.37);
+ external=cameraDistance>.72;
+ double reach=hit==0?5:Math.Sqrt((hx+.5-X)*(hx+.5-X)+(hy+.5-Y-1.55)*(hy+.5-Y-1.55)+(hz+.5-Z)*(hz+.5-Z));
+ P3 dot=ScreenAt(X+si*cp*reach,Y+1.55+sp*reach,Z+co*cp*reach);
+ aimU=dot.x*1280/W;aimV=dot.y*720/B;
+ }
+ static bool drawingSelf;
+ static int[] dither={0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5};
+ static void SmoothWild(List<Critter> group){
+ foreach(Critter c in group){
+ c.tx=c.x;c.ty=c.y;c.tz=c.z;c.heading=c.dir;
+ foreach(Critter old in fauna)if(c.id==old.id&&Math.Abs(old.x-c.x)+Math.Abs(old.z-c.z)<3){
+ c.x=old.x;c.y=old.y;c.z=old.z;c.dir=old.dir;break;}
+ }
+ fauna=group;
+ }
+ static void SmoothActors(double dt){
+ double w=1-Math.Exp(-dt*18);
+ foreach(var c in fauna){
+ c.x=Mix(c.x,c.tx,w);c.y=Mix(c.y,c.ty,w);c.z=Mix(c.z,c.tz,w);c.dir+=Math.IEEERemainder(c.heading-c.dir,2*Math.PI)*w;
+ }
+ foreach(var p in peers){
+ p.x=Mix(p.x,p.tx,w);p.y=Mix(p.y,p.ty,w);p.z=Mix(p.z,p.tz,w);p.facing+=(float)(Math.IEEERemainder(p.heading-p.facing,2*Math.PI)*w);
+ }}
+}

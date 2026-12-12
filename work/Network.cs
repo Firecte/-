@@ -49,7 +49,7 @@ class Net {
 }
 class Peer {
  public string id;
- public float run,energy,shownRun;public bool jumping;public byte tool;public double x,y,z;public float left,right,stride,facing,shownLeft,shownRight,shownStride;
+ public float run,energy,shownRun;public bool jumping;public byte tool;public double x,y,z,tx,ty,tz,heading;public float left,right,stride,facing,shownLeft,shownRight,shownStride;
  public Peer(string name,double a,double b,double c){
  if(!(Math.Abs(a)<=1000000&&Math.Abs(c)<=1000000&&b>=0&&b<=78.25))throw new InvalidDataException();
  id=name;x=a;y=b;z=c;
@@ -69,7 +69,7 @@ class Block {
  public static Block Read(BinaryReader r){return new Block(r.ReadInt32(),r.ReadByte(),r.ReadInt32(),r.ReadByte(),r.ReadByte());}
 }
 class Frame {
- public List<Critter> wild=new List<Critter>();public double time;public byte status;public List<Cue> cues=new List<Cue>();
+ public List<Critter> wild=new List<Critter>();public double time;public byte status,hunted;public List<Cue> cues=new List<Cue>();
  public List<Peer> peers=new List<Peer>();public List<Block> changes=new List<Block>();
 }
 class Hub {
@@ -94,7 +94,7 @@ class Hub {
  }}
 }
 class Realm {
- Wilds simulation=new Wilds();Hub hub;TcpListener socket;string file;
+ Wilds simulation;Hub hub;TcpListener socket;string file;
  Dictionary<string,Queue<Cue>> sounds=new Dictionary<string,Queue<Cue>>();
  Dictionary<string,Peer> players=new Dictionary<string,Peer>();
  Dictionary<long,Block> latest=new Dictionary<long,Block>();
@@ -103,7 +103,7 @@ class Realm {
  public int Count{get{lock(players)return players.Count;}}
  int connections;
  public Realm(Hub h,int i,IPAddress addr){
- hub=h;file=Path.Combine(h.dir,"realm"+i+".bin");
+ simulation=new Wilds(4589+i*1417);hub=h;file=Path.Combine(h.dir,"realm"+i+".bin");
  if(File.Exists(file))using(var r=new BinaryReader(File.OpenRead(file))){
  while(r.BaseStream.Position+11<=r.BaseStream.Length){Block b=Block.Read(r);latest[b.Key]=b;}
  if(r.BaseStream.Position!=r.BaseStream.Length)throw new IOException("월드 기록이 손상됐습니다.");
@@ -123,7 +123,7 @@ class Realm {
  try{using(client){
  client.NoDelay=true;client.ReceiveTimeout=12000;client.SendTimeout=6000;
  var stream=client.GetStream();var r=new BinaryReader(stream);var w=new BinaryWriter(stream);
- if(r.ReadInt32()!=0x45474D34)return;
+ if(r.ReadInt32()!=0x45474D35)return;
  string id=Net.ReadId(r);byte[] pub=Net.Bytes(r,r.ReadUInt16());
  byte[] challenge=new byte[32];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(challenge);
  w.Write(challenge);byte[] sig=Net.Bytes(r,256);
@@ -146,7 +146,7 @@ class Realm {
  }
  int cursor=-1;
  for(;;){
- Peer p=Peer.Read(r,id);
+ Peer p=Peer.Read(r,id);int quarry=r.ReadInt32();
  Block b=r.ReadBoolean()?Block.Read(r):null;
  Frame frame=new Frame();
  int cueCount=r.ReadByte();if(cueCount>8)throw new InvalidDataException();
@@ -168,14 +168,14 @@ class Realm {
  latest[b.Key]=b;simulation.Change(b.Key,b.m);log.Add(b);frame.status=1;
  }else frame.status=2;
  }
- frame.time=watch.Elapsed.TotalSeconds;simulation.Tick(frame.time,players.Values);frame.wild=simulation.Near(p);
+ frame.time=watch.Elapsed.TotalSeconds;simulation.Tick(frame.time,players.Values);if(quarry>0)frame.hunted=simulation.Hunt(p,quarry,frame.time);frame.wild=simulation.Near(p);
  foreach(var q in players.Values)if(q.id!=id)frame.peers.Add(q);
  if(cursor<0)frame.changes.AddRange(latest.Values);
  else if(log.Count>cursor)frame.changes.AddRange(log.GetRange(cursor,log.Count-cursor));
  cursor=log.Count;
  }
  using(var ms=new MemoryStream()){
- var t=new BinaryWriter(ms);t.Write(frame.time);t.Write(frame.status);t.Write((byte)frame.wild.Count);foreach(var beast in frame.wild)beast.Write(t);t.Write((byte)frame.peers.Count);
+ var t=new BinaryWriter(ms);t.Write(frame.time);t.Write(frame.status);t.Write(frame.hunted);t.Write((byte)frame.wild.Count);foreach(var beast in frame.wild)beast.Write(t);t.Write((byte)frame.peers.Count);
  foreach(Peer q in frame.peers){Net.WriteId(t,q.id);q.Write(t);}
  t.Write((byte)frame.cues.Count);foreach(Cue cue in frame.cues){Net.WriteId(t,cue.actor);cue.Write(t);}
  t.Write(frame.changes.Count);foreach(Block v in frame.changes)v.Write(t);
@@ -199,17 +199,17 @@ class Link : IDisposable {
  var s=socket.GetStream();r=new BinaryReader(s);w=new BinaryWriter(s);
  using(var rsa=Net.RSA()){
  rsa.ImportCspBlob(key);byte[] pub=rsa.ExportCspBlob(false);
- w.Write(0x45474D34);Net.WriteId(w,id);w.Write((ushort)pub.Length);w.Write(pub);
- try{w.Write(rsa.SignData(Net.Bytes(r,32),"SHA256"));}catch(EndOfStreamException){throw new IOException("호스트와 게임 모두 1.3 버전인지 확인하세요.");}}
+ w.Write(0x45474D35);Net.WriteId(w,id);w.Write((ushort)pub.Length);w.Write(pub);
+ try{w.Write(rsa.SignData(Net.Bytes(r,32),"SHA256"));}catch(EndOfStreamException){throw new IOException("호스트와 게임 모두 1.4 버전인지 확인하세요.");}}
  byte status=r.ReadByte();
  if(status!=0)throw new IOException(status==1?"다른 사용자가 등록한 아이디입니다.":status==2?"이미 접속 중인 아이디입니다.":"서버 인원이 가득 찼습니다.");
  cluster=new Guid(Net.Bytes(r,16)).ToString("N");spawn=Peer.Read(r,id);
  }catch{socket.Close();throw;}
  }
- public Frame Poll(Peer p,Block change,Cue[] events=null){
+ public Frame Poll(Peer p,Block change,Cue[] events=null,int quarry=0){
  using(var ms=new MemoryStream()){
- var t=new BinaryWriter(ms);p.Write(t);t.Write(change!=null);if(change!=null)change.Write(t);t.Write((byte)(events==null?0:events.Length));if(events!=null)foreach(Cue cue in events)cue.Write(t);ms.WriteTo(w.BaseStream);}
- Frame f=new Frame();f.time=r.ReadDouble();f.status=r.ReadByte();
+ var t=new BinaryWriter(ms);p.Write(t);t.Write(quarry);t.Write(change!=null);if(change!=null)change.Write(t);t.Write((byte)(events==null?0:events.Length));if(events!=null)foreach(Cue cue in events)cue.Write(t);ms.WriteTo(w.BaseStream);}
+ Frame f=new Frame();f.time=r.ReadDouble();f.status=r.ReadByte();f.hunted=r.ReadByte();if(f.hunted>2)throw new InvalidDataException();
  if(!(f.time>=0&&f.time<1e10))throw new InvalidDataException();
  int n=r.ReadByte();if(n>96)throw new InvalidDataException();while(n-->0)f.wild.Add(Critter.Read(r));
  n=r.ReadByte();if(n>16)throw new InvalidDataException();

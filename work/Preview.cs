@@ -7,7 +7,7 @@ using System.Windows.Forms;
 using System.Threading;
 using System.Runtime.InteropServices;
 partial class Grove{
- const int fps=30;
+ const int captureFPS=30;
  static byte[] Samples(int n){
  short[] a=new short[n*2];Stage.Mix(a,n);
  byte[] v=new byte[a.Length*2];Buffer.BlockCopy(a,0,v,0,v.Length);return v;
@@ -71,7 +71,7 @@ partial class Grove{
  Render();Draw(g,960,540);
  var data=target.LockBits(new Rectangle(0,0,960,540),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
  Marshal.Copy(data.Scan0,v,0,v.Length);target.UnlockBits(data);video.Write(v,0,v.Length);
- byte[] chunk=Samples(Stage.Rate/fps);audio.Write(chunk,0,chunk.Length);
+ byte[] chunk=Samples(Stage.Rate/captureFPS);audio.Write(chunk,0,chunk.Length);
  if(i==65||i==73||i==169)target.Save("watch"+i+".png",ImageFormatForTest());
  }
  Wav("observer.wav",audio.ToArray());
@@ -108,7 +108,7 @@ partial class Grove{
  maxLeft=Math.Max(maxLeft,leftReach);maxRight=Math.Max(maxRight,rightReach);
  var data=target.LockBits(new Rectangle(0,0,960,540),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
  Marshal.Copy(data.Scan0,v,0,v.Length);target.UnlockBits(data);video.Write(v,0,v.Length);
- byte[] chunk=Samples(Stage.Rate/fps);audio.Write(chunk,0,chunk.Length);
+ byte[] chunk=Samples(Stage.Rate/captureFPS);audio.Write(chunk,0,chunk.Length);
  if(i==0||i==56||i==63||i==71||i==72||i==80||i==168||i==207||i==221){
  target.Save("f"+i+".png",ImageFormatForTest());Console.WriteLine("frame "+i+" hit "+hit+" bag "+bag[3]+"/"+bag[2]);}
  }
@@ -132,4 +132,5 @@ partial class Grove{
  other.left=other.right=other.stride=0;second.Poll(other,null);
  }
 }
+
 

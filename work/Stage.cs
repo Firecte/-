@@ -6,12 +6,12 @@ using System.Runtime.InteropServices;
 using System.Threading;
 
 // Mix overlapping footsteps, contact and debris into a single, private stereo output.
-static class Stage {
+static partial class Stage {
  public const int Rate=48000;
  const int Chunk=576;
  static short[][] bank=new short[6*15*4][];
  static int[] seq=new int[90];
- struct Voice {public short[] data;public int pos;public float l,r;}
+ struct Voice {public short[] data;public int pos,channel;public float l,r;}
  static Voice[] voices=new Voice[48];
  static int voice;
  static object guard=new object();
@@ -26,25 +26,29 @@ static class Stage {
  using(var r=new BinaryReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Foley.pcm"))){
  while(r.BaseStream.Position<r.BaseStream.Length){
  int index=(r.ReadByte()*15+r.ReadByte())*4+r.ReadByte(),n=r.ReadInt32();
- short[] a=new short[n];Buffer.BlockCopy(r.ReadBytes(n*2),0,a,0,n*2);bank[index]=a;
+ short[] a=new short[n];Buffer.BlockCopy(r.ReadBytes(n*2),0,a,0,n*2);
+ if(index<60){float z=0;for(int j=0;j<n;j++){z+=(a[j]-z)*.43f;a[j]=(short)z;}}
+ bank[index]=a;
  }}
  }
+ public static void Master(int value){level=value;if(level>0)resume=level;}
  public static void LevelKey(int change){
  if(change==0)level=level==0?resume:0;
  else level=Math.Max(0,Math.Min(100,level+change));
  if(level>0)resume=level;
- if(level==0)Clear();
+ if(level==0)Clear();WriteVolume();}
+ public static void WriteVolume(){
  try{Directory.CreateDirectory(Net.root);File.WriteAllText(Path.Combine(Net.root,"volume.txt"),level.ToString());}catch(IOException){}catch(UnauthorizedAccessException){}
  }
  public static void Clear(){lock(guard)Array.Clear(voices,0,voices.Length);}
- public static void Play(int kind,int mat,float gain,float pan){
+ public static void Play(int kind,int mat,float gain,float pan,bool remote=false){
  if(level==0||gain<.005f||kind<0||kind>5||mat<0||mat>14)return;
  int key=kind*15+mat;
  lock(guard){
  short[] a=bank[key*4+((seq[key]++)&3)];if(a==null)return;
- float g=gain*(kind==0?.43f:kind==1?.66f:kind==2?.82f:kind==3?.135f:kind==4?.23f:.48f);
+ float g=gain*(kind==0?.26f:kind==1?.56f:kind==2?.72f:kind==3?.135f:kind==4?.23f:.48f);
  pan=Math.Min(.97f,Math.Max(-.97f,pan));
- voices[voice]=new Voice{data=a,l=g*(float)Math.Sqrt(1-pan),r=g*(float)Math.Sqrt(1+pan)};
+ voices[voice]=new Voice{data=a,channel=remote?4:3,l=g*(float)Math.Sqrt(1-pan),r=g*(float)Math.Sqrt(1+pan)};
  voice=(voice+1)%voices.Length;
  }}
  public static void Mix(short[] output,int frames){
@@ -53,8 +57,8 @@ static class Stage {
  lock(guard){
  for(int i=0;i<voices.Length;i++){
  Voice v=voices[i];if(v.data==null)continue;
- int n=Math.Min(frames,v.data.Length-v.pos);
- for(int j=0;j<n;j++){float f=v.data[v.pos++];scratch[j*2]+=f*v.l;scratch[j*2+1]+=f*v.r;}
+ int n=Math.Min(frames,v.data.Length-v.pos);float levelBus=Preferences.Gain(v.channel);
+ for(int j=0;j<n;j++){float f=v.data[v.pos++]*levelBus;scratch[j*2]+=f*v.l;scratch[j*2+1]+=f*v.r;}
  if(v.pos==v.data.Length)v.data=null;voices[i]=v;
  }}
  Ambience.Mix(scratch,frames);float k=level*.01f;
@@ -77,7 +81,7 @@ static class Stage {
  static volatile bool live;
  public static void Start(){
  if(worker!=null)return;
- Prepare();Clear();
+ Prepare();Clear();Preferences.Load();
  try{int n=int.Parse(File.ReadAllText(Path.Combine(Net.root,"volume.txt")));if(n>=0&&n<=100)level=n;}catch{}
  live=true;worker=new Thread(Feed);worker.IsBackground=true;worker.Name="EmberGrove audio";worker.Start();
  }

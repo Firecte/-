@@ -36,12 +36,12 @@ partial class Grove {
  return "";
  }
  static void Make(int i){
- string why=Need(i);if(why!=""){hint=why+"  ·  "+recipes[i];return;}
+ string why=Need(i);if(why!=""){hint=why+"  ·  "+recipes[i]+"   "+Shortage(i,true);return;}
  bag[3]-=woodCost[i];bag[2]-=rockCost[i];
  if(i==0){bag[6]++;slot=6;}
  else if(i==3){bag[5]++;slot=5;}
  else {gear|=(byte)i;toolMode=0;}
- hint=recipes[i]+" 완성  ·  "+(i==0||i==3?"가방을 닫고 오른쪽 클릭으로 설치":"알맞은 재질에 자동으로 사용합니다.");
+ if(goal==i)goal=-1;hint=recipes[i]+" 완성  ·  "+(i==0||i==3?"가방을 닫고 오른쪽 클릭으로 설치":"알맞은 재질에 자동으로 사용합니다.");
  Stage.Play(1,3,.8f,0);Save();
  }
  static void Eat(){
@@ -49,14 +49,15 @@ partial class Grove {
  berries--;life=Math.Min(100,life+25);heat=Math.Min(100,heat+20);hint="열매를 먹었습니다. 생명 +25   체온 +20";Stage.Play(2,7,.72f,0);
  }
  static void PackClick(int x,int y){
+ if(lootPage){LootClick(x,y);return;}
  if(x>=119&&x<569&&y>=208&&y<420){
  int i=(x-119)/150+(y-208)/106*3+1;
  slot=i;hint=names[Mat(i)]+" 선택  ·  수량 "+bag[i];return;}
- if(x>=119&&x<565&&y>=434&&y<490){Eat();return;}
+ if(x>=119&&x<565&&y>=434&&y<490){if(x<340)Eat();else{lootPage=true;hint="";}return;}
  if(x>=119&&x<569&&y>=505&&y<558){
  int i=(x-119)/113;
  if(i==0||i==3||(gear&i)!=0){toolMode=i;hint="도구 설정  ·  "+ToolLabel();}else hint="먼저 도구를 제작하세요.";return;}
- if(x>=622&&x<=1166&&y>=191&&y<563)Make((y-191)/93);
+ if(x>=622&&x<=1166&&y>=191&&y<563){int i=(y-191)/93;if(x<1013)Track(i);else Make(i);}
  }
  static void ItemIcon(Graphics g,int m,int x,int y,int scale){
  var s=g.Save();g.TranslateTransform(x,y);g.ScaleTransform(scale/40f,scale/40f);
@@ -76,32 +77,34 @@ partial class Grove {
  g.Restore(s);
  }
  static void Pack(Graphics g){
+ if(lootPage){LootUI(g);return;}
  Box(g,Color.FromArgb(128,5,16,26),0,0,1280,720);Box(g,dark,82,48,1116,624);
  Box(g,teal,82,48,1116,5);TextAt(g,"탐험 가방",115,79,34,white);
  TextAt(g,"생명 "+(int)life+"     체온 "+(int)heat+"     "+pim+" PIM",313,94,17,gold);
  TextAt(g,"제작",622,79,34,white);TextAt(g,Bench()?"●  작업대 연결됨":"○  작업대 범위 밖",962,92,17,Bench()?teal:gold);
  TextAt(g,"블록 선택    /    1 – 6",116,155,18,teal);
- TextAt(g,"레시피를 눌러 제작하세요.",622,145,17,teal);
+ TextAt(g,"왼쪽을 눌러 목표 추적    /    오른쪽 버튼으로 제작",622,145,17,teal);
  for(int i=0;i<6;i++){
  int x=119+i%3*150,y=208+i/3*106;
  Box(g,i+1==slot?teal:slate,x,y,138,94);Box(g,slate,x+3,y+3,132,88);
  TextAt(g,(i+1)+"   "+names[Mat(i+1)],x+12,y+8,16,white);ItemIcon(g,Mat(i+1),x+14,y+40,38);
  TextAt(g,"× "+bag[i+1],x+67,y+47,18,gold);
  }
- Box(g,slate,119,434,438,55);ItemIcon(g,7,131,444,32);TextAt(g,"열매 × "+berries+"     생명 +25   체온 +20      E 먹기",183,450,16,white);
+ Box(g,slate,119,434,210,55);ItemIcon(g,7,131,444,32);TextAt(g,"열매 × "+berries+"   E 먹기",172,450,16,white);
+ Box(g,slate,339,434,218,55);TextAt(g,"전리품   고기 × "+FreshFood()+"  →",355,450,16,teal);
  string[] opts={"자동","돌도끼","곡괭이","맨손"};
  for(int i=0;i<4;i++){Box(g,toolMode==i?Color.FromArgb(21,113,101):slate,119+i*113,505,99,51);TextAt(g,opts[i],133+i*113,518,17,((i==1||i==2)&&(gear&i)==0)?Color.Gray:white);}
  for(int i=0;i<4;i++){
  int y=191+93*i;string why=Need(i);
- Box(g,slate,622,y,538,84);ItemIcon(g,i==0?16:i==3?5:i+16,639,y+20,44);
+ Box(g,i==goal?Color.FromArgb(20,91,89):slate,622,y,538,84);if(i==goal)Box(g,teal,622,y,4,84);ItemIcon(g,i==0?16:i==3?5:i+16,639,y+20,44);
  TextAt(g,recipes[i],701,y+9,21,white);
- TextAt(g,"나무 "+woodCost[i]+(rockCost[i]>0?"  돌 "+rockCost[i]:""),814,y+15,16,gold);
- TextAt(g,benefit[i],702,y+48,15,white);
+ TextAt(g,"나무 "+bag[3]+"/"+woodCost[i]+(rockCost[i]>0?"   돌 "+bag[2]+"/"+rockCost[i]:""),810,y+15,15,gold);
+ TextAt(g,goal==i?"추적 중   ·   "+Shortage(i,true):benefit[i],702,y+48,15,white);
  Box(g,why==""?Color.FromArgb(21,112,96):dark,1026,y+18,120,46);
  TextAt(g,why==""?"제작하기":why,1041,y+29,16,why==""?teal:gold);
  }
  Box(g,Color.FromArgb(27,54,62),113,586,1050,56);
- TextAt(g,hint==""?"작업대를 먼저 만든 뒤 6번 칸을 선택하고 바닥에 설치하세요.":hint,128,601,17,gold);
+ TextAt(g,goal>=0?recipes[goal]+"   /   "+NextGoal()+"   ·   T 추적 해제":hint==""?"작업대를 먼저 만든 뒤 6번 칸을 선택하고 바닥에 설치하세요.":hint,128,601,17,gold);
  TextAt(g,"I  또는  Esc   닫기",992,601,16,white);
  }
 }

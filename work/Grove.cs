@@ -8,7 +8,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-[assembly:System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.4.0.0")]
 [assembly:System.Reflection.AssemblyProduct("Ember Grove")]
 partial class Grove : Form {
  const int H=80,R=256;
@@ -18,79 +18,20 @@ partial class Grove : Form {
  static Dictionary<long,byte> edits=new Dictionary<long,byte>();
  static int cx=int.MinValue,cz;
  static double X=.5,Y=25,Z=.5,angle=0,pitch=-.055,vy,age,life=100,heat=100;
- static int seed=4589;
- static int Hash(int x,int z){
- unchecked{uint a=(uint)(x*19990303+z*815891+seed);a=(a^(a>>16))*0x7feb352d;a=(a^(a>>15))*0x846ca68b;return (int)((a^(a>>16))&2147483647);}
- }
+ static TerrainGen generator=new TerrainGen(4589);
+ static int seed{get{return generator.seed;}set{generator.seed=value;}}
+ static int Hash(int x,int z){return generator.Hash(x,z);}
  static double Mix(double a,double b,double t){return a+(b-a)*t;}
- static double Noise(int x,int z,int s){
- int i=(int)Math.Floor((double)x/s),k=(int)Math.Floor((double)z/s);
- double a=(x-i*s)/(double)s,b=(z-k*s)/(double)s;
- a=a*a*(3-2*a);b=b*b*(3-2*b);
- return Mix(Mix(Hash(i,k),Hash(i+1,k),a),Mix(Hash(i,k+1),Hash(i+1,k+1),a),b)/2147483648.0;
- }
- static int Terrain(int x,int z){
- double n=Noise(x,z,96),ridge=Math.Max(0,n-.51);
- double h=10+16*n+Noise(x,z,32)*9+Noise(x,z,9)*3+ridge*ridge*120;
- double d=Math.Sqrt((double)x*x+(double)z*z);
- if(d<95){
- double hill=24-Math.Min(9,Math.Max(0,d-6)*.45)+Math.Max(0,26-Math.Abs(x+18)*.85-Math.Abs(z-57)*1.1)+Math.Max(0,19-Math.Abs(x-29)*.69-Math.Abs(z-65)*.75);
- h=Mix(hill,h,Math.Max(0,(d-68)/27));}
- return (int)Math.Min(61,Math.Round(h));
- }
- static void Column(int x,int z){
- int h=Terrain(x,z),r=Hash(x,z),m=h>=34?9:h<=17?10:6;
- for(int j=0;j<H;j++)vox[I(x,j,z)]=(byte)(j==0?8:j==h?m:j<h?(j<h-2?2:1):j<=16?11:0);
- if((Math.Abs(x)>5||Math.Abs(z)>5)&&h>=17&&r%41==0)vox[I(x,h+1,z)]=2;
- if((Math.Abs(x)>5||Math.Abs(z)>5)&&m==6&&r%48==1)vox[I(x,h+1,z)]=7;
- if(z==3&&(x==-3||x==-2))vox[I(x,25,z)]=2;
- if(z==4&&x==1)vox[I(x,25,z)]=7;
- }
- static void ObjectAt(int x,int z,int a,int b){
- int r=Hash(x,z),h=Terrain(x,z);
- bool close=Math.Abs(x)<7&&Math.Abs(z)<10;
- if((!close&&r%39==0&&h>17&&h<39)||(x==3&&z==3)||(x==-6&&z==6)){
- int top=h+5+r%4;
- for(int i=-2;i<=2;i++)for(int k=-2;k<=2;k++){
- if(x+i<a||x+i>=a+16||z+k<b||z+k>=b+16)continue;
- for(int j=h+1;j<=top+2;j++){
- int rad=j==top+2?0:j>=top?1:2;
- if(i==0&&k==0&&j<=top)vox[I(x,j,z)]=3;
- else if(j>=top-2&&Math.Abs(i)+Math.Abs(k)<=rad+1&&Math.Max(Math.Abs(i),Math.Abs(k))<=rad)
- vox[I(x+i,j,z+k)]=(byte)(h>=32&&j>=top?9:r%7==0?12:4);
- }
- }}
- }
- static void Ruin(int x,int z){
- int u=((x+128)&255)-128-10,v=((z+128)&255)-128-28;
- if(Math.Abs(u)>4||v>4||v< -21)return;
- int floor=Terrain(x-u,z-v)+1;
- int w=Math.Max(Math.Abs(u),Math.Abs(v));
- if(w<=3){
- for(int j=1;j<=14;j++){
- bool post=Math.Abs(u)==3&&Math.Abs(v)==3;
- if(post||j==1||j==12||j==14&&w==3&&(u+v)%2==0)
- vox[I(x,floor+j,z)]=(byte)(post?3:13);
- else vox[I(x,floor+j,z)]=0;
- }
- if(w==0)vox[I(x,floor+13,z)]=14;
- }
- if(v<=-5&&v>=-21&&Math.Abs(u)<=1&&((v+21)%3)<2){
- int j=(v+21)/3;
- int level=(int)Math.Round(Mix(Terrain(x-u,z-v-21)+1,floor+12,j/6.0));
- vox[I(x,level,z)]=13;
- for(int t=1;t<=4;t++)vox[I(x,level+t,z)]=0;
- }
- }
+ static double Noise(int x,int z,int s){return generator.Noise(x,z,s);}
+ static int Terrain(int x,int z){return generator.Terrain(x,z);}
  static void Stream(){
  int nx=(int)Math.Floor(X/16),nz=(int)Math.Floor(Z/16);
  if(nx==cx&&nz==cz)return;
  for(int i=nx-8;i<nx+8;i++)for(int k=nz-8;k<nz+8;k++){
  if(cx!=int.MinValue&&i>=cx-8&&i<cx+8&&k>=cz-8&&k<cz+8)continue;
  int a=i*16,b=k*16;
- for(int x=a;x<a+16;x++)for(int z=b;z<b+16;z++)Column(x,z);
- for(int x=a-2;x<a+18;x++)for(int z=b-2;z<b+18;z++)ObjectAt(x,z,a,b);
- for(int x=a;x<a+16;x++)for(int z=b;z<b+16;z++)Ruin(x,z);
+ byte[] tile=generator.Generate(a,b);
+ for(int y=0;y<H;y++)for(int z=0;z<16;z++)Buffer.BlockCopy(tile,y*256+z*16,vox,I(a,y,b+z),16);
  }
  cx=nx;cz=nz;
  foreach(var p in edits){
@@ -160,7 +101,7 @@ partial class Grove : Form {
  pixels[j*W+i]=Ray(si*f+co*u,sp+v*cp,co*f-si*u,false);depth[j*W+i]=rayDist;}
  });
  Models();BitmapData data=bmp.LockBits(new Rectangle(0,0,W,B),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
- Marshal.Copy(pixels,0,data.Scan0,pixels.Length);bmp.UnlockBits(data);
+ Marshal.Copy(pixels,0,data.Scan0,W*B);bmp.UnlockBits(data);
  }
  static string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EmberGrove");
  static string save=Path.Combine(folder,"world.dat");
@@ -180,7 +121,7 @@ partial class Grove : Form {
  using(BinaryWriter w=new BinaryWriter(File.Create(save+".tmp"))){
  w.Write(102);w.Write(seed);w.Write(X);w.Write(Y);w.Write(Z);w.Write(angle);w.Write(pitch);w.Write(age);w.Write(life);w.Write(heat);
  w.Write(pim);w.Write(berries);w.Write(round);w.Write(offer);w.Write(next);foreach(int n in bag)w.Write(n);w.Write(gear);w.Write((byte)toolMode);
- w.Write(link==null?edits.Count:0);if(link==null)foreach(var e in edits){w.Write(e.Key);w.Write(e.Value);}
+ w.Write(link==null?edits.Count:0);if(link==null)foreach(var e in edits){w.Write(e.Key);w.Write(e.Value);}w.Write(0x1458);w.Write(goal);w.Write(rabbitMeat);w.Write(foxMeat);w.Write(fluff);w.Write(pelts);w.Write(roast);w.Write(stew);w.Write(lining);
  }
  if(File.Exists(save))File.Replace(save+".tmp",save,save+".bak");else File.Move(save+".tmp",save);saved=true;
  }catch(Exception){Note("저장 실패 · 폴더 접근 권한을 확인하세요");}
@@ -191,7 +132,8 @@ partial class Grove : Form {
  seed=r.ReadInt32();X=r.ReadDouble();Y=r.ReadDouble();Z=r.ReadDouble();angle=r.ReadDouble();pitch=r.ReadDouble();age=r.ReadDouble();life=r.ReadDouble();heat=r.ReadDouble();
  pim=r.ReadInt32();berries=r.ReadInt32();round=r.ReadInt32();offer=r.ReadBoolean();next=r.ReadDouble();for(int i=0;i<(ver==101?6:7);i++)bag[i]=r.ReadInt32();if(ver==102){gear=r.ReadByte();toolMode=r.ReadByte();}
  int n=r.ReadInt32();edits.Clear();for(int i=0;i<n;i++)edits.Add(r.ReadInt64(),r.ReadByte());
- foreach(var edit in edits)if(edit.Value==5)localWild.Change(edit.Key,5);saved=true;cx=int.MinValue;
+ goal=-1;EmptyLoot();if(r.BaseStream.Length-r.BaseStream.Position>=12&&r.ReadInt32()==0x1458){int t=r.ReadInt32();if(t>=0&&t<4)goal=t;rabbitMeat=Math.Max(0,r.ReadInt32());if(r.BaseStream.Length-r.BaseStream.Position>=21){foxMeat=r.ReadInt32();fluff=r.ReadInt32();pelts=r.ReadInt32();roast=r.ReadInt32();stew=r.ReadInt32();lining=r.ReadBoolean();}}
+ localWild=new Wilds(seed);foreach(var edit in edits)localWild.Change(edit.Key,edit.Value);saved=true;cx=int.MinValue;
  if(ver==101&&!File.Exists(save+".v12"))File.Copy(path,save+".v12");
  }}
  static void Fire(){
@@ -230,7 +172,7 @@ partial class Grove : Form {
  static void Craft(){
  if(sent!=null||pending!=null)return;
  if(bag[3]<3||bag[2]<2){Note("나무 3개와 돌 2개가 필요해요");return;}
- bag[3]-=3;bag[2]-=2;bag[5]++;slot=5;Note("모닥불 완성! 바닥을 보고 오른쪽 클릭");
+ bag[3]-=3;bag[2]-=2;bag[5]++;slot=5;if(goal==3)goal=-1;Note("모닥불 완성! 바닥을 보고 오른쪽 클릭");
  }
  static void Bet(int i){
  if(!offer||pim<10)return;
@@ -244,31 +186,35 @@ partial class Grove : Form {
  static void Look(double a,double b){angle+=a;pitch=Math.Max(-1.52,Math.Min(1.52,pitch-b));}
  static void MoveAxis(double x,double z){
  if(!Solid(x,Y,z)){X=x;Z=z;}
- else if(ground&&!Solid(x,Y+1,z)&&!Solid(X,Y+1,Z)){X=x;Z=z;Y+=1;}
+ else if(ground&&!Solid(x,Y+1,z)&&!Solid(X,Y+1,Z)){X=x;Z=z;Y+=1;stepRise=Math.Min(1,stepRise+1);}
  }
  static void Tick(double dt){
- int before=(int)age;age+=dt;Interpolate(dt);double oldX=X,oldZ=Z,fall=vy;bool stood=ground;
+ int before=(int)age;age+=dt;stepRise*=Math.Exp(-15*dt);Interpolate(dt);double oldX=X,oldZ=Z,fall=vy;bool stood=ground;
  if(age>=next){next+=60;round++;pim+=10;offer=true;Note("여행 보너스 +10 PIM   ·   G 행운의 쉼터");}
  Look((K(Keys.Right)-K(Keys.Left))*dt*2,(K(Keys.Down)-K(Keys.Up))*dt*2);
  int a=K(Keys.W)-K(Keys.S),b=K(Keys.D)-K(Keys.A);
- double speed=(K(Keys.ShiftKey)>0?8.8:4.7)*dt/Math.Max(1,Math.Sqrt(a*a+b*b));
- MoveAxis(X+speed*(a*Math.Sin(angle)+b*Math.Cos(angle)),Z);
- MoveAxis(X,Z+speed*(a*Math.Cos(angle)-b*Math.Sin(angle)));
+ double speed=(K(Keys.ShiftKey)>0?8.8:4.7)/Math.Max(1,Math.Sqrt(a*a+b*b));
+ double response=1-Math.Exp(-dt*(a==0&&b==0?26:19));
+ vxMove=Mix(vxMove,speed*(a*Math.Sin(angle)+b*Math.Cos(angle)),response);
+ vzMove=Mix(vzMove,speed*(a*Math.Cos(angle)-b*Math.Sin(angle)),response);
+ if(Math.Abs(vxMove)+Math.Abs(vzMove)<.025)vxMove=vzMove=0;
+ MoveAxis(X+vxMove*dt,Z);MoveAxis(X,Z+vzMove*dt);
  Stream();
  if(ground&&K(Keys.Space)>0){vy=8.1;Emit(4,0,.93f,0);Emit(0,Under(),.54f,0);}
  vy=Math.Max(-18,vy-20*dt);ground=false;
  if(!Solid(X,Y+vy*dt,Z))Y+=vy*dt;
  else{if(vy<0){ground=true;Y=Math.Round(Y);}vy=0;}
  Gait(oldX,oldZ,stood,fall,dt);Motion(dt);
- Fire();Wildlife(dt);heat=Math.Max(0,Math.Min(100,heat+dt*(warm?12:Clock%180>=110?-2.4:5)));
+ Fire();Wildlife(dt);heat=Math.Max(0,Math.Min(100,heat+dt*(warm?12:Clock%180>=110?(lining?-1.68:-2.4):5)));
  if(heat<=0)life-=dt*4.5;
  if(life<=0){life=heat=100;X=Z=.5;Y=25;vy=0;Stream();while(Y<78&&Solid(X,Y,Z))Y++;if(link==null){age=Math.Ceiling(age/180)*180;next=age+30;}Note("기력을 잃어 출발지로 돌아왔어요");}
  if(before!=(int)age&&(int)age%20==0)Save();
  }
  static Color gold=Color.FromArgb(255,209,121),white=Color.FromArgb(255,251,232),panel=Color.FromArgb(207,11,32,41);
  static void Box(Graphics g,Color c,float x,float y,float w,float h){using(Brush b=new SolidBrush(c))g.FillRectangle(b,x,y,w,h);}
+ static Dictionary<float,Font> faces=new Dictionary<float,Font>();
  static void TextAt(Graphics g,string text,float x,float y,float size,Color col){
- using(Font f=new Font("Malgun Gothic",size,FontStyle.Bold,GraphicsUnit.Pixel))
+ Font f;if(!faces.TryGetValue(size,out f)){f=new Font("Malgun Gothic",size,FontStyle.Bold,GraphicsUnit.Pixel);faces.Add(size,f);}
  using(Brush b=new SolidBrush(col)){g.DrawString(text,f,Brushes.Black,x+1,y+2);g.DrawString(text,f,b,x,y);}
  }
  static string[] sol={
@@ -283,7 +229,7 @@ partial class Grove : Form {
  g.ScaleTransform(w/1280f,h/720f);if(link!=null&&mode==1)People(g);
  if(mode==0||mode==2){
  using(var shade=new LinearGradientBrush(new Rectangle(0,0,1000,720),Color.FromArgb(238,9,26,36),Color.Transparent,0f))g.FillRectangle(shade,0,0,1000,720);
- TextAt(g,"E M B E R    G R O V E      /      1.3",82,118,18,gold);
+ TextAt(g,"E M B E R    G R O V E      /      1.4",82,118,18,gold);
  TextAt(g,mode==0?"불씨의 숲":"잠시 쉬기",74,145,78,white);
  TextAt(g,"눈 덮인 산 너머, 오래된 전망탑에 보물이 잠들어 있어요.",82,264,20,white);
  TextAt(g,"해가 지기 전에 나무 3개와 돌 2개로 불을 피우세요.",82,299,20,white);
@@ -293,8 +239,9 @@ partial class Grove : Form {
  TextAt(g,"왼쪽 길게  채집     오른쪽  설치     1–6  선택     F  모닥불",82,528,17,white);
  TextAt(g,"I  가방·제작    E  열매    G  쉼터    M  지도    F5  시점    F11  전체 화면",82,562,17,white);
  TextAt(g,"Esc  메뉴      L  메뉴에서 서버 선택으로 돌아가기",82,596,17,gold);
- TextAt(g,"F6  음악 "+(Ambience.music?"켜짐":"꺼짐")+"     F7  작게     F8  크게     F9  음소거     "+(Stage.ready?"효과음  "+Stage.Level+"%":"오디오 장치 확인"),82,630,17,white);
- Mascot(g,927,355,15);
+ TextAt(g,"F6  음악 "+(Ambience.music?"켜짐":"꺼짐")+"     F7  작게     F8  크게     F9  음소거     "+(Stage.ready?"전체 음량  "+Stage.Level+"%":"오디오 장치 확인"),82,630,17,white);
+ Box(g,slate,421,369,198,64);TextAt(g,"환경 설정  F10",446,388,20,teal);Mascot(g,927,355,15);
+ }else if(mode==6){OptionsPage(g);
  }else if(mode==5){Pack(g);
  }else if(mode==3){
  Box(g,panel,297,148,686,424);TextAt(g,"행운의 쉼터",341,183,38,gold);
@@ -326,12 +273,16 @@ partial class Grove : Form {
  TextAt(g,"F  모닥불    나무 "+bag[3]+"/3    돌 "+bag[2]+"/2",955,66,18,white);
  TextAt(g,offer?"G  행운의 쉼터 열기":"다음 쉼터까지 "+(int)(next-age)+"초",955,98,16,white);
  Box(g,panel,24,140,273,86);TextAt(g,"M  지도     X "+(int)X+"    Y "+(int)Y+"    Z "+(int)Z,31,144,16,white);
- TextAt(g,"I   가방 · 제작     F5   시점",31,172,16,gold);
+ TextAt(g,"I  가방   F5  시점   F10  설정",31,172,16,gold);
  TextAt(g,ToolLabel(),31,197,16,white);if(pace>.15f)TextAt(g,!ground?"공중":jog>.5f?"달리기":"걷기",211,197,16,teal);
+ Tracking(g);
+ if(stats){Box(g,panel,24,235,273,37);TextAt(g,fps+" FPS  /  목표 "+Preferences.cap+"   ·   "+W+"×"+B,35,241,17,teal);}
  if(danger)TextAt(g,"서리귀 접근  ·  불빛을 찾으세요",482,119,21,Color.Salmon);
  var cross=g.Save();g.TranslateTransform((float)aimU-640,(float)aimV-360);
  Box(g,white,629,359,23,3);Box(g,white,639,349,3,23);
- if(hit!=0)TextAt(g,names[hit],615,382,16,white);
+ Critter quarry=Quarry();
+ if(quarry!=null){Box(g,panel,548,377,190,36);TextAt(g,(quarry.kind==1?"토끼":"여우")+"   좌클릭 사냥",561,382,18,gold);}
+ else if(hit!=0)TextAt(g,names[hit],615,382,16,white);
  if(progress>0)Box(g,gold,594,410,(float)progress*92,5);
  g.Restore(cross);if(until>age){Box(g,panel,360,544,560,42);TextAt(g,msg,376,551,18,gold);}
  for(int i=1;i<=6;i++){
@@ -345,30 +296,45 @@ partial class Grove : Form {
  Stopwatch watch=Stopwatch.StartNew();double last;
  Point Center(){return PointToScreen(new Point(ClientSize.Width/2,ClientSize.Height/2));}
  void Mode(int m){
- mode=m;Ambience.playing=m==1||m==5;dig=false;keys.Clear();if(m!=1){jog=0;pace=0;progress=0;leftReach=rightReach=0;sway=0;settle=0;Stage.Clear();}
- if(m==1){Cursor.Position=Center();if(!hiddenMouse){Cursor.Hide();hiddenMouse=true;}}
+ mode=m;Ambience.playing=m==1||m==5||m==6;dig=false;keys.Clear();if(m!=1){vxMove=vzMove=0;jog=0;pace=0;progress=0;leftReach=rightReach=0;sway=0;settle=0;Stage.Clear();}
+ if(m==1){measured=watch.Elapsed.TotalSeconds;frameCount=0;Cursor.Position=Center();if(!hiddenMouse){Cursor.Hide();hiddenMouse=true;}}
  else if(hiddenMouse){Cursor.Show();hiddenMouse=false;}
  last=watch.Elapsed.TotalSeconds;Invalidate();
  }
  void Step(object sender,EventArgs e){
  Pump();if(IsDisposed||mode!=1)return;
  double now=watch.Elapsed.TotalSeconds,dt=Math.Min(.12,now-last);last=now;
- Point p=Cursor.Position,q=Center();Look((p.X-q.X)*.0027,(p.Y-q.Y)*.0027);Cursor.Position=q;
- while(dt>0){Tick(Math.Min(dt,.02));dt-=.02;}
- Render();Invalidate();
+  #if TEST
+ if(frameCheck){angle+=.007;frameTotal++;}else
+ #endif
+ {Point p=Cursor.Position,q=Center();double sensitivity=.0027*(.4+.012*Preferences.values[5]);Look((p.X-q.X)*sensitivity,(p.Y-q.Y)*sensitivity);Cursor.Position=q;}
+ while(dt>0){Tick(Math.Min(dt,.012));dt-=.012;}
+ frameCount++;if(now-measured>=.6){fps=(int)Math.Round(frameCount/(now-measured));if(frameCount>8)Adapt(fps);frameCount=0;measured=now;}
+ Render();Refresh();
  }
  protected override void OnPaint(PaintEventArgs e){Draw(e.Graphics,ClientSize.Width,ClientSize.Height);}
- protected override bool IsInputKey(Keys k){return k==Keys.Tab||base.IsInputKey(k);}
+ protected override bool IsInputKey(Keys k){return k==Keys.Tab||k==Keys.Left||k==Keys.Up||k==Keys.Down||k==Keys.Right||base.IsInputKey(k);}
  protected override void OnKeyDown(KeyEventArgs e){
  if(!keys.Add(e.KeyCode))return;
  Keys k=e.KeyCode;
- if(k==Keys.F6){Ambience.music=!Ambience.music;Note(Ambience.music?"배경음악 켜짐":"배경음악 꺼짐");Invalidate();return;}
+ if(k==Keys.F10&&(mode==1||mode==2||mode==6)){Options();return;}
+ if(k==Keys.F3){stats=!stats;return;}
+ if(k==Keys.F6){Ambience.music=!Ambience.music;Preferences.Save();Note(Ambience.music?"배경음악 켜짐":"배경음악 꺼짐");Invalidate();return;}
+ if(mode==6){
+ if(k==Keys.Escape||k==Keys.Enter){Options();return;}
+ if(k==Keys.Up||k==Keys.Down)audioRow=(audioRow+7+(k==Keys.Up?-1:1))%7;
+ if(k==Keys.Left||k==Keys.Right){Adjust(audioRow,Value(audioRow)+(k==Keys.Left?-5:5));Sample(audioRow);Preferences.Save();}
+ Invalidate();return;}
  if(mode==5){
+ if(lootPage&&k==Keys.Back){lootPage=false;hint="";Invalidate();return;}
+ if(k==Keys.T)Track(-1);
+ if(k==Keys.R)Quick();
+ if(k==Keys.H)Cook();
  if(k==Keys.Escape||k==Keys.I||k==Keys.C||k==Keys.Enter)Mode(1);
  else if(k>=Keys.D1&&k<=Keys.D6)slot=(int)k-(int)Keys.D0;
  else if(k==Keys.E)Eat();
  Invalidate();return;}
- if(k==Keys.F7||k==Keys.F8||k==Keys.F9){Stage.LevelKey(k==Keys.F7?-5:k==Keys.F8?5:0);Note("효과음  "+Stage.Level+"%");Invalidate();return;}
+ if(k==Keys.F7||k==Keys.F8||k==Keys.F9){Stage.LevelKey(k==Keys.F7?-5:k==Keys.F8?5:0);Note("전체 음량  "+Stage.Level+"%");Invalidate();return;}
  if(k==Keys.F11){bool full=FormBorderStyle==FormBorderStyle.None;WindowState=FormWindowState.Normal;FormBorderStyle=full?FormBorderStyle.Sizable:FormBorderStyle.None;if(!full)WindowState=FormWindowState.Maximized;return;}
  if(mode!=1){
  if(k==Keys.L&&mode==2){Close();return;}
@@ -378,28 +344,34 @@ partial class Grove : Form {
  if(k==Keys.Escape||k==Keys.P){Save();Mode(2);}
  if(k==Keys.M)Mode(4);
  if(k==Keys.F5){third=!third;Note(third?"3인칭 시점":"1인칭 시점");}
- if(k==Keys.I||k==Keys.C){hint="";Mode(5);return;}
+ if(k==Keys.I||k==Keys.C){hint="";lootPage=false;Mode(5);return;}
  if(k==Keys.G){if(offer)Mode(3);else Note("다음 쉼터까지 "+(int)(next-age)+"초");}
- if(k==Keys.F)Craft();
+ if(k==Keys.F)Craft();if(k==Keys.T)Track(-1);if(k==Keys.R)Quick();if(k==Keys.H)Cook();
  if(k==Keys.E)Eat();
  if(k>=Keys.D1&&k<=Keys.D6)slot=(int)k-(int)Keys.D0;
  }
  protected override void OnKeyUp(KeyEventArgs e){keys.Remove(e.KeyCode);}
+ protected override void OnMouseMove(MouseEventArgs e){
+ if(mode==6&&drag>=0)OptionSlide(e.X*1280/ClientSize.Width);}
  protected override void OnMouseDown(MouseEventArgs e){
+ if(mode==6){OptionDown(e.X*1280/ClientSize.Width,e.Y*720/ClientSize.Height);return;}
  if(mode==5){if(e.Button==MouseButtons.Left)PackClick(e.X*1280/ClientSize.Width,e.Y*720/ClientSize.Height);Invalidate();return;}
- if(mode==0||mode==2){int u=e.X*1280/ClientSize.Width,v=e.Y*720/ClientSize.Height;if(u>=84&&u<=400&&v>=369&&v<=439)Mode(1);return;}
- if(mode!=1)return;if(e.Button==MouseButtons.Left)dig=true;if(e.Button==MouseButtons.Right)Place();
+ if(mode==0||mode==2){int u=e.X*1280/ClientSize.Width,v=e.Y*720/ClientSize.Height;if(u>=421&&u<=619&&v>=369&&v<=433){Options();return;}if(u>=84&&u<=400&&v>=369&&v<=439)Mode(1);return;}
+ if(mode!=1)return;if(e.Button==MouseButtons.Left){if(Quarry()!=null){dig=false;HuntNow();return;}dig=true;}if(e.Button==MouseButtons.Right)Place();
  }
- protected override void OnMouseUp(MouseEventArgs e){dig=false;}
+ protected override void OnMouseUp(MouseEventArgs e){dig=false;FinishDrag();}
  protected override void OnMouseWheel(MouseEventArgs e){slot=(slot+5-Math.Sign(e.Delta))%6+1;}
- protected override void OnDeactivate(EventArgs e){if(mode==1){Save();Mode(2);}base.OnDeactivate(e);}
- protected override void OnFormClosing(FormClosingEventArgs e){timer.Stop();if(poll!=null&&sent!=null){try{if(poll.Wait(600))Apply(poll.Result);}catch{}}if(mode!=0)Save();Mode(0);timer.Dispose();base.OnFormClosing(e);}
+ protected override void OnDeactivate(EventArgs e){if(mode==1){Save();Mode(2);}else if(mode==6){FinishDrag();}base.OnDeactivate(e);}
+ protected override void OnFormClosing(FormClosingEventArgs e){animate=false;timer.Stop();if(poll!=null&&sent!=null){try{if(poll.Wait(600))Apply(poll.Result);}catch{}}if(mode!=0)Save();Mode(0);timer.Dispose();base.OnFormClosing(e);}
  Timer timer=new Timer();
  Grove(){
- Text="불씨의 숲  |  Ember Grove 1.3";DoubleBuffered=true;ResizeRedraw=true;StartPosition=FormStartPosition.CenterScreen;
+ Text="불씨의 숲  |  Ember Grove 1.4";DoubleBuffered=true;ResizeRedraw=true;StartPosition=FormStartPosition.CenterScreen;
  ClientSize=new Size(1152,648);MinimumSize=new Size(800,490);
- Shown+=(s,e)=>{Mode(1);};
- timer.Interval=10;timer.Tick+=Step;timer.Start();
+  Shown+=(s,e)=>{
+ #if TEST
+ if(frameCheck){mode=1;last=watch.Elapsed.TotalSeconds;BeginLoop();return;}
+ #endif
+ Mode(1);BeginLoop();};
  }
  [STAThread]static void Main(){
  #if TEST
@@ -409,4 +381,5 @@ partial class Grove : Form {
  #endif
  }
 }
+
 

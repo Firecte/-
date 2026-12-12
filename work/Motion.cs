@@ -43,7 +43,7 @@ partial class Grove {
  double dx=x-X,dy=y-Y,dz=z-Z,d=Math.Sqrt(dx*dx+dy*dy+dz*dz);
  if(d>=22||mode!=1)return;
  double pan=(dx*Math.Cos(angle)-dz*Math.Sin(angle))/Math.Max(1,Math.Sqrt(dx*dx+dz*dz));
- Stage.Play(k,m,gain*(float)((1-d/22)/(1+.089*d)),(float)(pan*.87));
+ Stage.Play(k,m,gain*(float)((1-d/22)/(1+.089*d)),(float)(pan*.87),true);
  }
  static void BlockSound(Block b,bool local){
  int k=b.m==0?2:b.m==5?5:1,m=k==5?0:b.m==0?b.old:b.m;if(m==16)m=3;

@@ -3,19 +3,22 @@ using System.Collections.Generic;
 using System.IO;
 using System.Drawing;
 class Critter {
- public int id,kind;public double x,z,dir,homeX,homeZ;public bool moving;
- public void Write(BinaryWriter w){w.Write(id);w.Write((byte)kind);w.Write(x);w.Write(z);w.Write((float)dir);w.Write(moving);}
+ public int floor,gx,gy,gz,revision;public double nextPlan,y,tx,ty,tz,heading;
+ public Queue<Routes.Cell> path;public int id,kind;public double x,z,dir,homeX,homeZ;public bool moving;
+ public void Write(BinaryWriter w){w.Write(id);w.Write((byte)kind);w.Write(x);w.Write(z);w.Write((float)dir);w.Write(moving);w.Write((float)y);}
  public static Critter Read(BinaryReader r){
- Critter c=new Critter{id=r.ReadInt32(),kind=r.ReadByte(),x=r.ReadDouble(),z=r.ReadDouble(),dir=r.ReadSingle(),moving=r.ReadBoolean()};
- if(!(c.kind>=1&&c.kind<=3&&Math.Abs(c.x)<1000256&&Math.Abs(c.z)<1000256&&Math.Abs(c.dir)<7))throw new InvalidDataException();return c;
+ Critter c=new Critter{id=r.ReadInt32(),kind=r.ReadByte(),x=r.ReadDouble(),z=r.ReadDouble(),dir=r.ReadSingle(),moving=r.ReadBoolean(),y=r.ReadSingle()};
+ if(!(c.y>=0&&c.y<80&&c.kind>=1&&c.kind<=3&&Math.Abs(c.x)<1000256&&Math.Abs(c.z)<1000256&&Math.Abs(c.dir)<7))throw new InvalidDataException();return c;
  }
  public Critter Copy(){return (Critter)MemberwiseClone();}
 }
-class Wilds {
+partial class Wilds {
+ public Routes routes;
+ public Wilds(int seed=4589){routes=new Routes(seed);}
  List<Critter> all=new List<Critter>();int seq;
  double last=-2;
  public HashSet<long> fires=new HashSet<long>();
- public void Change(long key,int m){if(m==5)fires.Add(key);else fires.Remove(key);}
+ public void Change(long key,int m){routes.Set(key,m);if(m==5)fires.Add(key);else fires.Remove(key);}
  static double Sq(double x,double z){return x*x+z*z;}
  public void Tick(double time,ICollection<Peer> players){
  if(time-last<.05&&time>=last)return;
@@ -24,14 +27,14 @@ class Wilds {
  for(int i=all.Count-1;i>=0;i--){
  Critter c=all[i];Peer nearest=null;double d=55*55;
  foreach(Peer p in players){double n=Sq(p.x-c.x,p.z-c.z);if(n<d){nearest=p;d=n;}}
- if(nearest==null||!dark&&c.kind==3){all.RemoveAt(i);continue;}
+ if(c.floor<0||nearest==null||!dark&&c.kind==3){all.RemoveAt(i);continue;}
  double a=nearest.x-c.x,b=nearest.z-c.z;
  double rate=0;
  if(c.kind==3){
- rate=d>2.2?1.95:0;
+ rate=d>1.6||Math.Abs(c.floor-nearest.y)>1?2.38:0;
  double closest=7*7;
  foreach(long key in fires){
- if(Math.Abs((byte)key-nearest.y)>6)continue;
+ if(Math.Abs((byte)key-c.floor)>6)continue;
  double dx=c.x-((key>>32)-2000000+.5),dz=c.z-(((key>>8)&0xffffff)-2000000+.5);
  double dist=Sq(dx,dz);if(dist<closest){closest=dist;a=dx;b=dz;rate=3.25;}
  }
@@ -42,22 +45,40 @@ class Wilds {
  a=c.homeX-c.x+Math.Cos(t)*2.48;b=c.homeZ-c.z+Math.Sin(t*.73)*2.48;
  rate=Math.Sin(time*.92+c.id)>.15?1.18:0;
  }
- c.moving=rate>0;
- if(rate>0||c.kind==3){
- c.dir=Math.Atan2(a,b);c.x+=dt*rate*Math.Sin(c.dir);c.z+=dt*rate*Math.Cos(c.dir);
- }
+ if(c.kind==3){
+ bool flee=rate>3;
+ if(flee&&a*a+b*b<.01)a=1;
+ double k=8/Math.Max(.1,Math.Sqrt(a*a+b*b));
+ routes.Follow(c,time,dt,flee?c.x+a*k:nearest.x,flee?c.floor:(int)nearest.y,flee?c.z+b*k:nearest.z,rate);
+ }else{
+ c.moving=false;
+ if(rate>0){
+ double dir=Math.Atan2(a,b);
+ for(int turn=0;turn<4;turn++){
+ double rot=dir+turn*1.5707963,x=c.x+Math.Sin(rot)*rate*dt,z=c.z+Math.Cos(rot)*rate*dt;
+ int ix=(int)Math.Floor(c.x),iz=(int)Math.Floor(c.z);
+ int h=routes.Step(ix,c.floor,iz,(int)Math.Floor(x)-ix,(int)Math.Floor(z)-iz);
+ if(h<0)continue;
+ c.x=x;c.z=z;c.floor=h;c.dir=rot>Math.PI?rot-2*Math.PI:rot;c.moving=true;break;
+ }}}
+ if(c.floor>=1)c.y+=Math.Sign(c.floor-c.y)*Math.Min(Math.Abs(c.floor-c.y),dt*5);
  }
  foreach(Peer p in players){
  for(int kind=1;kind<=(dark?3:2);kind++){
  int count=0;foreach(Critter c in all)if(c.kind==kind&&Sq(p.x-c.x,p.z-c.z)<23*23)count++;
- if(count>0)continue;
+ if(count>0||IsResting(p,kind,time))continue;
  double x=p.x+(kind==1?-.96:kind==2?2.1:-.65),z=p.z+(kind==1?4.23:kind==2?6.3:11.8);
- all.Add(new Critter{id=++seq,kind=kind,x=x,z=z,homeX=x,homeZ=z,dir=kind==1?2.5:-2.83});
+ int h=-1;
+ for(int attempt=0;attempt<16;attempt++){
+ h=routes.SpawnHeight((int)Math.Floor(x),(int)Math.Floor(z));if(h>0)break;
+ x=p.x+Math.Sin(attempt*2.4)*(kind==3?11:5);z=p.z+Math.Cos(attempt*2.4)*(kind==3?11:5);}
+ if(h<0)continue;
+ all.Add(new Critter{floor=h,y=h,id=++seq,kind=kind,x=x,z=z,homeX=x,homeZ=z,dir=kind==1?2.5:-2.83});
  }}
  }
  public List<Critter> Near(Peer p){
  var visible=new List<Critter>();
- foreach(Critter c in all)if(Sq(c.x-p.x,c.z-p.z)<42*42&&visible.Count<96)visible.Add(c.Copy());
+ foreach(Critter c in all)if(c.floor>=1&&Sq(c.x-p.x,c.z-p.z)<42*42&&visible.Count<96)visible.Add(c.Copy());
  return visible;
  }
 }
@@ -67,29 +88,30 @@ partial class Grove {
  static double localUpdate,shiver;
  static bool danger;
  static void FreshWild(){
- localWild=new Wilds();fauna.Clear();localUpdate=-1;danger=false;shiver=0;
+ localWild=new Wilds(seed);foreach(var p in edits)localWild.Change(p.Key,p.Value);fauna.Clear();localUpdate=-1;danger=false;shiver=0;
  }
  static void Wildlife(double dt){
  if(link==null&&age>=localUpdate){
- var me=Me("SOL");localWild.Tick(age,new[]{me});fauna=localWild.Near(me);localUpdate=age+.064;
+ var me=Me("SOL");localWild.Tick(age,new[]{me});SmoothWild(localWild.Near(me));localUpdate=age+.064;
  }
  danger=false;
  if(!warm)foreach(Critter c in fauna)if(c.kind==3){
  double a=c.x-X,b=c.z-Z;
- if(a*a+b*b<3.9&&Math.Abs(Y-FloorAt(c))<2.6){danger=true;break;}
+ if(a*a+b*b<3.9&&Math.Abs(Y-c.y)<1.65&&ClearSight(c)){danger=true;break;}
  }
  if(danger){heat=Math.Max(0,heat-dt*6);
  if(age>=shiver){shiver=age+2.5;life-=7;Note("서리귀가 다가옵니다! 모닥불 곁으로 피하세요.");Ambience.Warn();}}
  }
- static int FloorAt(Critter c){
- int i=(int)Math.Floor(c.x),k=(int)Math.Floor(c.z);
- int j=Math.Max(16,Terrain(i,k));
- while(j>1&&vox[I(i,j,k)]==0)j--;
- while(j<H-2&&vox[I(i,j+1,k)]!=0&&vox[I(i,j+1,k)]!=4&&vox[I(i,j+1,k)]!=12&&vox[I(i,j+1,k)]!=3)j++;
- return j+1;
+ static bool ClearSight(Critter c){
+ for(int i=1;i<16;i++){
+ double t=i/16.0;
+ int x=(int)Math.Floor(Mix(c.x,X,t)),z=(int)Math.Floor(Mix(c.z,Z,t)),y=(int)(Mix(c.y,Y,t)+1.0);
+ if(y>=80||vox[I(x,y,z)]!=0)return false;
+ }
+ return true;
  }
  static void Animal(Critter c){
- double t=Clock+c.id,h=FloorAt(c);
+ double t=Clock+c.id,h=c.y;
  P3 a=ScreenAt(c.x,h+.58,c.z);if(a.d<.2||a.d>39||a.x< -70||a.x>W+70)return;
  int trunk=vox[I((int)Math.Floor(c.x),(int)h,(int)Math.Floor(c.z))];if(trunk==3||trunk==4||trunk==12)return;
  double step=c.moving?Math.Sin(t*10):0;
