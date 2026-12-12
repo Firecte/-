@@ -1,0 +1,29 @@
+name: Windows regression
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build, test and package
+        shell: pwsh
+        run: ./dev.ps1 -Test -Package
+      - name: Compare packaged game with the build
+        shell: pwsh
+        run: |
+          ./work/verify.ps1
+          $game = @(Get-ChildItem ./work/extract -Recurse -Filter EmberGroveMP.exe)
+          if ($game.Count -ne 1) { throw 'Expected a single game executable in the MSI.' }
+          if ((Get-FileHash $game[0].FullName).Hash -ne (Get-FileHash ./work/EmberGroveMP.exe).Hash) {
+            throw 'The MSI contains a different executable.'
+          }
