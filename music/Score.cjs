@@ -1,4 +1,4 @@
-// Ember Grove 1.6 | three original, sample-free title cues.
+// Ember Grove 1.6.1 | four original, sample-free title cues.
 // node music/Score.cjs <output folder>  (no packages or internet required)
 'use strict';
 const fs=require('fs'),path=require('path'),dir=process.argv[2]||'outputs/music';
@@ -28,6 +28,8 @@ function note(type,key,start,beats,vel,pan=0){
  case 'bass':attack=.012;rel=.08;break;
  case 'wood':attack=.002;rel=.16;break;
  case 'whistle':attack=.027;rel=.11;break;
+ case 'ocarina':attack=.047;rel=.11;break;
+ case 'nylon':attack=.004;rel=.29;break;
  }
  let n=Math.floor((dur+rel)*R),A=Math.floor(R*attack);
  let volume=vel*(.94+.12*rand()),gl=volume*Math.sqrt(.5-.5*pan),gr=volume*Math.sqrt(.5+.5*pan);
@@ -60,6 +62,19 @@ function note(type,key,start,beats,vel,pan=0){
    case 'whistle':
     p+=.037*sin(t*4.3+wobble)*Math.min(1,t*3);
     m=.7*sin(p+.026*sin(2*p))+.103*sin(p*1.004)+.119*sin(p*2);break;
+   case 'ocarina':
+    noise+=.21*(2*rand()-1-noise);
+    p+=.037*exp(-28*t)+.044*sin(5.06*t+wobble)*Math.min(1,t*2);
+    m=(.81*sin(p)+.081*sin(2*p)+.097*sin(3*p)+.025*sin(5*p)+noise*(.032+.08*exp(-12*t)))*(.96+.04*sin(t*4.9+wobble));
+    break;
+   case 'nylon':{
+    let body=exp(-1.63*t),bright=exp(-6.7*t);
+    p+=.013*(1-exp(-48*t));
+    m=body*(.76*sin(p)+.296*sin(2.0009*p)+.097*sin(3.001*p))+
+       bright*(.18*sin(3.005*p)+.16*sin(4.01*p)+.096*sin(5.016*p)+.08*sin(7.032*p));
+    if(i<1270)m+=.134*(rand()-.5)*(1-i/1270);
+    break;
+   }
    case 'bass':
     m=.86*sin(p)+.22*env*sin(2*p)+.126*env*env*sin(3*p)+.094*env**3*sin(4*p);break;
    }
@@ -191,6 +206,91 @@ function sunset(){
     if(b%2)drum(3,t+3.56,.085,.55);
  }
 }
+// Tiny clusters of sparks and soft air. Decaying envelopes wrap at the loop seam.
+function embers(){
+ let low=0,warm=0;
+ for(let j=-R;j<len;j++){
+   const air=2*rand()-1;
+   low+=.019*(air-low);warm+=.094*(air-warm);
+   if(j<0)continue;
+   const q=.024+.009*sin(j/len*27)+.004*sin(j/len*71);
+   const fade=Math.min(1,j/1600,(len-1-j)/1600);
+   L[j]+=(low+.32*warm)*q*fade;
+   U[j]+=(low-.22*warm)*q*fade;
+ }
+ for(let i=0;i<188;i++){
+   const t0=rand()*len,glow=.45+.55*rand(),pan=.63*(2*rand()-1);
+   for(let j=0;j<1+rand()*3;j++){
+     const at=Math.round(t0+j*rand()*.15*R),pitch=265+950*rand();
+     const duration=.017+rand()*.077,vol=(j?.054:.094)*glow;
+     let old=0;
+     for(let k=0;k<duration*R;k++){
+       let t=k/R,x=t/duration;
+       old+=.44*(rand()*2-1-old);
+       let click=(old+.49*sin(pitch*t+.74*(1-exp(-340*t))))*exp(-7*x);
+       const s=click*vol*Math.min(1,k/17)*(1-x),idx=(at+k)%len;
+       L[idx]+=s*(1-pan);U[idx]+=s*(1+pan);
+     }
+   }
+ }
+}
+function campfire(){
+ setup(72,3); // 6/8, G major, 80 seconds. Two dotted-quarter pulses per measure.
+ embers();
+ // The B-D-E call rises from the strings. The flute takes it over at the second fire.
+ const chords=[
+   [43,50,55,59,62,69], // Gadd9
+   [40,47,55,59,62,66], // Em9
+   [36,48,55,59,64,67], // Cmaj7
+   [38,50,54,57,62,64], // Dadd9
+   [35,47,55,59,62,67], // G/B
+   [33,45,52,55,60,64], // Am7
+   [42,50,57,62,64,69], // D/F#
+   [38,50,55,57,62,67], // Dsus4
+   [35,47,54,57,62,66]  // Bm7
+ ];
+ const form=[0,6,1,2,4,5,7,3,0,6,1,2,4,5,7,3,2,0,5,1,2,8,5,3,0,6,1,2,4,5,7,3];
+ const theme=[
+   '71 74 76:2 74 71','69:3 66:2 69','67 71 74 71:2 67','64:3 0 67 69',
+   '71:2 69 67:2 62','64 67 69 72:2 71','69:2 67 62:3','66:2 64 62:2 0',
+   '71 74 76:2 74 71','69:3 66:2 69','67 71 74 76:2 78','79:3 76 74 71',
+   '74:2 71 67 69 71','72:2 76 79:2 76','74:3 69 71 67','69:4 0:2',
+   '67 72 76 79:2 76','74:3 71:2 67','69 72 76 79:2 81','83:3 79:2 76',
+   '79:2 76 72 71 69','71:2 74 78:2 74','76 72 69 67:2 64','66:3 69:2 0',
+   '71 74 76:2 74 71','69:3 66:2 69','67 71 74 71:2 67','64:3 0 67 69',
+   '71:2 74 79:2 76','72:2 71 69 67 64','62:2 67 69:2 67','66:3 0:3'
+ ];
+ for(let b=0;b<32;b++){
+   const [bass,...c]=chords[form[b]],at=b*3,section=b>>3;
+   const rise=b>=6&&b<28,peak=section===2;
+   note('nylon',bass,at,2.1,.306,-.11);
+   if(rise)note('bass',bass,at,2.12,.196);
+   const pattern=b%2?[0,1,3,2,4,1]:[0,2,3,1,2,3];
+   for(let j=0;j<6;j++){
+     note('nylon',c[pattern[j]],at+j*.5+.015,.98,j%3?.118:.19,-.42);
+   }
+   if(b>2&&b<30)brush(c.slice(1,4),at-.08,2.91,peak?.158:.096,'bow',.31);
+   if(section===0||b>=28){
+     line(b,3,theme[b],'nylon',.382,.21);
+     line(b,3,theme[b],'glass',.091,.38);
+   }else{
+     line(b,3,theme[b],'ocarina',peak?.257:.284,.035);
+     line(b,3,theme[b],'nylon',.201,.19,-12);
+   }
+   if([0,4,8,12,16,20,24,28].includes(b)){
+     note('glass',c[3]+12,at,2,.069,-.27);
+   }
+   if(b%4===3)for(let i=0;i<3;i++)
+     note('felt',c[(b===31?3-i:i)+1],at+1.52+i*.5,1.05,.193,.38);
+   if(rise&&b!==15&&b!==23){
+     drum(0,at,.153);
+     drum(3,at+1.5,.065,-.36);
+     if(peak||section===3){
+       drum(0,at+1.5,.121);drum(2,at+1,.064,.38);drum(2,at+2.5,.066,.38);
+     }
+   }
+ }
+}
 // Circular taps and settled feedback carry the note tails through the loop boundary.
 function room(x,y,side,wet){
  let bus=new Float32Array(len);
@@ -229,7 +329,7 @@ function wav(name,arr){
  Buffer.from(arr.buffer,arr.byteOffset,arr.byteLength).copy(b,44);
  fs.writeFileSync(path.join(dir,name+'.wav'),b);
 }
-const compare=new Int16Array(3*R*2*15);
+const compare=new Int16Array(4*R*2*15);
 // Re-use the same arrangements for the embedded stereo 24 kHz playback bank.
 const bank=[],bankOnly=process.argv[3]==='--bank';
 function pack(samples){
@@ -257,7 +357,7 @@ function render(compose,name,wet,number){
    samples[i*2]=Math.round(l*32767);samples[i*2+1]=Math.round(r*32767);
  }
  if(bankOnly)pack(samples);else wav(name,samples);
- let begin=Math.round(8*beat*(number===1?3:4)*R);
+ let begin=Math.round(8*beat*(number===1||number===3?3:4)*R);
  for(let j=0;j<15*R;j++){
    let f=Math.max(0,Math.min(1,j/(.042*R),(14.89*R-j)/(.46*R)));
    for(let c=0;c<2;c++)compare[(number*15*R+j)*2+c]=Math.round(samples[2*(begin+j)+c]*f);
@@ -267,5 +367,6 @@ function render(compose,name,wet,number){
 render(forest,'01-Sunlit-Trail',.4,0);
 render(lake,'02-Starlit-Lake',.55,1);
 render(sunset,'03-Tangerine-Drive',.3,2);
+render(campfire,'04-Song-of-Embers',.393,3);
 if(bankOnly)fs.writeFileSync(path.join(dir,'Score.pcm'),Buffer.concat(bank));
-else wav('00-Compare-45s',compare);
+else wav('00-Compare-60s',compare);

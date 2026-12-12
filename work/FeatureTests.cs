@@ -26,9 +26,9 @@ partial class Grove {
  ResetPlay();ReadWorld(old);Stream();Check(bag[3]==7&&pim==164&&gear==0&&vox[I(-2,25,3)]==0,"1.2 migration");
  ResetPlay();mode=1;Stream();keys.Add(Keys.W);StepN(34);Check(pace>.96&&jog<.01,"walking");
  keys.Add(Keys.ShiftKey);StepN(31);Check(jog>.94,"sprint");
- ResetPlay();mode=1;Stream();age=114;next=160;StepN(365);
+ ResetPlay();mode=1;Stream();age=SunCycle.Day+4;next=age+46;StepN(365);
  Check(danger&&life<100,"night pursuit and chill");
- Put(1,25,0,5);StepN(200);Check(!danger&&warm,"fire refuge");age=183;StepN(5);Check(!fauna.Exists(c=>c.kind==3),"dawn");
+ Put(1,25,0,5);StepN(200);Check(!danger&&warm,"fire refuge");age=SunCycle.Period+3;next=age+46;StepN(5);Check(!fauna.Exists(c=>c.kind==3),"dawn");
  Console.WriteLine("All feature checks passed.");
  }
  static void Showcase(){
@@ -43,8 +43,8 @@ partial class Grove {
  if(i==197)Make(1);if(i==225)Make(2);
  if(i==251){mode=1;angle=Math.PI*.25;pitch=-.04;Render();}
  if(i==264)dig=true;if(i==275)dig=false;
- if(i==298){angle=0;pitch=-.18;age=60;next=90;until=0;FreshWild();}
- if(i==352){age=132;next=150;FreshWild();Wildlife(0);foreach(var c in fauna)if(c.kind==3)c.z=6.7;}
+ if(i==298){angle=0;pitch=-.18;age=SunCycle.FromLegacy(60);next=age+30;until=0;FreshWild();}
+ if(i==352){age=SunCycle.FromLegacy(132);next=age+18;FreshWild();Wildlife(0);foreach(var c in fauna)if(c.kind==3)c.z=6.7;}
  if(i==440){Craft();hit=Ray(0,-.64,.78,true);Place();}
  if(mode==1)StepN(2);
  Render();Draw(g,960,540);

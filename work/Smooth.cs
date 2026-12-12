@@ -79,8 +79,8 @@ partial class Grove {
  double dt=Math.Max(0,Math.Min(.1,age-cameraStamp));cameraStamp=age;
  double offset=ride==0?.304:0;
  eyeX=X;eyeY=Y+1.55-stepRise+Seat(ride)+ImpactLift();eyeZ=Z;external=false;aimU=640;aimV=360;
- if(!third){cameraDistance=-1;if(ride!=0){eyeY-=.22;eyeX+=.17*si;eyeZ+=.17*co;}return;}
- double max=(ride==0?2.72:4.1)+.04*Preferences.values[6],safe=0;
+ if(!third){cameraDistance=-1;SeatCamera();if(ride!=0){eyeY-=.22;eyeX+=.17*si;eyeZ+=.17*co;}return;}
+ double max=(ride==0?2.72:ride==3?6.55:4.1)+.04*Preferences.values[6],safe=0;
  double dx=-si*cp+co*offset-si*sp*.003,dy=-sp+cp*.003,dz=-co*cp-si*offset-co*sp*.003;
  for(double a=.06;a<max+.06;a+=.06){
  double d=Math.Min(max,a);

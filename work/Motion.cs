@@ -59,8 +59,9 @@ partial class Grove {
  }
  static Peer Me(string id){
  Peer p=new Peer(id,X,Y,Z);
- p.health=HealthPoints;p.ride=Dead?(byte)0:ride;
+ p.health=HealthPoints;p.ride=Dead||passengerOf!=null?(byte)0:ride;
  p.tool=ride!=0?(byte)0:(byte)ToolFor(hit);p.run=jog;p.energy=pace;p.jumping=!ground;p.left=leftReach;p.right=rightReach;p.stride=sway;p.facing=(float)Math.IEEERemainder(angle,Math.PI*2);
+ if(ride==3){p.stride=(float)bankAngle;p.left=(float)nosing;}
  return p;
  }
  static int Under(){

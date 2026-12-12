@@ -106,7 +106,7 @@ partial class Grove {
  }
  static void DeathTests(){
  link=null;ResetPlay();mode=1;Stream();
- age=115;next=150;X=3.5;Z=-2.5;heat=0;life=.05;
+ age=SunCycle.Day+5;next=age+35;X=3.5;Z=-2.5;heat=0;life=.05;
  for(int i=1;i<bag.Length;i++)bag[i]=i;
  pim=80;gear=3;toolMode=2;berries=5;offer=true;
  quail=skewers=rabbitMeat=foxMeat=fluff=pelts=roast=stew=1;lining=true;
@@ -135,7 +135,7 @@ partial class Grove {
  game.OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,100,100,0));
  Check(mode==DeathMode&&Dead&&!dig&&EmptyPockets(),"normal controls cannot bypass death");
  game.OnKeyDown(new KeyEventArgs(Keys.Enter));
- Check(mode==1&&life==100&&heat==100&&X==.5&&Z==.5&&age==180,"explicit revival at dawn");
+ Check(mode==1&&life==100&&heat==100&&X==.5&&Z==.5&&age==SunCycle.Period,"explicit revival at dawn");
  game.Mode(2);
  }
  Join(null);
@@ -149,7 +149,7 @@ partial class Grove {
 
  }
  static void Tour(){
- Stage.Prepare();ResetPlay();link=null;mode=1;Stream();Wildlife(0);
+ Stage.Prepare();ResetPlay();link=null;mode=1;Stream();Wildlife(0);localWild.UseReactionSeed(0);
  using(var sound=new MemoryStream())using(var video=File.Create("frames.bgr"))
  using(var frame=new Bitmap(960,540,PixelFormat.Format32bppRgb))using(var g=Graphics.FromImage(frame)){
  byte[] pixelsOut=new byte[960*540*4];
@@ -165,7 +165,7 @@ partial class Grove {
  if(i==420){mode=6;audioRow=1;}
  if(i==543){mode=1;third=true;until=0;angle=0;pitch=-.14;Z=-5;X=.5;Y=25;keys.Add(Keys.W);}
  if(i==621)keys.Add(Keys.ShiftKey);
- if(i==674){keys.Clear();third=false;age=113;next=160;until=0;X=.5;Y=25;Z=-2.5;vxMove=vzMove=0;angle=0;pitch=-.12;Put(1,25,2,0);goal=-1;
+ if(i==674){keys.Clear();third=false;age=SunCycle.Day+3;next=age+47;until=0;X=.5;Y=25;Z=-2.5;vxMove=vzMove=0;angle=0;pitch=-.12;Put(1,25,2,0);goal=-1;
  for(int k=0;k<=2;k++)for(int y=25;y<=26;y++)Put(k,y,1,2);
  FreshWild();Wildlife(0);}
  if(i>=674){var ghost=fauna.Find(c=>c.kind==3);if(ghost!=null){angle=Math.Atan2(ghost.x-X,ghost.z-Z);pitch=-.14;}}

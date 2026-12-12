@@ -22,7 +22,7 @@ static partial class Stage {
  public static bool ready;
  public static int framesWritten; public static string driver="initializing";
  public static void Prepare(){
- if(bank[4]!=null)return;Ambience.Prepare();NatureClips();
+ if(bank[4]!=null)return;Ambience.Prepare();NatureClips();FlightClips();
  using(var r=new BinaryReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Foley.pcm"))){
  while(r.BaseStream.Position<r.BaseStream.Length){
  int index=(r.ReadByte()*15+r.ReadByte())*4+r.ReadByte(),n=r.ReadInt32();

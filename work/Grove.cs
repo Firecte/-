@@ -8,7 +8,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-[assembly:System.Reflection.AssemblyVersion("1.6.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.6.1.0")]
 [assembly:System.Reflection.AssemblyProduct("Ember Grove")]
 partial class Grove : Form {
  const int H=80,R=256;
@@ -92,15 +92,10 @@ partial class Grove : Form {
  return ForestColor(col,light,glow,t,column);
  }
  if(probe)return 0;
- double q=1/Math.Sqrt(dx*dx+dy*dy+dz*dz),up=Math.Max(0,dy*q);
- if(day<.4&&Hash((int)(dx*q*350),(int)(dy*q*350))%900==1)return 0xddeaff;
- double sky=sunbeams[column]*(1.1-.54*up);
- double sun=Math.Max(0,(dz-.29*dx+.3*dy)*q*.922);
- sun*=sun;sun*=sun;sun*=sun;sun*=sun;
- return RGB(skyR*sky+sun*(day*68+16),skyG*sky+sun*42,skyB*sky+sun*26);
+ return SkyColor(dx,dy,dz,column);
  }
  static void Render(){
- double t=Clock%180;day=Math.Min(1,Math.Max(0,Math.Max((115-t)/23,(t-162)/18)));
+ day=SunCycle.Light(Clock);
  ForestLight();
  si=Math.Sin(angle);co=Math.Cos(angle);sp=Math.Sin(pitch);cp=Math.Cos(pitch);
  hit=Ray(si*cp,sp,co*cp,true);Camera();Soundscape();
@@ -181,7 +176,9 @@ partial class Grove : Form {
  int before=(int)age;age+=dt;stepRise*=Math.Exp(-15*dt);Interpolate(dt);double oldX=X,oldZ=Z,fall=vy;bool stood=ground;
  if(age>=next){next+=60;round++;pim+=10;offer=true;Note("여행 보너스 +10 PIM   ·   G 행운의 쉼터");}
  Look((K(Keys.Right)-K(Keys.Left))*dt*2,(K(Keys.Down)-K(Keys.Up))*dt*2);
- if(ride!=0) Drive(dt);
+ if(passengerOf!=null)FollowSeat();
+ else if(ride==3)Fly(dt);
+ else if(ride!=0) Drive(dt);
  else {
  int a=K(Keys.W)-K(Keys.S),b=K(Keys.D)-K(Keys.A);
  double speed=(Under()==11?2.6:K(Keys.ShiftKey)>0?8.8:4.7)/Math.Max(1,Math.Sqrt(a*a+b*b));
@@ -198,7 +195,7 @@ partial class Grove : Form {
  Gait(oldX,oldZ,stood,fall,dt);Motion(dt);
  }
  TravelAudio(dt);UpdateImpacts();
- Fire();Wildlife(dt);heat=Math.Max(0,Math.Min(100,heat+dt*(warm?12:Clock%180>=110?(lining?-1.68:-2.4):5)));
+ Fire();Wildlife(dt);heat=Math.Max(0,Math.Min(100,heat+dt*(warm?12:SunCycle.IsNight(Clock)?(lining?-1.68:-2.4):5)));
  if(heat<=0)life-=dt*4.5;
  if(Dead){Die();return;}
  if(before!=(int)age&&(int)age%20==0)Save();
@@ -223,7 +220,7 @@ partial class Grove : Form {
  if(mode==DeathMode){DeathScreen(g);
  }else if(mode==0||mode==2){
  using(var shade=new LinearGradientBrush(new Rectangle(0,0,1000,720),Color.FromArgb(238,9,26,36),Color.Transparent,0f))g.FillRectangle(shade,0,0,1000,720);
- TextAt(g,"E M B E R    G R O V E      /      1.6",82,118,18,gold);
+ TextAt(g,"E M B E R    G R O V E      /      1.6.1",82,118,18,gold);
  TextAt(g,mode==0?"불씨의 숲":"잠시 쉬기",74,145,78,white);
  TextAt(g,"눈 덮인 산 너머, 오래된 전망탑에 보물이 잠들어 있어요.",82,264,20,white);
  TextAt(g,"해가 지기 전에 나무 3개와 돌 2개로 불을 피우세요.",82,299,20,white);
@@ -233,7 +230,7 @@ partial class Grove : Form {
  TextAt(g,"WASD  이동     Shift  달리기     Space  점프     마우스  시점",82,494,17,white);
  TextAt(g,"좌클릭  사냥    길게 눌러 채집    우클릭  설치    1–6  선택    F  모닥불",82,528,17,white);
  TextAt(g,"I  가방·제작    E  열매    G  쉼터    M  지도    F5  시점    F11  전체 화면",82,562,17,white);
- TextAt(g,"V  차·배 타기 / 내리기     Esc  메뉴    L  서버 선택",82,596,17,gold);
+ TextAt(g,"V  차·배   X  동승   B  비행기   Esc  메뉴   L  서버 선택",82,596,17,gold);
  TextAt(g,"F4  선곡   F6  음악 "+(Ambience.music?"켜짐":"꺼짐")+"     F7  작게     F8  크게     F9  음소거     "+(Stage.ready?"전체 음량  "+Stage.Level+"%":"오디오 장치 확인"),82,630,17,white);
  Box(g,slate,421,369,198,64);TextAt(g,"환경 설정  F10",446,388,20,teal);Mascot(g,927,355,15);
  }else if(mode==6){OptionsPage(g);
@@ -256,7 +253,7 @@ partial class Grove : Form {
  HealthBar(g,112,85,165,8,HealthPoints,100);
  TextAt(g,"E  열매 × "+berries+(warm?"   온기":""),111,97,17,white);
  Box(g,panel,938,22,318,114);
- TextAt(g,((int)Clock/180+1)+"일차    "+(Clock%180<110?"밤까지 "+(int)(110-Clock%180):"아침까지 "+(int)(180-Clock%180))+"초",955,32,19,gold);
+ TextAt(g,SunCycle.Status(Clock),955,32,19,gold);
  TextAt(g,"F  모닥불    나무 "+bag[3]+"/3    돌 "+bag[2]+"/2",955,66,18,white);
  TextAt(g,offer?"G  행운의 쉼터 열기":"다음 쉼터까지 "+(int)(next-age)+"초",955,98,16,white);
  Box(g,panel,24,140,273,86);TextAt(g,"M  지도     X "+(int)X+"    Y "+(int)Y+"    Z "+(int)Z,31,144,16,white);
@@ -285,7 +282,7 @@ partial class Grove : Form {
  Point Center(){return PointToScreen(new Point(ClientSize.Width/2,ClientSize.Height/2));}
  void Mode(int m){
  if(m==1&&Dead)m=DeathMode;
- mode=m;Ambience.playing=m==1||m==5||m==6;dig=false;keys.Clear();if(m!=1){vxMove=vzMove=0;jog=0;pace=0;progress=0;leftReach=rightReach=0;sway=0;settle=swing=0;Stage.Clear();}
+ mode=m;Ambience.playing=m==1||m==5||m==6;dig=false;keys.Clear();if(m!=1){if(passengerOf==null)driveSpeed=0;vxMove=vzMove=0;jog=0;pace=0;progress=0;leftReach=rightReach=0;sway=0;settle=swing=0;Stage.Clear();}
  if(m==1){measured=watch.Elapsed.TotalSeconds;frameCount=0;Cursor.Position=Center();if(!hiddenMouse){Cursor.Hide();hiddenMouse=true;}}
  else if(hiddenMouse){Cursor.Show();hiddenMouse=false;}
  last=watch.Elapsed.TotalSeconds;Invalidate();
@@ -339,6 +336,8 @@ partial class Grove : Form {
  Invalidate();return;}
  if(k==Keys.Escape||k==Keys.P){Save();Mode(2);}
  if(k==Keys.M)Mode(4);
+ if(k==Keys.X){AskForSeat();return;}
+ if(k==Keys.B){ToggleFlight();return;}
  if(k==Keys.V){ToggleRide();return;}
  if(k==Keys.F5){third=!third;Note(third?"3인칭 시점":"1인칭 시점");}
  if(k==Keys.I||k==Keys.C){hint="";lootPage=false;Mode(5);return;}
@@ -361,7 +360,7 @@ partial class Grove : Form {
  if(mode==6){OptionDown(e.X*1280/ClientSize.Width,e.Y*720/ClientSize.Height);return;}
  if(mode==5){if(e.Button==MouseButtons.Left)PackClick(e.X*1280/ClientSize.Width,e.Y*720/ClientSize.Height);Invalidate();return;}
  if(mode==0||mode==2){int u=e.X*1280/ClientSize.Width,v=e.Y*720/ClientSize.Height;if(u>=421&&u<=619&&v>=369&&v<=433){Options();return;}if(u>=84&&u<=400&&v>=369&&v<=439)Mode(1);return;}
- if(mode!=1||ride!=0)return;if(e.Button==MouseButtons.Left){if(Quarry()!=null){dig=false;HuntNow();return;}dig=true;}if(e.Button==MouseButtons.Right)Place();
+ if(mode!=1||ride!=0||seatPending)return;if(e.Button==MouseButtons.Left){if(Quarry()!=null){dig=false;HuntNow();return;}dig=true;}if(e.Button==MouseButtons.Right)Place();
  }
  protected override void OnMouseUp(MouseEventArgs e){dig=false;FinishDrag();}
  protected override void OnMouseWheel(MouseEventArgs e){if(Dead)return;slot=(slot+5-Math.Sign(e.Delta))%6+1;}
@@ -377,7 +376,7 @@ partial class Grove : Form {
  }
  Timer timer=new Timer();
  Grove(){
- Text="불씨의 숲  |  Ember Grove 1.6";DoubleBuffered=true;ResizeRedraw=true;StartPosition=FormStartPosition.CenterScreen;
+ Text="불씨의 숲  |  Ember Grove 1.6.1";DoubleBuffered=true;ResizeRedraw=true;StartPosition=FormStartPosition.CenterScreen;
  ClientSize=new Size(1152,648);MinimumSize=new Size(800,490);
   Shown+=(s,e)=>{
  #if TEST

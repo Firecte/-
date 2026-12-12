@@ -42,7 +42,7 @@ partial class Grove {
         cameraDistance = -1;
         ClearMotion();
         if (link == null) {
-            age = Math.Ceiling(age / 180) * 180;
+            age = Math.Ceiling(age / SunCycle.Period) * SunCycle.Period;
             next = age + 30;
         }
         Stream();
@@ -96,7 +96,7 @@ partial class Grove {
         Box(g, Color.FromArgb(164, 9, 18, 28), 0, 0, 1280, 720);
         Box(g, dark, 354, 187, 572, 346);
         Box(g, Color.Salmon, 354, 187, 572, 5);
-        TextAt(g, "사망    /    " + ((int)Clock / 180 + 1) + "일차", 398, 218, 19, Color.Salmon);
+        TextAt(g, "사망    /    " + ((int)Clock / SunCycle.Period + 1) + "일차", 398, 218, 19, Color.Salmon);
         TextAt(g, "생명이 다했습니다", 395, 252, 39, white);
         TextAt(g, "생명  0 / 100", 398, 322, 17, white);
         HealthBar(g, 533, 331, 348, 10, 0, 100);

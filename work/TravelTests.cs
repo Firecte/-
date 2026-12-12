@@ -18,6 +18,7 @@ partial class Grove {
     }
     static void Expedition(){
         Stage.Prepare();ResetPlay();link=null;mode=1;Stream();Wildlife(0);
+        localWild.UseReactionSeed(0);
         Score.Selected=1;Preferences.values[1]=85;SetPixels(960);
         using(var sound=new MemoryStream())using(var video=File.Create("frames.bgr"))
         using(var frame=new Bitmap(960,540,PixelFormat.Format32bppRgb))using(var g=Graphics.FromImage(frame)){
@@ -68,14 +69,14 @@ partial class Grove {
         Preferences.values[2]=0;Preferences.values[1]=90;
         Ambience.playing=Ambience.music=true;
         Score.Selected=0;
-        for(int i=1;i<=3;i++){
+        for(int i=1;i<Score.Titles.Length;i++){
             NextTrack();
             Samples(60000);
             byte[] data=Samples(16000);
             Check(Score.Selected==i&&Array.Exists(data,b=>b!=0),"embedded stereo track "+i);
         }
         Score.Selected=0;Preferences.Load();
-        Check(Score.Selected==3,"restore selected song");
+        Check(Score.Selected==4&&Score.Label=="04 불씨의 노래","restore selected ember theme");
         Ambience.music=false;Samples(50000);
         Check(Array.TrueForAll(Samples(3200),b=>b==0),"music mute independent of selection");
         Ambience.music=true;

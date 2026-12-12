@@ -23,6 +23,64 @@ struct Strike {
 partial class Wilds {
     class Rest { public int kind; public double x, z, until; }
     readonly List<Rest> resting = new List<Rest>();
+    Random reactions=new Random(Guid.NewGuid().GetHashCode());
+    #if TEST
+    public void UseReactionSeed(int seed){reactions=new Random(seed);}
+    #endif
+
+    // Score a fan of routes. Prefer getting clear over running straight into a wall.
+    // The host chooses the course once and rechecks each step against new world edits.
+    int DryStep(int x,int y,int z,int dx,int dz){
+        int h=routes.Step(x,y,z,dx,dz);
+        return h>0&&routes.At(x+dx,h-1,z+dz)!=11?h:-1;
+    }
+    int Passage(double x,int y,double z,double nextX,double nextZ){
+        int ix=(int)Math.Floor(x), iz=(int)Math.Floor(z);
+        int dx=(int)Math.Floor(nextX)-ix,dz=(int)Math.Floor(nextZ)-iz;
+        if(dx!=0&&dz!=0&&(DryStep(ix,y,iz,dx,0)<0||DryStep(ix,y,iz,0,dz)<0))return -1;
+        return DryStep(ix,y,iz,dx,dz);
+    }
+    bool PickCourse(Critter c,double away){
+        double best=.42;
+        bool found=false;
+        for(int a=0;a<=12;a++){
+            double turn=((a+1)/2)*(a%2==0?-.25:.25);
+            double dir=away+turn;
+            double dx=Math.Sin(dir)*.25,dz=Math.Cos(dir)*.25;
+            double x=c.x,z=c.z;
+            int y=c.floor;
+            for(int j=0;j<56;j++){
+                int next=Passage(x,y,z,x+dx,z+dz);
+                if(next<0)break;
+                x+=dx;z+=dz;y=next;
+            }
+            double score=Sq(x-c.x,z-c.z)*(.28+.72*Math.Cos(turn));
+            if(score>best){best=score;c.escapeHeading=Math.IEEERemainder(dir,Math.PI*2);found=true;}
+            if(best>195)break;
+        }
+        return found;
+    }
+    void Escape(Critter c,double time,double dt){
+        c.moving=false;
+        double t=time-c.escapeStart;
+        if(t>=Critter.EscapeSeconds||t<0){c.escapeStart=-1;return;}
+        double acceleration=Math.Max(0,Math.Min(1,(t-.09)/.23));
+        double braking=Math.Min(1,(Critter.EscapeSeconds-t)/.44);
+        double length=(c.kind==1?6.85:6.4)*acceleration*braking*dt;
+        if(length<=0)return;
+        int pieces=(int)Math.Ceiling(length/.16);
+        for(int j=0;j<pieces;j++){
+            double x=c.x+Math.Sin(c.escapeHeading)*length/pieces;
+            double z=c.z+Math.Cos(c.escapeHeading)*length/pieces;
+            int h=Passage(c.x,c.floor,c.z,x,z);
+            if(h<0){
+                if(!PickCourse(c,c.escapeHeading))c.escapeStart=-1;
+                break;
+            }
+            c.floor=h;c.x=x;c.z=z;c.dir=c.escapeHeading;c.moving=true;
+            c.homeX=x;c.homeZ=z;
+        }
+    }
 
     bool IsResting(Peer p, int kind, double t) {
         for (int i = resting.Count - 1; i >= 0; i--) {
@@ -47,11 +105,15 @@ partial class Wilds {
                 if (routes.At((int)Math.Floor(who.x + x * t), (int)Math.Floor(who.y + 1.55 + y * t),
                               (int)Math.Floor(who.z + z * t)) != 0) return new Strike();
             }
+            bool startled=false;
             if (--c.health == 0) {
                 all.RemoveAt(i);
                 resting.Add(new Rest { x = c.x, z = c.z, kind = c.kind, until = now + 26 });
+            } else if(c.escapeStart<0 && reactions.NextDouble()<.45) {
+                double away=(d>.01?Math.Atan2(x,z):who.facing)+(reactions.NextDouble()-.5)*.62;
+                if(PickCourse(c,away)){c.escapeStart=now;startled=true;}
             }
-            lastImpact = new Impact(who,c);
+            lastImpact = new Impact(who,c){startled=startled};
             return new Strike(c.kind, c.health);
         }
         return new Strike();

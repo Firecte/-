@@ -1,25 +1,21 @@
 # 팀에서 업데이트하는 방법
 
-## 1.6 변경을 가져오는 방법
-
-1.6 소스 ZIP에서 바로 빌드할 수 있습니다. Git 이력을 유지하려면 원본 저장소를 복제하고, 저장소 옆에 배포용 패치를 둔 뒤 아래 명령으로 팀원의 1.5 태그에서 분기합니다.
+## 1.6.1 소스 받기
 
 ```powershell
-git switch -c feature/1.6-wildlife-travel v1.5.0-preview.1
-git apply --check ../EmberGrove-1.5-to-1.6.patch
-git apply --index ../EmberGrove-1.5-to-1.6.patch
-git diff --cached --stat
+git clone --branch feature/1.6.1-ember-skies https://github.com/Firecte/-.git EmberGrove
+Set-Location EmberGrove
 pwsh -NoProfile -File ./dev.ps1 -Test -Package
 ```
 
-변경을 확인하고 커밋한 다음 새 브랜치를 원격에 올립니다. 이때 원래 태그와 팀원의 작업 브랜치는 그대로 유지됩니다.
+기존 저장소라면 변경 사항을 보존한 뒤 `git fetch origin`으로 원격 브랜치를 갱신하세요. 새 기능은 개선판 브랜치에서 분기합니다.
 
 ## 첫 변경 올리기
 
 [시작 안내](README.md)에 따라 복제한 뒤 저장소 최상위에서 진행합니다. 아래는 사냥 동작을 고치고 회귀 테스트를 추가하는 예시입니다. 변경 파일과 브랜치 이름은 작업에 맞춰 바꿉니다.
 
 ```powershell
-git switch feature/1.6-wildlife-travel
+git switch feature/1.6.1-ember-skies
 git switch -c feature/hunt-feedback
 # work/Hunt.cs와 work/UpdateTests.cs를 수정한 뒤 실행
 pwsh -NoProfile -File ./dev.ps1 -Test
@@ -30,9 +26,9 @@ git commit -m "사냥 피드백 변경 및 회귀 테스트 추가"
 git push -u origin feature/hunt-feedback
 ```
 
-[Pull requests](https://github.com/Firecte/-/pulls)에서 대상 브랜치를 `main`으로 지정하고 변경 이유, 재현 방법, 테스트 결과를 적습니다. 저장 형식이나 멀티플레이 통신이 바뀌면 이전 버전에서의 영향도 적어 주세요.
+[Pull requests](https://github.com/Firecte/-/pulls)에서 대상 브랜치를 `feature/1.6.1-ember-skies`로 지정하고 변경 이유, 재현 방법, 테스트 결과를 적습니다. 저장 형식이나 멀티플레이 통신이 바뀌면 이전 버전에서의 영향도 적어 주세요.
 
-원본 저장소에 직접 푸시하려면 쓰기 권한이 필요합니다. 권한이 없는 경우 GitHub에서 포크하고 본인 포크를 복제한 뒤 그곳에 브랜치를 올려 원본 `Firecte/-`의 `main`으로 풀 리퀘스트를 보냅니다.
+원본 저장소에 직접 푸시하려면 쓰기 권한이 필요합니다. 권한이 없는 경우 GitHub에서 포크하고 본인 포크를 복제한 뒤 그곳에 브랜치를 올려 원본 `Firecte/-`의 `feature/1.6.1-ember-skies`로 풀 리퀘스트를 보냅니다.
 
 ## 어디를 수정할까
 
@@ -42,7 +38,9 @@ git push -u origin feature/hunt-feedback
 | --- | --- |
 | 차·배와 전환 | [Travel.cs](work/Travel.cs) |
 | 새, 사냥 반응, 이동·사냥 검사 | [Birds.cs](work/Birds.cs), [Impacts.cs](work/Impacts.cs), [TravelTests.cs](work/TravelTests.cs) |
-| 세 곡의 작곡·렌더링, 선곡과 믹싱 | [Score.cjs](music/Score.cjs), [Score.cs](work/Score.cs) |
+| 동승, 비행과 시간 | [Passengers.cs](work/Passengers.cs), [Flight.cs](work/Flight.cs), [SunCycle.cs](work/SunCycle.cs) |
+| 비행·동승 및 도주 검사 | [EnhancedTests.cs](work/EnhancedTests.cs), [EscapeTests.cs](work/EscapeTests.cs) |
+| 네 곡의 작곡·렌더링, 선곡과 믹싱 | [Score.cjs](music/Score.cjs), [Score.cs](work/Score.cs) |
 | 게임 루프, 입력, 렌더링, 프레임과 해상도 | [Grove.cs](work/Grove.cs), [Smooth.cs](work/Smooth.cs) |
 | 안개, 조명, 숲 배경, 주변 지도 | [Forest.cs](work/Forest.cs), [Map.cs](work/Map.cs) |
 | 체력, 사망, 부활, 개인 기록과 복구 | [Survival.cs](work/Survival.cs), [Progress.cs](work/Progress.cs) |
@@ -67,7 +65,15 @@ git push -u origin feature/hunt-feedback
 
 [Windows 자동 검사](.github/workflows/windows.yml)는 `main`을 대상으로 하는 PR에서 위 검사를 실행하고 MSI를 관리 추출해 게임 EXE의 SHA-256을 빌드본과 대조합니다. GitHub의 임시 Windows 환경에서 MSI 신규 설치, 입장 창 실행, 제거를 확인합니다. 성공한 작업의 `EmberGrove-Windows-x64`에는 EXE와 MSI, SHA-256 목록을, `EmberGrove-screenshots`에는 싱글 테스트 화면 14장을 각각 7일 동안 보관합니다.
 
-1.6 개발판의 공개 배포는 원본 저장소의 `v1.6.0-preview.1` 태그를 푸시했을 때만 진행합니다. 해당 태그의 Windows 검사를 통과한 파일만 GitHub 사전 릴리스에 게시하고, 공개 링크에서 다시 받은 파일의 SHA-256을 대조합니다. PR 검사는 읽기 권한으로 실행됩니다.
+1.6.1 개발판의 공개 배포는 원본 저장소의 `v1.6.1-preview.1` 태그를 푸시했을 때만 진행합니다. 해당 태그의 Windows 검사를 통과한 파일만 GitHub 사전 릴리스에 게시하고, 공개 링크에서 다시 받은 파일의 SHA-256을 대조합니다. PR 검사는 읽기 권한으로 실행됩니다.
+
+20초 시연을 재현하려면 빌드 후 work 폴더에서 아래 명령을 실행합니다. 약 2.5GB의 중간 프레임 파일과 오디오를 생성합니다. Windows Media Foundation이 필요합니다.
+
+```powershell
+./Test.exe improved
+& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /optimize+ /platform:x64 /out:Movie.exe Movie.cs
+./Movie.exe
+```
 
 `Test.exe tour`, `Test.exe watch`, `Test.exe audio`는 사냥과 제작 시연, 동료 시점, 음향과 양손 채집을 확인하는 추가 검사입니다. 원본 영상과 오디오 파일이 생성되므로 여러 GB의 여유 공간을 확보하세요.
 

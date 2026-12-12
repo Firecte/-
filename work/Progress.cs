@@ -12,8 +12,8 @@ partial class Grove {
             Directory.CreateDirectory(Path.GetDirectoryName(save));
             string temp = save + ".tmp";
             using (var w = new BinaryWriter(File.Create(temp))) {
-                // 103 appends two bird food counts to the 1.4/1.5 layout. LAN block history belongs to the host.
-                w.Write(103); w.Write(seed);
+                // Version 104 keeps the 103 layout but uses the longer calendar.
+                w.Write(104); w.Write(seed);
                 w.Write(X); w.Write(Y); w.Write(Z); w.Write(angle); w.Write(pitch);
                 w.Write(age); w.Write(life); w.Write(heat);
                 w.Write(pim); w.Write(berries); w.Write(round); w.Write(offer); w.Write(next);
@@ -89,7 +89,7 @@ partial class Grove {
         using (var r = new BinaryReader(File.OpenRead(path))) {
             // Parse into locals. A rejected 102 record must not contaminate a 101 fallback.
             int version = r.ReadInt32();
-            RequireRecord(version == 101 || version == 102 || version == 103);
+            RequireRecord(version == 101 || version == 102 || version == 103 || version == 104);
             int worldSeed = r.ReadInt32();
             RequireRecord(link == null || worldSeed == 4589 + link.realm * 1417);
             double x = r.ReadDouble(), y = r.ReadDouble(), z = r.ReadDouble();
@@ -117,7 +117,7 @@ partial class Grove {
             RequireRecord(link == null || count == 0);
             long remaining = r.BaseStream.Length - r.BaseStream.Position - count * 9L;
             // 1.2 and 1.3 end at the edits. 1.4 always writes the complete loot section.
-            RequireRecord(version==103 ? remaining==LootBytes+8 : remaining==0 || (version==102 && remaining==LootBytes));
+            RequireRecord(version>=103 ? remaining==LootBytes+8 : remaining==0 || (version==102 && remaining==LootBytes));
             var changes = new Dictionary<long, byte>();
             for (int i = 0; i < count; i++) {
                 long key = r.ReadInt64();
@@ -137,9 +137,15 @@ partial class Grove {
                 rabbit = ReadCount(r); fox = ReadCount(r); fur = ReadCount(r);
                 leather = ReadCount(r); cooked = ReadCount(r); soup = ReadCount(r);
                 insulated = ReadFlag(r);
-                if(version==103){bird=ReadCount(r);sticks=ReadCount(r);}
+                if(version>=103){bird=ReadCount(r);sticks=ReadCount(r);}
             }
 
+            if(version<104){
+                double remainingBonus=Math.Max(0,bonus-time);
+                time=SunCycle.FromLegacy(time);
+                bonus=time+remainingBonus;
+                RequireRecord(time<=int.MaxValue&&bonus<=int.MaxValue);
+            }
             if (version == 101 && !File.Exists(save + ".v12")) File.Copy(path, save + ".v12");
             seed = worldSeed; X = x; Y = y; Z = z; angle = heading; pitch = tilt;
             age = time; life = health; heat = warmth;

@@ -4,6 +4,35 @@ using System.Drawing;
 using System.Windows.Forms;
 
 partial class Grove {
+    static void SunCycleTests() {
+        Check(SunCycle.Day == 720 && SunCycle.Period == 1200 &&
+            !SunCycle.IsNight(719.99) && SunCycle.IsNight(720) &&
+            SunCycle.IsNight(1199.99) && !SunCycle.IsNight(1200), "12-minute day and 8-minute night");
+        Check(SunCycle.Status(0).EndsWith("12:00") && SunCycle.Status(720).EndsWith("08:00") &&
+            SunCycle.Status(2400).StartsWith("3일차"), "period countdown and day rollover");
+        Check(SunCycle.FromLegacy(110) == SunCycle.Day && SunCycle.FromLegacy(180) == SunCycle.Period &&
+            Math.Abs(SunCycle.Phase(SunCycle.FromLegacy(180 + 152.5)) - 152.5) < .000001, "legacy day and night positions");
+        Check(SunCycle.Light(240) == 1 && SunCycle.Light(900) == 0 &&
+            SunCycle.Light(691) > SunCycle.Light(720) && SunCycle.Light(1180) < SunCycle.Light(1200) &&
+            Math.Abs(SunCycle.Light(1199.999) - SunCycle.Light(1200)) < .001, "dusk and dawn blend into adjacent days");
+        link = null; ResetPlay(); Stream(); mode = 1; SetPixels(1280);
+        X = .5; Y = 36; Z = .5; angle = .15; pitch = .09;
+        age = 58; next = 88; Shot("sunrise");
+        age = 190; next = 220; Shot("sun-day");
+        int clearDay = ForestColor(0x8799ac,1,0,2,W/2);
+        angle = Math.PI - .13; pitch = .075; age = 675; next = 705; Shot("sunset");
+        angle = .15; pitch = .09; age = SunCycle.Day + 39; next = age + 30; Shot("moon-night");
+        int clearNight = ForestColor(0x8799ac,.215,0,2,W/2);
+        int firelight = ForestColor(0x8799ac,.215,.9,2,W/2);
+        Check((clearNight & 255) > (clearNight >> 16) &&
+              (clearDay >> 16) > (clearNight >> 16) * 3 &&
+              (firelight >> 16) > (clearNight >> 16) * 2, "bright ground, cool night and fire contrast");
+        int brightPixels = 0;
+        for (int j = 0; j < W*B; j++) if (depth[j] > 998 && (pixels[j] >> 16) > 155) brightPixels++;
+        Check(brightPixels > 100, "moon and stars appear in clear sky");
+        ResetPlay();
+    }
+
     static void DisplayTests() {
         link = null;
         ResetPlay();
@@ -40,13 +69,13 @@ partial class Grove {
         }
         SetPixels(1280);
         mode = 1;
-        angle = -.22; pitch = -.064; age = 65; next = 90;
+        angle = -.22; pitch = -.064; age = SunCycle.FromLegacy(65); next = age + 25;
         third = true;
         Put(1, 25, 2, 5);
         Fire();
         Shot("grove-rain");
         bmp.Save("grove-landscape.png", ImageFormatForTest());
-        age = 132; next = 150;
+        age = SunCycle.FromLegacy(132); next = age + 18;
         Shot("grove-night");
         mode = 4;
         Put(-18, Terrain(-18, 57) + 1, 57, 5);

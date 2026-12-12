@@ -87,7 +87,7 @@ static class Ambience {
  }
 }
 partial class Grove {
- static double Wet{get{double t=Clock%180;return Math.Max(0,Math.Min(1,Math.Min((t-49)/5,(83-t)/5)));}}
+ static double Wet{get{double t=SunCycle.Phase(Clock);return Math.Max(0,Math.Min(1,Math.Min((t-49)/5,(83-t)/5)));}}
  static void Soundscape(){
  double x=fx+.5-X,z=fz+.5-Z,y=fy-Y,dist=Math.Sqrt(x*x+z*z+y*y);
  Ambience.fire=hasFire?(float)Math.Max(0,1-dist/10):0;

@@ -8,7 +8,7 @@ partial class Grove {
     static double driveSpeed,engineAt,birdAt;
     static bool formerView;
     static double Seat(byte vehicle){
-        return vehicle==1?.38:vehicle==2?.21+.038*Math.Sin(Clock*3.4):0;
+        return vehicle==3?.48:vehicle==1?.38:vehicle==2?.21+.038*Math.Sin(Clock*3.4):0;
     }
     static int LakeColor(int x,int z,int u,int v,int side){
         if(side!=1)return 0x217691;
@@ -24,6 +24,7 @@ partial class Grove {
     static void ClearTravel(){
         if(ride!=0)third=formerView;
         ride=0;driveSpeed=engineAt=birdAt=0;
+        seatPending=landing=false;seatRequest=passengerOf=null;ascent=liftGoal=bankAngle=nosing=0;
     }
     static bool FitRide(double x,double h,double z){
         if(h<1||h>77||Math.Abs(x)>999999||Math.Abs(z)>999999)return false;
@@ -40,7 +41,9 @@ partial class Grove {
         return false;
     }
     static void ToggleRide(){
-        if(Dead)return;
+        if(Dead||seatPending)return;
+        if(passengerOf!=null){AskForSeat();return;}
+        if(ride==3){ToggleFlight();return;}
         if(ride!=0){
             ClearTravel();ClearMotion();vxMove=vzMove=0;cameraDistance=-1;Note("내렸습니다.   V  다시 타기");return;
         }
@@ -91,12 +94,15 @@ partial class Grove {
     }
     static void TravelAudio(double dt){
         if(age>=engineAt){
-            if(ride!=0&&pace>.03)Stage.Play(5,ride==1?3:4,.26f+pace*.25f,0);
-            foreach(var p in peers)if(p.ride!=0&&p.health>0&&p.energy>.05)
-                Here(5,p.ride==1?3:4,p.x,p.y,p.z,.43f*p.energy);
+            if(passengerOf==null){
+                if(ride==3)Stage.Play(5,6,.38f+pace*.24f,0);
+                else if(ride!=0&&pace>.03)Stage.Play(5,ride==1?3:4,.26f+pace*.25f,0);
+            }
+            foreach(var p in peers)if(p.driver==null&&p.ride!=0&&p.health>0&&(p.energy>.05||p.ride==3))
+                Here(5,p.ride==3?6:p.ride==1?3:4,p.x,p.y,p.z,.43f*p.energy+(p.ride==3?.28f:0));
             engineAt=age+.239;
         }
-        if(age>=birdAt&&Clock%180<110){
+        if(age>=birdAt&&!SunCycle.IsNight(Clock)){
             birdAt=age+7.4;
             foreach(var c in fauna)if(c.kind==5){
                 double d=Math.Sqrt((c.x-X)*(c.x-X)+(c.z-Z)*(c.z-Z));
@@ -108,18 +114,33 @@ partial class Grove {
     static void TravelHUD(Graphics g){
         if(ride==0){
             TextAt(g,ToolLabel(),31,197,16,white);
-            Box(g,panel,24,stats?278:232,273,35);
-            TextAt(g,Under()==11?"V   나룻배 타기":"V   탐험차 타기  ·  물가에서 배로 전환",31,stats?284:238,14,teal);
+            int top=stats?278:232;var near=link==null?null:NearbyDriver();
+            Box(g,panel,24,top,273,near==null?36:67);
+            TextAt(g,Under()==11?"V  나룻배      B  비행기":"V  탐험차      B  비행기",32,top+7,16,teal);
+            if(near!=null)TextAt(g,"X  동승   "+near.id,32,top+34,15,gold);
+        }else if(ride==3){
+            FlightHUD(g);
+        }else if(passengerOf!=null){
+            TextAt(g,(ride==1?"탐험차":"나룻배")+"   동승 중   2 / 2",31,197,16,teal);
+            Box(g,panel,385,646,510,42);
+            TextAt(g,"운전   "+passengerOf+"      F5  시점     X  내리기",408,655,17,white);
         }else{
+            if(link!=null){
+                string rider=RiderID(SelfID);int top=stats?278:232;
+                Box(g,panel,24,top,273,36);
+                TextAt(g,rider==null?"1 / 2     정차 시 동료가 X로 탑승":"2 / 2     동승   "+rider,32,top+7,15,gold);
+            }
             TextAt(g,(ride==1?"탐험차":"나룻배")+"   "+Math.Abs(driveSpeed).ToString("0.0")+" 칸/초    V 내리기",31,197,16,teal);
             Box(g,panel,344,646,592,42);
             TextAt(g,"W/S 전진·후진     A/D 방향     Space 제동    F5 시점    V 내리기",368,655,17,white);
         }
     }
     static void Vehicle(Peer p){
+        if(p.ride==3){PlaneModel(p);return;}
         bool boat=p.ride==2;
         double v=p.energy;
         Model(p.x,p.y+(boat?.038*Math.Sin(Clock*3.4):0),p.z,p.facing);
+        if(RiderID(p.id)!=null)wide=1.6;
         const int darkWood=0x673c27,wood=0xc58043,cream=0xffe4ab,steel=0x203a48;
         if(boat){
             Cube(0,.16,0,1.24,.24,2.17,darkWood);
@@ -165,5 +186,6 @@ partial class Grove {
             Cube(s*(.62+t*.47),.114+.32*Math.Sin(t*3.14),-1-t*v*2.6,sz,.062,sz*2,
                 boat?0xd6fff6:0xd0aa77);
         }
+        wide=1;
     }
 }

@@ -7,7 +7,7 @@ using System.Collections.Generic;
 sealed class Impact {
     public string owner;
     public int id;
-    public bool final;
+    public bool final,startled;
     public double x,y,z;
     public Impact(Peer who,Critter c){
         owner=who.id;id=c.id;final=c.health==0;x=c.x;y=c.y+.42;z=c.z;
@@ -17,11 +17,12 @@ sealed class Impact {
         return (x-p.x)*(x-p.x)+(z-p.z)*(z-p.z)<22*22;
     }
     public void Write(BinaryWriter w){
-        Net.WriteId(w,owner);w.Write(id);w.Write(final);w.Write(x);w.Write(y);w.Write(z);
+        Net.WriteId(w,owner);w.Write(id);w.Write(final);w.Write(startled);w.Write(x);w.Write(y);w.Write(z);
     }
     public static Impact Read(BinaryReader r){
-        var a=new Impact{owner=Net.ReadId(r),id=r.ReadInt32(),final=r.ReadBoolean(),
+        var a=new Impact{owner=Net.ReadId(r),id=r.ReadInt32(),final=r.ReadBoolean(),startled=r.ReadBoolean(),
             x=r.ReadDouble(),y=r.ReadDouble(),z=r.ReadDouble()};
+        if(a.startled&&a.final)throw new InvalidDataException();
         if(!(a.id>0&&Math.Abs(a.x)<1000256&&Math.Abs(a.z)<1000256&&a.y>0&&a.y<81))
             throw new InvalidDataException();
         return a;
@@ -45,13 +46,14 @@ partial class Grove {
     }
     static void ImpactPose(ref Critter c,ref double h){
         foreach(var pulse in impacts){
-            double t=(age-pulse.start)/.27;
+            bool bolt=pulse.hit.startled;
+            double t=(age-pulse.start)/(bolt?.36:.27);
             if(pulse.hit.id!=c.id||t<0||t>=1)continue;
             double hop=Math.Sin(t*Math.PI);
-            h+=.19*hop;
+            h+=(bolt?.56:.19)*hop;
             flash=(int)(215*Math.Max(0,1-t*1.45));
             // Visual recoil never changes host movement or path planning.
-            c=c.Copy();c.dir+=.32*hop;
+            c=c.Copy();c.dir+=(bolt?.57:.32)*hop;
             break;
         }
     }

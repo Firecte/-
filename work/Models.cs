@@ -29,9 +29,10 @@ partial class Grove {
  }}
  }
  static P3[] verts=new P3[8];
+ static double wide=1,rollCos=1,rollSin,tiltCos=1,tiltSin;
  static double mx,my,mz,sn,cs,brightness,lean;
  static void Model(double x,double y,double z,double heading){
- lean=0;mx=x;my=y;mz=z;sn=Math.Sin(heading);cs=Math.Cos(heading);
+ wide=rollCos=tiltCos=1;rollSin=tiltSin=0;lean=0;mx=x;my=y;mz=z;sn=Math.Sin(heading);cs=Math.Cos(heading);
  brightness=.42+.58*day;
  if(hasFire&&Math.Abs(x-fx)<6&&Math.Abs(z-fz)<6)brightness=Math.Max(.91,brightness);
  }
@@ -46,7 +47,14 @@ partial class Grove {
  for(int i=0;i<8;i++){
  double a=x+((i&1)==0?-.5:.5)*w,b=((i&2)==0?-.5:.5)*h,c=((i&4)==0?-.5:.5)*l;
  double forward=z+c*r-b*s+lean*Math.Max(0,y+b*r+c*s-.48);
- verts[i]=ScreenAt(mx+cs*a+sn*forward,my+y+b*r+c*s-lean*lean*y*.44,mz-sn*a+cs*forward);
+ a*=wide;
+ double height=y+b*r+c*s-lean*lean*y*.44;
+ if(rollSin!=0||tiltSin!=0){
+    double q=height-.9;
+    double v=q*tiltCos+forward*tiltSin;forward=forward*tiltCos-q*tiltSin;
+    height=.9+v*rollCos+a*rollSin;a=a*rollCos-v*rollSin;
+ }
+ verts[i]=ScreenAt(mx+cs*a+sn*forward,my+height,mz-sn*a+cs*forward);
  }
  Quad(0,1,3,2,col,.88);Quad(4,5,7,6,col,.99);Quad(0,2,6,4,col,.72);
  Quad(1,3,7,5,col,.81);Quad(0,1,5,4,col,.59);Quad(2,3,7,6,col,1.08);
@@ -56,13 +64,19 @@ partial class Grove {
  double run=own?jog:p.shownRun,strength=own?pace:p.energy;
  bool airborne=own?!ground:p.jumping;
  double bob=.016*Math.Sin(Clock*3)*(1-strength)+Math.Abs(walk)*(.035+.078*run);
- if(p.ride!=0){Vehicle(p);bob=Seat(p.ride);airborne=false;walk=run=0;}
- Model(p.x,p.y+bob,p.z,p.facing);lean=p.ride!=0?.12:run*.244;
+ if(p.ride!=0){
+   if(p.driver==null)Vehicle(p);
+   bob=Seat(p.ride);airborne=false;walk=run=l=r=0;
+ }
+ Peer anchor=SeatAnchor(p);double lateral=Lateral(p);
+ Model(anchor.x+lateral*Math.Cos(anchor.facing),anchor.y+bob,anchor.z-lateral*Math.Sin(anchor.facing),anchor.facing);
+ if(p.ride==3){rollSin=Math.Sin(p.stride);rollCos=Math.Cos(p.stride);tiltSin=Math.Sin(p.left);tiltCos=Math.Cos(p.left);}
+ lean=p.ride!=0?.12:run*.244;
  const int fur=0xffe7b7,mask=0xd39553,ink=0x19313b,coat=0x1c9085,hem=0x135563,scarf=0xf16a34;
  Cube(0,.727,0,.61,.69,.44,coat);Cube(0,.48,0,.67,.14,.48,hem);
  Cube(0,.74,.24,.09,.38,.05,0xf7bc58);Cube(0,.78,-.29,.48,.5,.22,0x814a35);
  Cube(0,.87,-.415,.51,.18,.064,0xd88044);Cube(0,.79,-.458,.085,.13,.045,0xffd36a);
- Cube(0,1.09,.0,.72,.18,.57,scarf);Cube(0,1.13,0,.737,.055,.583,0xffb147);
+ Cube(0,1.09,.0,.72,.18,.57,p.driver!=null?0x54e7ef:scarf);Cube(0,1.13,0,.737,.055,.583,0xffb147);
  Cube(-.21,.97,.275,.135,.26,.085,scarf);
  Cube(0,1.45,0,.85,.62,.694,fur);Cube(0,1.586,-.339,.84,.24,.041,mask);
  Cube(0,1.33,.374,.363,.173,.166,0xfff3d5);Cube(0,1.398,.462,.13,.086,.053,ink);
@@ -93,17 +107,18 @@ partial class Grove {
  }
  static void Models(){
  Array.Clear(actorPixels,0,W*B);painting=0;
- if(external){drawingSelf=true;Explorer(Me("SOL"),true);drawingSelf=false;}
- else if(ride!=0)Vehicle(Me("SOL"));
+ if(external){drawingSelf=true;Explorer(RenderSelf(),true);drawingSelf=false;}
+ else if(ride!=0&&passengerOf==null)Vehicle(RenderSelf());
  foreach(Peer p in peers){
  if(p.health==0)continue;
- P3 at=ScreenAt(p.x,p.y+.96,p.z);if(at.d>.42&&at.d<60&&at.x>-W*.3&&at.x<1.3*W)Explorer(p,false);}
+ P3 at=ScreenAt(p.x,p.y+.96,p.z);if((at.d>.42&&at.d<60&&at.x>-W*.3&&at.x<1.3*W)||p.id==passengerOf||p.driver==SelfID)Explorer(p,false);}
  foreach(var c in fauna){painting=c.id;Animal(c);flash=0;}painting=0;
  }
  static void People(Graphics g){
  foreach(var p in peers){
  if(p.health==0)continue;
- P3 a=ScreenAt(p.x,p.y+2.01+Seat(p.ride),p.z);if(a.d<.7||a.d>55||a.x<0||a.x>=W||a.y<0||a.y>=B)continue;
+ Peer seat=SeatAnchor(p);double side=Lateral(p);
+ P3 a=ScreenAt(seat.x+side*Math.Cos(seat.facing),seat.y+2.01+Seat(p.ride),seat.z-side*Math.Sin(seat.facing));if(a.d<.7||a.d>55||a.x<0||a.x>=W||a.y<0||a.y>=B)continue;
  if(depth[(int)a.y*W+(int)a.x]<a.d-.55)continue;
  int tw=p.id.Length*18+20,top=(int)(a.y*720/B)-30,u=(int)(a.x*1280/W);
  Box(g,panel,u-tw/2,top,tw,35);

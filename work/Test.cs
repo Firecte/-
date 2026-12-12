@@ -23,7 +23,9 @@ partial class Grove{
  case "tour":Tour();return;
  case "expedition":Expedition();return;
  case "travel":TravelTests();return;
- case "features":FeatureTests();UpdateTests();RecoveryTests();DeathTests();DisplayTests();TravelTests();return;
+ case "improved":ImprovedTour();return;
+ case "skyride":EnhancedTests();return;
+ case "features":FeatureTests();UpdateTests();RecoveryTests();DeathTests();DisplayTests();TravelTests();EscapeTests();SunCycleTests();EnhancedTests();return;
  case "watch":Watch();return;
  }
  }
@@ -43,16 +45,16 @@ partial class Grove{
  Peer me=new Peer("SOL",.5,25,.5),friend=new Peer("BORA",.5,25,4.7);
  Check(second.Poll(friend,null).peers.Count==1,"same server");
  Check(third.Poll(me,null).peers.Count==0,"other server");
- Apply(first.Poll(me,null));Check(peers.Count==1&&peers[0].z==4.7,"movement");pitch=-.13;Shot("together");PeerTest(first,second,third,me,friend);NetworkChecks(first,second,me,friend);NetworkHunt(first,second,me);NetworkRide(first,second,me,friend);
+ Apply(first.Poll(me,null));Check(peers.Count==1&&peers[0].z==4.7,"movement");pitch=-.13;Shot("together");PeerTest(first,second,third,me,friend);NetworkChecks(first,second,me,friend);NetworkHunt(first,second,me);NetworkRide(first,second,me,friend);SeatTests(first,second,third,me,friend);
  for(int i=0;i<3;i++){hit=Ray(3/4.3,(25.5+i-Y-1.55)/4.3,3/4.3,true);Mine();sent=pending;pending=null;Apply(first.Poll(me,sent));}
  for(int i=-2;i>=-3;i--){hit=Ray(i/4.0,-1.05/4,3/4.0,true);Mine();sent=pending;pending=null;Apply(first.Poll(me,sent));}
  Check(bag[3]==3&&bag[2]==2,"gather");Craft();hit=Ray(0,-.53,.85,true);Place();sent=pending;pending=null;Apply(first.Poll(me,sent));Fire();Check(warm&&bag[5]==0,"craft fire");
  var frame=second.Poll(friend,null);Check(frame.changes.Count==6&&frame.changes[5].m==5,"broadcast");
  Check(second.Poll(friend,new Block(3,25,3,0,3)).status==2,"reject duplicate");
  Check(third.Poll(me,null).changes.Count==0,"isolated blocks");
- Z=-2.1;serverTime=132;pitch=-.12;Shot("night");
+ Z=-2.1;serverTime=SunCycle.Day+180;pitch=-.12;Shot("night");
  mode=4;Shot("map");mode=1;
- until=0;X=10.5;Z=28.5;Y=33;angle=-.54;pitch=-.27;serverTime=50;Stream();Fire();Shot("tower");X=-18;Z=57;Y=42;angle=2.6;pitch=-.42;Stream();Shot("summit");
+ until=0;X=10.5;Z=28.5;Y=33;angle=-.54;pitch=-.27;serverTime=SunCycle.Day*.24;Stream();Fire();Shot("tower");X=-18;Z=57;Y=42;angle=2.6;pitch=-.42;Stream();Shot("summit");
  X=.5;Y=25;Z=.5;Save();
  RewardChecks(third);
  }

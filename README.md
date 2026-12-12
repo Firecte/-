@@ -1,27 +1,31 @@
 # 불씨의 숲 · Ember Grove Multiplayer
 
-**1.6 개발판** · Windows x64 · C# / WinForms · 싱글플레이와 LAN 서버 3개
+**1.6.1 개선판** · Windows x64 · C# / WinForms · 싱글플레이와 LAN 서버 3개
 
 [조작법과 저장 위치](docs/PLAY.ko.txt) · [버전별 변경](CHANGELOG.md) · [검증 결과와 남은 과제](docs/QA.ko.txt) · [팀 개발 절차](CONTRIBUTING.md)
 
 ## 바로 체험하기
 
-1. 기존 사용자는 먼저 게임과 호스트를 닫고 `%LOCALAPPDATA%\EmberGrove` 및 `%LOCALAPPDATA%\EmberGroveMP`를 따로 백업합니다. 1.6 기록은 이전 버전에서 읽을 수 없습니다.
-2. 배포본의 `EmberGroveMP.exe`를 실행하거나 `EmberGroveMP-Setup.msi`로 설치합니다. 입장 창에서 **싱글 플레이**를 선택합니다. 1.6은 서명되지 않은 개발판입니다.
+1. 기존 사용자는 먼저 게임과 호스트를 닫고 `%LOCALAPPDATA%\EmberGrove` 및 `%LOCALAPPDATA%\EmberGroveMP`를 따로 백업합니다. 1.6.1 기록은 이전 버전에서 읽을 수 없습니다.
+2. 배포본의 `EmberGroveMP.exe`를 실행하거나 `EmberGroveMP-Setup.msi`로 설치합니다. 입장 창에서 **싱글 플레이**를 선택합니다. 1.6.1은 서명되지 않은 개발판입니다.
 3. F4로 음악을 고르고, V로 탐험차를 타고 출발지 근처 호수를 찾아보세요. 나룻배로 자동 전환됩니다. 하차 후 동물을 조준해 좌클릭으로 사냥하거나 하늘을 나는 파랑새를 관찰할 수 있습니다.
+4. 정차한 동료의 차나 배 옆에서 X를 누르면 동승합니다. 혼자 비행하려면 평지에서 B로 이륙하세요. Space로 상승하고 Ctrl로 하강합니다. B로 자동 착륙합니다.
+5. 낮은 12분, 밤은 8분입니다. 해가 지기 전에 불을 피우고 F4로 **04 불씨의 노래**를 골라 보세요.
 
 ## 소스에서 빌드하기
 
-기준은 팀의 [1.5 개발판 1](https://github.com/Firecte/-/tree/648b86cf70305e3cd77e3ef029b1bbd75b030ca7)입니다. 이 소스 ZIP에는 1.6 변경 사항이 이미 반영되어 있습니다. Git 패치는 같은 변경을 기존 저장소로 가져올 때만 사용합니다.
+팀의 [1.5 개발판 1](https://github.com/Firecte/-/tree/648b86cf70305e3cd77e3ef029b1bbd75b030ca7)과 [1.6 원본](https://github.com/Firecte/-/commit/e098af2dc2d44239d1627733c8e4be2f48058493)을 잇는 브랜치는 `feature/1.6.1-ember-skies`입니다. 팀원이나 Codex에 이 브랜치 주소를 전달하세요. 소스 ZIP을 풀었다면 해당 폴더에서 빌드 명령부터 실행합니다.
 
 Windows 10·11 x64, 64비트 PowerShell 7, .NET Framework 4.8, Node.js 18 이상을 준비합니다. Node.js는 음원 생성용이며 게임 실행에는 필요하지 않습니다. 별도 npm 패키지 없이 빌드합니다.
 
 ```powershell
-pwsh -NoProfile -File ./dev.ps1
+git clone --branch feature/1.6.1-ember-skies https://github.com/Firecte/-.git EmberGrove
+Set-Location EmberGrove
+pwsh -NoProfile -File ./dev.ps1 -Test -Package
 ./work/EmberGroveMP.exe
 ```
 
-세 곡의 WAV 원본과 45초 비교 음원은 `node ./music/Score.cjs ./outputs/Music`으로 다시 만들 수 있습니다.
+네 곡의 WAV 원본과 60초 비교 음원은 `node ./music/Score.cjs ./outputs/Music`으로 다시 만들 수 있습니다.
 
 ## 테스트와 설치 파일
 
@@ -37,7 +41,7 @@ pwsh -NoProfile -File ./dev.ps1
 
 ## 친구와 접속하기
 
-1. **호스트와 참가자 모두 1.6**로 실행합니다. 1.5와는 통신 규격이 다릅니다. 한 명이 **서버 3개 열기**에서 사설 IPv4 주소를 선택해 서버를 시작합니다.
+1. **호스트와 참가자 모두 1.6.1**로 실행합니다. 1.6.0과는 통신 규격이 다릅니다. 한 명이 **서버 3개 열기**에서 사설 IPv4 주소를 선택해 서버를 시작합니다.
 2. 호스트를 포함해 각자 다른 아이디를 입력하고 같은 호스트 주소와 서버 번호를 선택합니다.
 3. 01 솔바람 숲, 02 서리 호수, 03 노을 능선은 각각 별도 월드입니다. 서버 창을 닫으면 세 월드의 접속이 종료됩니다.
 

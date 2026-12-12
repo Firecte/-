@@ -78,7 +78,7 @@ partial class Grove {
  }
  void OptionSlide(int x){Adjust(drag,(int)Math.Round((x-525)/4.1));Invalidate();}
  static void NextTrack(){
- Score.Selected=(Score.Selected+1)%4;
+ Score.Selected=(Score.Selected+1)%Score.Titles.Length;
  Preferences.Save();
  Note("F4   "+Score.Label+(Ambience.music?"":"   ·   F6 음악 켜기"));
  }
