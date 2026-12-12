@@ -7,9 +7,17 @@ static class Preferences {
  public static int[] defaults={75,68,65,80,72,50,65};
  public static int[] values=(int[])defaults.Clone();
  public static volatile int cap=60;
+ public static readonly int[] resolutions={0,640,960,1280};
+ public static int resolution;
+ static string DisplayFile {get{return Path.Combine(Net.root,"resolution.txt");}}
  public static bool failed;
  public static float Gain(int channel){return values[channel]*.01f;}
  public static void Load(){
+ resolution=0;
+ try{
+ int width;
+ if(int.TryParse(File.ReadAllText(DisplayFile),out width)&&Array.IndexOf(resolutions,width)>=0)resolution=width;
+ }catch(IOException){}catch(UnauthorizedAccessException){}
  try{
  string[] a=File.ReadAllLines(Path.Combine(Net.root,"options14.txt"));
  if(a.Length!=9)return;
@@ -24,7 +32,8 @@ static class Preferences {
  Stage.WriteVolume();string[] a=new string[9];
  for(int i=0;i<7;i++)a[i]=values[i].ToString();
  a[7]=cap.ToString();a[8]=Ambience.music?"1":"0";
- File.WriteAllLines(Path.Combine(Net.root,"options14.txt"),a);failed=false;
+ File.WriteAllLines(Path.Combine(Net.root,"options14.txt"),a);
+ File.WriteAllText(DisplayFile,resolution.ToString());failed=false;
  }catch{failed=true;}
  }
 }
@@ -50,14 +59,19 @@ partial class Grove {
  }
  void OptionDown(int x,int y){
  if(x>=964&&x<=1043&&y>=62&&y<=111){Options();return;}
- if(y>=535&&y<=582){
+ if(y>=479&&y<523){
  if(x>=740&&x<1040){Preferences.cap=new[]{30,60,90}[(x-740)/100];Preferences.Save();}
  }
+ if(y>=533&&y<577&&x>=477&&x<1045){
+ int index=(x-477)/142;
+ if((x-477)%142<134)SelectResolution(Preferences.resolutions[index]);
+ return;
+ }
  if(y>=599&&y<=650){
- if(x>=223&&x<=405){for(int i=0;i<7;i++)Adjust(i,Preferences.defaults[i]);Preferences.cap=60;Preferences.Save();}
+ if(x>=223&&x<=405){for(int i=0;i<7;i++)Adjust(i,Preferences.defaults[i]);Preferences.cap=60;SelectResolution(0);}
  if(x>=848&&x<=1043){Options();return;}
  }
- if(y>=149&&y<527&&x>505&&x<954){drag=audioRow=(y-149)/54;OptionSlide(x);}
+ if(y>=138&&y<474&&x>505&&x<954){drag=audioRow=(y-138)/48;OptionSlide(x);}
  Invalidate();
  }
  void OptionSlide(int x){Adjust(drag,(int)Math.Round((x-525)/4.1));Invalidate();}
@@ -67,16 +81,22 @@ partial class Grove {
  TextAt(g,"환경 설정",225,68,31,white);TextAt(g,"F10  닫기",961,75,17,gold);
  TextAt(g,"막대를 드래그하거나 방향키로 조절하세요.",227,113,16,teal);
  for(int i=0;i<7;i++){
- int y=149+i*54,v=Value(i);
- Box(g,i==audioRow?Color.FromArgb(44,82,86):slate,225,y,822,47);
+ int y=138+i*48,v=Value(i);
+ Box(g,i==audioRow?Color.FromArgb(44,82,86):slate,225,y,822,42);
  TextAt(g,choices[i],245,y+10,18,white);
  if(i==1&&!Ambience.music)TextAt(g,"꺼짐",396,y+13,15,gold);
  Box(g,dark,525,y+20,410,7);Box(g,i<5?teal:gold,525,y+20,4.1f*v,7);
  Box(g,white,519+4.1f*v,y+13,12,21);
  TextAt(g,i==5?(0.4+.012*v).ToString("0.00")+"×":i==6?(2.72+.04*v).ToString("0.0")+"칸":v+"%",959,y+11,17,white);
  }
- TextAt(g,"목표 프레임",239,547,18,white);TextAt(g,"F3  실시간 FPS 표시",461,549,16,teal);
- for(int i=0;i<3;i++){int cap=30+i*30;Box(g,Preferences.cap==cap?Color.FromArgb(26,128,111):slate,740+100*i,536,92,44);TextAt(g,cap+"",770+100*i,545,18,white);}
+ TextAt(g,"목표 프레임",239,490,18,white);TextAt(g,"F3  실시간 FPS 표시",461,492,16,teal);
+ for(int i=0;i<3;i++){int cap=30+i*30;Box(g,Preferences.cap==cap?Color.FromArgb(26,128,111):slate,740+100*i,479,92,44);TextAt(g,cap+"",770+100*i,488,18,white);}
+ TextAt(g,"3D 해상도",239,544,18,white);
+ for(int i=0;i<Preferences.resolutions.Length;i++){
+ int width=Preferences.resolutions[i],x=477+i*142;
+ Box(g,Preferences.resolution==width?Color.FromArgb(26,128,111):slate,x,533,134,44);
+ TextAt(g,width==0?"자동":width+"×"+(width*9/16),x+(width==0?48:23),544,17,white);
+ }
  Box(g,slate,225,601,180,47);TextAt(g,"기본값 복원",267,612,17,white);
  TextAt(g,Preferences.failed?"저장 실패 · 폴더 권한 확인":"이 PC에 자동 저장됩니다.",489,614,16,Preferences.failed?gold:teal);
  Box(g,Color.FromArgb(26,128,111),849,601,197,47);TextAt(g,"돌아가기   Esc",880,612,17,white);

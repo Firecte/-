@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Drawing;
 class Critter {
+ public int health;
+ public static int MaxHealth(int kind){return kind==1?2:kind==2?3:0;}
  public int floor,gx,gy,gz,revision;public double nextPlan,y,tx,ty,tz,heading;
  public Queue<Routes.Cell> path;public int id,kind;public double x,z,dir,homeX,homeZ;public bool moving;
- public void Write(BinaryWriter w){w.Write(id);w.Write((byte)kind);w.Write(x);w.Write(z);w.Write((float)dir);w.Write(moving);w.Write((float)y);}
+ public void Write(BinaryWriter w){w.Write(id);w.Write((byte)kind);w.Write(x);w.Write(z);w.Write((float)dir);w.Write(moving);w.Write((float)y);w.Write((byte)health);}
  public static Critter Read(BinaryReader r){
- Critter c=new Critter{id=r.ReadInt32(),kind=r.ReadByte(),x=r.ReadDouble(),z=r.ReadDouble(),dir=r.ReadSingle(),moving=r.ReadBoolean(),y=r.ReadSingle()};
+ Critter c=new Critter{id=r.ReadInt32(),kind=r.ReadByte(),x=r.ReadDouble(),z=r.ReadDouble(),dir=r.ReadSingle(),moving=r.ReadBoolean(),y=r.ReadSingle(),health=r.ReadByte()};
+ if(c.health>MaxHealth(c.kind)||(c.kind!=3&&c.health==0))throw new InvalidDataException();
  if(!(c.y>=0&&c.y<80&&c.kind>=1&&c.kind<=3&&Math.Abs(c.x)<1000256&&Math.Abs(c.z)<1000256&&Math.Abs(c.dir)<7))throw new InvalidDataException();return c;
  }
  public Critter Copy(){return (Critter)MemberwiseClone();}
@@ -26,7 +29,7 @@ partial class Wilds {
  bool dark=time%180>=110;
  for(int i=all.Count-1;i>=0;i--){
  Critter c=all[i];Peer nearest=null;double d=55*55;
- foreach(Peer p in players){double n=Sq(p.x-c.x,p.z-c.z);if(n<d){nearest=p;d=n;}}
+ foreach(Peer p in players){if(p.health==0)continue;double n=Sq(p.x-c.x,p.z-c.z);if(n<d){nearest=p;d=n;}}
  if(c.floor<0||nearest==null||!dark&&c.kind==3){all.RemoveAt(i);continue;}
  double a=nearest.x-c.x,b=nearest.z-c.z;
  double rate=0;
@@ -64,6 +67,7 @@ partial class Wilds {
  if(c.floor>=1)c.y+=Math.Sign(c.floor-c.y)*Math.Min(Math.Abs(c.floor-c.y),dt*5);
  }
  foreach(Peer p in players){
+ if(p.health==0)continue;
  for(int kind=1;kind<=(dark?3:2);kind++){
  int count=0;foreach(Critter c in all)if(c.kind==kind&&Sq(p.x-c.x,p.z-c.z)<23*23)count++;
  if(count>0||IsResting(p,kind,time))continue;
@@ -73,7 +77,7 @@ partial class Wilds {
  h=routes.SpawnHeight((int)Math.Floor(x),(int)Math.Floor(z));if(h>0)break;
  x=p.x+Math.Sin(attempt*2.4)*(kind==3?11:5);z=p.z+Math.Cos(attempt*2.4)*(kind==3?11:5);}
  if(h<0)continue;
- all.Add(new Critter{floor=h,y=h,id=++seq,kind=kind,x=x,z=z,homeX=x,homeZ=z,dir=kind==1?2.5:-2.83});
+ all.Add(new Critter{floor=h,y=h,id=++seq,kind=kind,health=Critter.MaxHealth(kind),x=x,z=z,homeX=x,homeZ=z,dir=kind==1?2.5:-2.83});
  }}
  }
  public List<Critter> Near(Peer p){
@@ -91,6 +95,7 @@ partial class Grove {
  localWild=new Wilds(seed);foreach(var p in edits)localWild.Change(p.Key,p.Value);fauna.Clear();localUpdate=-1;danger=false;shiver=0;
  }
  static void Wildlife(double dt){
+ if(Dead){danger=false;return;}
  if(link==null&&age>=localUpdate){
  var me=Me("SOL");localWild.Tick(age,new[]{me});SmoothWild(localWild.Near(me));localUpdate=age+.064;
  }

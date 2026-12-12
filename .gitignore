@@ -20,6 +20,7 @@
 *.key
 *.id
 *.dat
+*.dat.v12
 *.bin
 *.pfx
 *.pem
