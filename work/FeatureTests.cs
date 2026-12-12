@@ -22,9 +22,7 @@ partial class Grove {
  angle=-.59;pitch=-.31;Render();Check(hit==2,"stone target");dig=true;StepN(24);dig=false;Check(bag[2]==10,"pick bonus");
  StepN(24);third=true;pitch=-.133;angle=0;Render();Check(external,"third person view");
  string old=Path.Combine(folder,"old.dat");
- using(var w=new BinaryWriter(File.Create(old))){
- w.Write(101);w.Write(4589);foreach(double d in new[]{.5,25,.5,0,0,11,95,93})w.Write(d);w.Write(164);w.Write(6);w.Write(0);w.Write(false);w.Write(30.0);
- foreach(int n in new[]{0,12,10,7,1,2})w.Write(n);w.Write(1);w.Write(Key(-2,25,3));w.Write((byte)0);}
+ LegacyRecord(old,101);
  ResetPlay();ReadWorld(old);Stream();Check(bag[3]==7&&pim==164&&gear==0&&vox[I(-2,25,3)]==0,"1.2 migration");
  ResetPlay();mode=1;Stream();keys.Add(Keys.W);StepN(34);Check(pace>.96&&jog<.01,"walking");
  keys.Add(Keys.ShiftKey);StepN(31);Check(jog>.94,"sprint");

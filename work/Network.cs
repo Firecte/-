@@ -63,7 +63,10 @@ class Peer {
 class Block {
  public int x,y,z;public byte m,old;
  public Block(int a,int b,int c,byte d,byte prev){x=a;y=b;z=c;m=d;old=prev;
- if(a< -1000006||a>1000006||c< -1000006||c>1000006||b<1||b>79||m>5&&m!=16||old>14&&old!=16||old==8)throw new InvalidDataException();}
+ if(!ValidEdit(a,b,c,m)||old>14&&old!=16||old==8)throw new InvalidDataException();}
+ public static bool ValidEdit(int x,int y,int z,byte material){
+ return x>=-1000006&&x<=1000006&&z>=-1000006&&z<=1000006&&y>=1&&y<=79&&(material<=5||material==16);
+ }
  public long Key{get{return ((long)(x+2000000)<<32)|((long)(z+2000000)<<8)|(byte)y;}}
  public void Write(BinaryWriter w){w.Write(x);w.Write((byte)y);w.Write(z);w.Write(m);w.Write(old);}
  public static Block Read(BinaryReader r){return new Block(r.ReadInt32(),r.ReadByte(),r.ReadInt32(),r.ReadByte(),r.ReadByte());}

@@ -46,7 +46,7 @@ partial class Grove {
  static void ResetPlay(){
  SetPixels(480);ClearMotion();cameraDistance=-1;cameraStamp=stepRise=vxMove=vzMove=huntAt=0;EmptyLoot();huntSent=requestedHunt=0;waitingHunt=false;goal=-1;third=false;gear=0;toolMode=0;hint="";Ambience.playing=false;
  X=Z=.5;Y=25;angle=vy=age=until=progress=0;pitch=-.055;life=heat=100;seed=4589;ground=true;
- bag=new int[7];slot=1;berries=2;pim=30;round=0;next=30;offer=hasFire=warm=saved=dig=false;
+ bag=new int[7];slot=1;berries=2;pim=30;round=0;next=30;offer=hasFire=warm=saved=dig=recoveredSave=false;
  edits.Clear();FreshWild();cx=int.MinValue;cz=0;keys.Clear();mode=0;pending=sent=null;poll=null;nextPoll=0;peers.Clear();save=Path.Combine(folder,"world.dat");
  }
  static void Join(Link l){
@@ -57,9 +57,7 @@ partial class Grove {
  Directory.CreateDirectory(Path.GetDirectoryName(save));
  X=l.spawn.x;Z=l.spawn.z;if(Z>2)angle=Math.Atan2(.5-X,.5-Z);
  }
- if(File.Exists(save)){
- try{ReadWorld(save);}catch{ReadWorld(save+".bak");}
- }
+ LoadProgress();
  if(l!=null){
  edits.Clear();Apply(l.Poll(Me(l.id),null));
  }

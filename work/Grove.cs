@@ -115,27 +115,6 @@ partial class Grove : Form {
  static HashSet<Keys> keys=new HashSet<Keys>();
  static string[] names={"","흙","돌","나무","잎","모닥불","잔디","열매","기반암","눈","모래","얼음","단풍","탑 벽돌","빛나는 보물","나이테","작업대"};
  static void Note(string s){msg=s;until=age+3.5;}
- static void Save(){
- try{
- Directory.CreateDirectory(folder);
- using(BinaryWriter w=new BinaryWriter(File.Create(save+".tmp"))){
- w.Write(102);w.Write(seed);w.Write(X);w.Write(Y);w.Write(Z);w.Write(angle);w.Write(pitch);w.Write(age);w.Write(life);w.Write(heat);
- w.Write(pim);w.Write(berries);w.Write(round);w.Write(offer);w.Write(next);foreach(int n in bag)w.Write(n);w.Write(gear);w.Write((byte)toolMode);
- w.Write(link==null?edits.Count:0);if(link==null)foreach(var e in edits){w.Write(e.Key);w.Write(e.Value);}w.Write(0x1458);w.Write(goal);w.Write(rabbitMeat);w.Write(foxMeat);w.Write(fluff);w.Write(pelts);w.Write(roast);w.Write(stew);w.Write(lining);
- }
- if(File.Exists(save))File.Replace(save+".tmp",save,save+".bak");else File.Move(save+".tmp",save);saved=true;
- }catch(Exception){Note("저장 실패 · 폴더 접근 권한을 확인하세요");}
- }
- static void ReadWorld(string path){
- using(BinaryReader r=new BinaryReader(File.OpenRead(path))){
- int ver=r.ReadInt32();if(ver!=101&&ver!=102)throw new InvalidDataException();
- seed=r.ReadInt32();X=r.ReadDouble();Y=r.ReadDouble();Z=r.ReadDouble();angle=r.ReadDouble();pitch=r.ReadDouble();age=r.ReadDouble();life=r.ReadDouble();heat=r.ReadDouble();
- pim=r.ReadInt32();berries=r.ReadInt32();round=r.ReadInt32();offer=r.ReadBoolean();next=r.ReadDouble();for(int i=0;i<(ver==101?6:7);i++)bag[i]=r.ReadInt32();if(ver==102){gear=r.ReadByte();toolMode=r.ReadByte();}
- int n=r.ReadInt32();edits.Clear();for(int i=0;i<n;i++)edits.Add(r.ReadInt64(),r.ReadByte());
- goal=-1;EmptyLoot();if(r.BaseStream.Length-r.BaseStream.Position>=12&&r.ReadInt32()==0x1458){int t=r.ReadInt32();if(t>=0&&t<4)goal=t;rabbitMeat=Math.Max(0,r.ReadInt32());if(r.BaseStream.Length-r.BaseStream.Position>=21){foxMeat=r.ReadInt32();fluff=r.ReadInt32();pelts=r.ReadInt32();roast=r.ReadInt32();stew=r.ReadInt32();lining=r.ReadBoolean();}}
- localWild=new Wilds(seed);foreach(var edit in edits)localWild.Change(edit.Key,edit.Value);saved=true;cx=int.MinValue;
- if(ver==101&&!File.Exists(save+".v12"))File.Copy(path,save+".v12");
- }}
  static void Fire(){
  double nearest=625;hasFire=false;
  foreach(var e in edits)if(e.Value==5){

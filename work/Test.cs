@@ -16,7 +16,16 @@ partial class Grove{
  static void Tests(){
  Application.EnableVisualStyles();
  Net.root=Path.Combine(Environment.CurrentDirectory,"test-"+Guid.NewGuid().ToString("N"));folder=Net.root;Net.port=41331;
- if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="pace"){Paced();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="tour"){Tour();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="features"){FeatureTests();UpdateTests();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="watch"){Watch();return;}Stage.Prepare();Stage.Start();Thread.Sleep(400);Console.WriteLine(Stage.driver+" buffers "+Stage.framesWritten);Stage.Stop();if(Environment.GetCommandLineArgs().Length>1){AudioTest();Preview();return;}ResetPlay();Stream();Render();
+ string[] args=Environment.GetCommandLineArgs();
+ if(args.Length>1){
+ switch(args[1]){
+ case "pace":Paced();return;
+ case "tour":Tour();return;
+ case "features":FeatureTests();UpdateTests();RecoveryTests();return;
+ case "watch":Watch();return;
+ }
+ }
+ Stage.Prepare();Stage.Start();Thread.Sleep(400);Console.WriteLine(Stage.driver+" buffers "+Stage.framesWritten);Stage.Stop();if(Environment.GetCommandLineArgs().Length>1){AudioTest();Preview();return;}ResetPlay();Stream();Render();
  using(var gate=new Gate())using(var img=new Bitmap(gate.Width,gate.Height)){
  gate.StartPosition=FormStartPosition.Manual;gate.Location=new Point(-8000,-8000);gate.ShowInTaskbar=false;gate.Show();Application.DoEvents();gate.Controls[0].Text="SOL";gate.DrawToBitmap(img,new Rectangle(0,0,img.Width,img.Height));img.Save("gate.png",ImageFormatForTest());}
  var ip=IPAddress.Loopback;Hub hub=new Hub(ip);
