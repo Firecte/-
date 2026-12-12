@@ -16,7 +16,6 @@ partial class Grove {
  static Task<Frame> poll;static int huntSent;
  static double nextPoll,serverTime;
  static double Clock{get{return link==null?age:serverTime;}}
- static float[] depth=new float[480*270];
  [ThreadStatic]static float rayDist;
  static void Apply(Frame f,bool closing=false){
  serverTime=f.time;SmoothWild(f.wild);UpdatePeers(f.peers);Hear(f);
@@ -53,7 +52,7 @@ partial class Grove {
  }
  }
  static void ResetPlay(){
- SetPixels(480);ClearMotion();cameraDistance=-1;cameraStamp=stepRise=vxMove=vzMove=huntAt=0;EmptyLoot();huntSent=requestedHunt=0;waitingHunt=false;goal=-1;third=false;gear=0;toolMode=0;hint="";Ambience.playing=false;
+ SetPixels(StartWidth);ClearMotion();cameraDistance=-1;cameraStamp=stepRise=vxMove=vzMove=huntAt=0;EmptyLoot();huntSent=requestedHunt=0;waitingHunt=false;goal=-1;third=false;gear=0;toolMode=0;hint="";Ambience.playing=false;
  X=Z=.5;Y=25;angle=vy=age=until=progress=0;pitch=-.055;life=heat=100;seed=4589;ground=true;
  bag=new int[7];slot=1;berries=2;pim=30;round=0;next=30;offer=hasFire=warm=saved=dig=recoveredSave=false;
  edits.Clear();FreshWild();cx=int.MinValue;cz=0;keys.Clear();mode=0;pending=sent=null;poll=null;nextPoll=0;peers.Clear();save=Path.Combine(folder,"world.dat");

@@ -21,7 +21,7 @@ partial class Grove{
  switch(args[1]){
  case "pace":Paced();return;
  case "tour":Tour();return;
- case "features":FeatureTests();UpdateTests();RecoveryTests();DeathTests();return;
+ case "features":FeatureTests();UpdateTests();RecoveryTests();DeathTests();DisplayTests();return;
  case "watch":Watch();return;
  }
  }

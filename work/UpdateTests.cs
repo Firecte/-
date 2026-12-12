@@ -70,8 +70,13 @@ partial class Grove {
  var hunter=new Peer("SOL",rabbit.x,rabbit.y,rabbit.z-1.45);
  hunter.health=0;
  var denied=a.Poll(hunter,new Block(1,25,4,0,7),null,rabbit.id);
- Check(!denied.strike.Hit&&denied.status==2&&b.Poll(hunter,null).peers[0].health==0,"dead player cannot hunt or gather");
- hunter.health=100;
+ // Keep the observer alive. A tick with no living peers despawns nearby wildlife.
+ var observed=b.Poll(p,null);
+ Check(!denied.strike.Hit&&denied.status==2&&observed.peers[0].health==0,"dead player cannot hunt or gather");
+ rabbit=observed.wild.Find(c=>c.kind==1);
+ Check(rabbit!=null&&rabbit.health==2,"living observer sees an uninjured rabbit");
+ // Approach from +Z. The berry bush at (1, 25, 4) blocks the view from the spawn side.
+ hunter=new Peer("SOL",rabbit.x,rabbit.y,rabbit.z+1.45){facing=(float)Math.PI};
  var first=a.Poll(hunter,null,null,rabbit.id);
  Check(first.strike.Hit&&!first.strike.Killed&&first.strike.remaining==1,"server wounds rabbit");
  Check(!a.Poll(hunter,null,null,rabbit.id).strike.Hit,"host enforces real-time cooldown");

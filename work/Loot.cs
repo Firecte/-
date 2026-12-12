@@ -3,7 +3,6 @@ using System.Drawing;
 partial class Grove {
  static int rabbitMeat,foxMeat,fluff,pelts,roast,stew;
  static bool lining,lootPage;
- static int[] actorPixels=new int[480*270];
  static int painting;
  static void EmptyLoot(){rabbitMeat=foxMeat=fluff=pelts=roast=stew=painting=0;lining=lootPage=false;}
  static int FreshFood(){return rabbitMeat+foxMeat;}

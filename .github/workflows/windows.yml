@@ -27,3 +27,18 @@ jobs:
           if ((Get-FileHash $game[0].FullName).Hash -ne (Get-FileHash ./work/EmberGroveMP.exe).Hash) {
             throw 'The MSI contains a different executable.'
           }
+      - name: Keep solo screenshots for visual review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: EmberGrove-screenshots
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            work/grove-landscape.png
+            work/grove-rain.png
+            work/grove-night.png
+            work/grove-map.png
+            work/display.png
+            work/animal-health.png
+            work/hunt.png
+            work/death.png

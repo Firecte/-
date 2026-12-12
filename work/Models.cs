@@ -89,7 +89,7 @@ partial class Grove {
  }
  }
  static void Models(){
- Array.Clear(actorPixels,0,actorPixels.Length);painting=0;
+ Array.Clear(actorPixels,0,W*B);painting=0;
  if(external){drawingSelf=true;Explorer(Me("SOL"),true);drawingSelf=false;}
  foreach(Peer p in peers){
  if(p.health==0)continue;

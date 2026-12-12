@@ -40,15 +40,17 @@ partial class Grove : Form {
  }
  }
  static void Put(int x,int y,int z,byte m){vox[I(x,y,z)]=m;edits[Key(x,y,z)]=m;localWild.Change(Key(x,y,z),m);}
- static int W=480,B=270;
- static int[] pixels=new int[W*B];
+ const int MaxPixels=1280*720;
+ static int W=768,B=432;
+ static int[] pixels=new int[MaxPixels],actorPixels=new int[MaxPixels];
+ static float[] depth=new float[MaxPixels];
  static Bitmap bmp=new Bitmap(W,B,PixelFormat.Format32bppRgb);
- static int[] colors={0,0x996346,0x88929f,0xa96a42,0x328366,0xff9428,0x94c74f,0x46834b,0x393b4d,0xe3f6ff,0xeeca83,0x54bbdf,0xe48534,0x53838b,0xffcc41,0xdba46b,0xa2663e};
+ static int[] colors={0,0x695041,0x768794,0x6f4937,0x1f594c,0xff9428,0x306f59,0x346951,0x393b4d,0xe3f6ff,0xeeca83,0x54bbdf,0xe48534,0x53838b,0xffcc41,0xdba46b,0xa2663e};
  static double day,si,co,sp,cp;
  static int skyR,skyG,skyB;
  static int RGB(double r,double g,double b){return Math.Min(255,(int)r)<<16|Math.Min(255,(int)g)<<8|Math.Min(255,(int)b);}
  static int hx,hy,hz,px,py,pz,hit;
- static int Ray(double dx,double dy,double dz,bool probe){
+ static int Ray(double dx,double dy,double dz,bool probe,int column=0){
  double ox=probe?X:eyeX,oy=probe?Y+1.55:eyeY,oz=probe?Z:eyeZ;
  int x=(int)Math.Floor(ox),y=(int)oy,z=(int)Math.Floor(oz);
  int a=dx<0?-1:1,b=dy<0?-1:1,c=dz<0?-1:1;
@@ -70,37 +72,43 @@ partial class Grove : Form {
  int col=colors[m];
  if(m==16)col=side==1?(u%5==0||v%5==0?0x693e2e:0xeabc72):v>=12?0xe1a762:u<=2||u>=13?0x633725:v==9&&(u==7||u==8)?0xffdd70:v<7?0x663824:0x9e5936;
  if(m==7&&u%7<3&&v%6<3)col=0xff4444;
- if(m==5)col=v<4?0x864328:v+noise%5<12?0xffeb66:0xff7726;
+ if(m==5)col=BonfireColor(side,u,v,noise);
  if(m==13&&(v%8==0||(u+v/8*8)%16==0))col=0x345260;
  if(hit>0&&x==hx&&y==hy&&z==hz&&(u==0||v==0||u==15||v==15))col=0xffeda2;
+ // Fire emits its own light even in rain. Only distant fog changes its color.
+ if(m==5)return Blend(col,RGB(skyR,skyG,skyB),(int)Math.Min(236,t*t*.38));
  double shade=(side==0?.74:side==2?.86:b<0?1:.58)*(.9+noise%20*.01);
  if(m==3)shade*=.83+(u*7%5)*.07;
  if(y<H-1&&vox[I(x,y+1,z)]!=0)shade*=.89;
+ double wx=ox+dx*t,wz=oz+dz*t;
+ if(m==6||m==4||m==7||m==1)shade*=canopy[((int)Math.Floor(wx*4)&255)+(((int)Math.Floor(wz*4)&255)<<8)];
  double glow=0;
- if(hasFire){double dist=(x-fx)*(x-fx)+(y-fy)*(y-fy)+(z-fz)*(z-fz);if(dist<48)glow=(1-dist/48)*.85;}
- double light=(m==5||m==14)?1:shade*(.22+.78*day);
- double fog=Math.Min(1,t*t*.000104);
- return RGB(Mix((col>>16)*(light+glow),skyR,fog),Mix(((col>>8)&255)*(light+.53*glow),skyG,fog),Mix((col&255)*(light+.18*glow),skyB,fog));
+ if(hasFire){
+ double ax=wx-fx-.5,ay=oy+dy*t-fy-.64,az=wz-fz-.5;
+ glow=4.6/(1+.82*(ax*ax+ay*ay+az*az));
+ }
+ double light=m==14?1.26:shade*(.215+.785*day);
+ return ForestColor(col,light,glow,t,column);
  }
  if(probe)return 0;
  double q=1/Math.Sqrt(dx*dx+dy*dy+dz*dz),up=Math.Max(0,dy*q);
- if(Math.Abs(dx*q+.32)<.061&&Math.Abs(up-.245)<.061&&dz>0)return day>.5?0xfff5bd:0xe4faff;
  if(day<.4&&Hash((int)(dx*q*350),(int)(dy*q*350))%900==1)return 0xddeaff;
- if(up>.04&&Noise((int)Math.Floor(dx/dy*21+age*.4+X*.07),(int)Math.Floor(dz/dy*21+Z*.07),8)>.66)return RGB(52+200*day,65+188*day,97+158*day);
- double f=Math.Min(1,up*1.9);
- return RGB(skyR-f*(10+127*day),skyG-f*(19+55*day),skyB-f*(34-12*day));
+ double sky=sunbeams[column]*(1.1-.54*up);
+ double sun=Math.Max(0,(dz-.29*dx+.3*dy)*q*.922);
+ sun*=sun;sun*=sun;sun*=sun;sun*=sun;
+ return RGB(skyR*sky+sun*(day*68+16),skyG*sky+sun*42,skyB*sky+sun*26);
  }
  static void Render(){
  double t=Clock%180;day=Math.Min(1,Math.Max(0,Math.Max((115-t)/23,(t-162)/18)));
- skyR=(int)(27+day*177);skyG=(int)(43+day*192);skyB=(int)(86+day*165);
+ ForestLight();
  si=Math.Sin(angle);co=Math.Cos(angle);sp=Math.Sin(pitch);cp=Math.Cos(pitch);
  hit=Ray(si*cp,sp,co*cp,true);Camera();Soundscape();
  Parallel.For(0,B,delegate(int j){
  double v=(B*.5-j)*1.65/W,f=cp-v*sp;
  for(int i=0;i<W;i++){double u=(i-W*.5)*1.65/W;
- pixels[j*W+i]=Ray(si*f+co*u,sp+v*cp,co*f-si*u,false);depth[j*W+i]=rayDist;}
+ pixels[j*W+i]=Ray(si*f+co*u,sp+v*cp,co*f-si*u,false,i);depth[j*W+i]=rayDist;}
  });
- Models();BitmapData data=bmp.LockBits(new Rectangle(0,0,W,B),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
+ ForestBackdrop();Meadow();Models();BitmapData data=bmp.LockBits(new Rectangle(0,0,W,B),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
  Marshal.Copy(pixels,0,data.Scan0,W*B);bmp.UnlockBits(data);
  }
  static string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EmberGrove");
@@ -234,17 +242,7 @@ partial class Grove : Form {
  TextAt(g,offer?(dice?"[1] 홀수         [2] 짝수":"[1] 왼쪽 카드         [2] 오른쪽 카드"):result,344,419,24,gold);
  TextAt(g,"Esc   탐험으로 돌아가기",344,506,18,white);
  }else if(mode==4){
- Box(g,panel,300,40,680,640);
- TextAt(g,"주변 지도    +Z ↑",340,57,24,gold);
- for(int i=-60;i<=60;i++)for(int k=-60;k<=60;k++){
- int x=(int)X+i*4,z=(int)Z+k*4,l=Terrain(x,z);
- Color c=l<=16?Color.SkyBlue:l>=34?white:Color.FromArgb(53+l*2,109+l*2,85);
- if(((x-8)&255)<4&&((z-26)&255)<4)c=Color.OrangeRed;
- Box(g,c,640+i*4,350-k*4,4,4);
- }
- Friends(g);Box(g,Color.Black,634,344,14,14);Box(g,gold,637,347,8,8);
- g.DrawLine(Pens.Yellow,641,351,641+(float)Math.Sin(angle)*16,351-(float)Math.Cos(angle)*16);
- TextAt(g,"노랑  내 위치    /    빨강  전망탑    /    M  닫기",368,616,19,white);
+ MapPage(g);
  }else{
  Critter quarry=Quarry();
  Weather(g);AnimalHealth(g,quarry);if(!external)Hands(g);Badge(g);Box(g,panel,24,22,273,114);Mascot(g,32,42,4);
@@ -294,7 +292,7 @@ partial class Grove : Form {
  {Point p=Cursor.Position,q=Center();double sensitivity=.0027*(.4+.012*Preferences.values[5]);Look((p.X-q.X)*sensitivity,(p.Y-q.Y)*sensitivity);Cursor.Position=q;}
  while(dt>0&&!Dead){Tick(Math.Min(dt,.012));dt-=.012;}
  if(Dead){Mode(DeathMode);return;}
- frameCount++;if(now-measured>=.6){fps=(int)Math.Round(frameCount/(now-measured));if(frameCount>8)Adapt(fps);frameCount=0;measured=now;}
+ frameCount++;if(now-measured>=.6){fps=(int)Math.Round(frameCount/(now-measured));Adapt(fps);frameCount=0;measured=now;}
  Render();Refresh();
  }
  protected override void OnPaint(PaintEventArgs e){Draw(e.Graphics,ClientSize.Width,ClientSize.Height);}

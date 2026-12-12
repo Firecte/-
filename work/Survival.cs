@@ -78,6 +78,8 @@ partial class Grove {
             P3 top = ScreenAt(c.x, c.y + 1.2, c.z);
             float x = (float)Math.Max(4, Math.Min(1168, top.x * 1280 / W - 54));
             float y = (float)Math.Max(5, Math.Min(671, top.y * 720 / B - 44));
+            if (aimU > x - 14 && aimU < x + 122 && aimV > y - 14 && aimV < y + 56)
+                y = (float)Math.Max(5, aimV - 58);
             Box(g, panel, x, y, 108, 42);
             TextAt(g, Species(c.kind) + "   " + c.health + " / " + max, x + 12, y + 3, 15,
                    c == target ? gold : white);
