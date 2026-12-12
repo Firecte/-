@@ -8,6 +8,7 @@ function Set-InstallerProperty($obj,$key,$index,$value){
 }
 $w=New-Object -ComObject WindowsInstaller.Installer
 $msi=[IO.Path]::GetFullPath("$PSScriptRoot\..\outputs\EmberGroveMP-Setup.msi")
+New-Item -Path (Split-Path -Parent $msi) -ItemType Directory -Force | Out-Null
 $db=Invoke-InstallerMethod $w OpenDatabase @($msi,3)
 function Invoke-Query([string]$sql,$record=$null){
  try{
@@ -66,6 +67,7 @@ foreach($t in @('InstallExecuteSequence','InstallUISequence','AdminExecuteSequen
  if($t -eq 'AdminExecuteSequence'){Add-Row $t 'Action,Sequence' @('InstallAdminPackage',3900)}
 }
 makecab.exe EmberGroveMP.exe Game.cab
+if ($LASTEXITCODE -ne 0) { throw "Could not create Game.cab" }
 $r=Invoke-InstallerMethod $w CreateRecord @(1)
 Invoke-InstallerMethod $r SetStream @(1,"$PSScriptRoot\Game.cab")
 Invoke-Query "INSERT INTO ~_Streams~ (~Name~,~Data~) VALUES ('Game.cab',?)" $r

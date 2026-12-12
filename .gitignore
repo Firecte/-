@@ -1,0 +1,43 @@
+# Compiled files and installer products
+/outputs/
+/work/extract/
+*.exe
+*.msi
+*.cab
+*.pdb
+*.pcm
+*.obj
+*.log
+*.tmp
+*.bak
+
+# Generated test worlds, credentials and local game data
+/work/test-*/
+/work/Host/
+/work/Saves/
+/work/Keys/
+/work/*.txt
+*.key
+*.id
+*.dat
+*.bin
+*.pfx
+*.pem
+.env
+.env.*
+
+# Test screenshots and raw video / audio
+/work/*.png
+/work/*.jpg
+/work/*.bgr
+/work/*.wav
+/work/*.mp4
+
+# Local editor state
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+.DS_Store
