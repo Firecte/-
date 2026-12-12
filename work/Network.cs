@@ -49,13 +49,16 @@ class Net {
 }
 class Peer {
  public string id;
- public double x,y,z;
+ public double x,y,z;public float left,right,stride,facing,shownLeft,shownRight,shownStride;
  public Peer(string name,double a,double b,double c){
  if(!(Math.Abs(a)<=1000000&&Math.Abs(c)<=1000000&&b>=0&&b<=78.25))throw new InvalidDataException();
  id=name;x=a;y=b;z=c;
  }
- public void Write(BinaryWriter w){w.Write(x);w.Write(y);w.Write(z);}
- public static Peer Read(BinaryReader r,string id){return new Peer(id,r.ReadDouble(),r.ReadDouble(),r.ReadDouble());}
+ public void Write(BinaryWriter w){w.Write(x);w.Write(y);w.Write(z);w.Write(left);w.Write(right);w.Write(stride);w.Write(facing);}
+ public static Peer Read(BinaryReader r,string id){var p=new Peer(id,r.ReadDouble(),r.ReadDouble(),r.ReadDouble());
+ p.left=r.ReadSingle();p.right=r.ReadSingle();p.stride=r.ReadSingle();p.facing=r.ReadSingle();
+ if(!(Math.Abs(p.left)<=1.01&&Math.Abs(p.right)<=1.01&&Math.Abs(p.stride)<=1.01&&Math.Abs(p.facing)<3.15))throw new InvalidDataException();
+ return p;}
 }
 class Block {
  public int x,y,z;public byte m,old;
@@ -66,7 +69,7 @@ class Block {
  public static Block Read(BinaryReader r){return new Block(r.ReadInt32(),r.ReadByte(),r.ReadInt32(),r.ReadByte(),r.ReadByte());}
 }
 class Frame {
- public double time;public byte status;
+ public double time;public byte status;public List<Cue> cues=new List<Cue>();
  public List<Peer> peers=new List<Peer>();public List<Block> changes=new List<Block>();
 }
 class Hub {
@@ -92,6 +95,7 @@ class Hub {
 }
 class Realm {
  Hub hub;TcpListener socket;string file;
+ Dictionary<string,Queue<Cue>> sounds=new Dictionary<string,Queue<Cue>>();
  Dictionary<string,Peer> players=new Dictionary<string,Peer>();
  Dictionary<long,Block> latest=new Dictionary<long,Block>();
  List<Block> log=new List<Block>();
@@ -119,7 +123,7 @@ class Realm {
  try{using(client){
  client.NoDelay=true;client.ReceiveTimeout=12000;client.SendTimeout=6000;
  var stream=client.GetStream();var r=new BinaryReader(stream);var w=new BinaryWriter(stream);
- if(r.ReadInt32()!=0x45474D32)return;
+ if(r.ReadInt32()!=0x45474D33)return;
  string id=Net.ReadId(r);byte[] pub=Net.Bytes(r,r.ReadUInt16());
  byte[] challenge=new byte[32];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(challenge);
  w.Write(challenge);byte[] sig=Net.Bytes(r,256);
@@ -137,7 +141,7 @@ class Realm {
  bool free=true;foreach(Peer p in players.Values)if(Math.Abs(p.x-a)<1&&Math.Abs(p.z-b)<1)free=false;
  if(free)break;slot++;
  }
- players[id]=new Peer(id,sx[slot%4],25,sz[(slot%4+slot/4)%4]);
+ sounds[id]=new Queue<Cue>();players[id]=new Peer(id,sx[slot%4],25,sz[(slot%4+slot/4)%4]);
  w.Write((byte)0);w.Write(hub.uid);players[id].Write(w);
  }
  int cursor=-1;
@@ -145,8 +149,16 @@ class Realm {
  Peer p=Peer.Read(r,id);
  Block b=r.ReadBoolean()?Block.Read(r):null;
  Frame frame=new Frame();
+ int cueCount=r.ReadByte();if(cueCount>8)throw new InvalidDataException();
+ var fresh=new List<Cue>();while(cueCount-->0){Cue sound=Cue.Read(r);sound.actor=id;fresh.Add(sound);}
  lock(players){
  players[id]=p;
+ foreach(Peer other in players.Values){
+ if(other.id==id||Math.Abs(other.x-p.x)>22||Math.Abs(other.z-p.z)>22)continue;
+ Queue<Cue> q=sounds[other.id];
+ foreach(var sound in fresh){if(q.Count>=48)q.Dequeue();q.Enqueue(sound);}
+ }
+ frame.cues.AddRange(sounds[id]);sounds[id].Clear();
  if(b!=null&&cursor>=0){
  Block prev;bool valid=Math.Abs(p.x-b.x-.5)<7&&Math.Abs(p.y-b.y)<8&&Math.Abs(p.z-b.z-.5)<7&&((b.m==0)!=(b.old==0));
  if(latest.TryGetValue(b.Key,out prev)&&prev.m!=b.old)valid=false;
@@ -165,12 +177,13 @@ class Realm {
  using(var ms=new MemoryStream()){
  var t=new BinaryWriter(ms);t.Write(frame.time);t.Write(frame.status);t.Write((byte)frame.peers.Count);
  foreach(Peer q in frame.peers){Net.WriteId(t,q.id);q.Write(t);}
+ t.Write((byte)frame.cues.Count);foreach(Cue cue in frame.cues){Net.WriteId(t,cue.actor);cue.Write(t);}
  t.Write(frame.changes.Count);foreach(Block v in frame.changes)v.Write(t);
  ms.WriteTo(stream);}
  System.Threading.Thread.Sleep(20);
  }
  }}catch(Exception ex){Debug.WriteLine(ex.Message);}
- finally{if(joined!=null){lock(players)players.Remove(joined);lock(hub.online)hub.online.Remove(joined);}System.Threading.Interlocked.Decrement(ref connections);}
+ finally{if(joined!=null){lock(players){players.Remove(joined);sounds.Remove(joined);}lock(hub.online)hub.online.Remove(joined);}System.Threading.Interlocked.Decrement(ref connections);}
  }
 }
 class Link : IDisposable {
@@ -186,20 +199,21 @@ class Link : IDisposable {
  var s=socket.GetStream();r=new BinaryReader(s);w=new BinaryWriter(s);
  using(var rsa=Net.RSA()){
  rsa.ImportCspBlob(key);byte[] pub=rsa.ExportCspBlob(false);
- w.Write(0x45474D32);Net.WriteId(w,id);w.Write((ushort)pub.Length);w.Write(pub);
- w.Write(rsa.SignData(Net.Bytes(r,32),"SHA256"));}
+ w.Write(0x45474D33);Net.WriteId(w,id);w.Write((ushort)pub.Length);w.Write(pub);
+ try{w.Write(rsa.SignData(Net.Bytes(r,32),"SHA256"));}catch(EndOfStreamException){throw new IOException("호스트와 게임 모두 1.2 버전인지 확인하세요.");}}
  byte status=r.ReadByte();
  if(status!=0)throw new IOException(status==1?"다른 사용자가 등록한 아이디입니다.":status==2?"이미 접속 중인 아이디입니다.":"서버 인원이 가득 찼습니다.");
  cluster=new Guid(Net.Bytes(r,16)).ToString("N");spawn=Peer.Read(r,id);
  }catch{socket.Close();throw;}
  }
- public Frame Poll(Peer p,Block change){
+ public Frame Poll(Peer p,Block change,Cue[] events=null){
  using(var ms=new MemoryStream()){
- var t=new BinaryWriter(ms);p.Write(t);t.Write(change!=null);if(change!=null)change.Write(t);ms.WriteTo(w.BaseStream);}
+ var t=new BinaryWriter(ms);p.Write(t);t.Write(change!=null);if(change!=null)change.Write(t);t.Write((byte)(events==null?0:events.Length));if(events!=null)foreach(Cue cue in events)cue.Write(t);ms.WriteTo(w.BaseStream);}
  Frame f=new Frame();f.time=r.ReadDouble();f.status=r.ReadByte();
  if(!(f.time>=0&&f.time<1e10))throw new InvalidDataException();
  int n=r.ReadByte();if(n>16)throw new InvalidDataException();
  while(n-->0)f.peers.Add(Peer.Read(r,Net.ReadId(r)));
+ n=r.ReadByte();if(n>48)throw new InvalidDataException();while(n-->0){string name=Net.ReadId(r);Cue cue=Cue.Read(r);cue.actor=name;f.cues.Add(cue);}
  n=r.ReadInt32();if(n<0||n>250000)throw new InvalidDataException();
  while(n-->0)f.changes.Add(Block.Read(r));return f;
  }
