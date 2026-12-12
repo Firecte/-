@@ -1,0 +1,207 @@
+using System;
+using System.Text;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+using System.Drawing;
+
+class Net {
+ public static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"EmberGroveMP");
+ public static string[] titles={"솔바람 숲","서리 호수","노을 능선"};
+ public static int port=31431;
+ public static string Id(string v){
+ string s=v.Trim().Normalize().ToUpperInvariant();
+ if(!Regex.IsMatch(s,@"\A[가-힣A-Z0-9_]{2,12}\z"))throw new IOException("아이디는 한글, 영문, 숫자, _ 로 2~12자입니다.");
+ return s;
+ }
+ public static bool Private(IPAddress ip){
+ byte[] p=ip.GetAddressBytes();
+ return p.Length==4&&(p[0]==127||p[0]==10||p[0]==172&&p[1]>=16&&p[1]<=31||p[0]==192&&p[1]==168);
+ }
+ public static byte[] Bytes(BinaryReader r,int n){
+ if(n<0||n>2048)throw new InvalidDataException();
+ byte[] v=r.ReadBytes(n);if(v.Length!=n)throw new EndOfStreamException();return v;
+ }
+ public static void WriteId(BinaryWriter w,string id){byte[] v=Encoding.UTF8.GetBytes(id);w.Write((byte)v.Length);w.Write(v);}
+ public static string ReadId(BinaryReader r){return Id(Encoding.UTF8.GetString(Bytes(r,r.ReadByte())));}
+ public static RSACryptoServiceProvider RSA(){
+ var c=new CspParameters(24);c.Flags=CspProviderFlags.CreateEphemeralKey;
+ return new RSACryptoServiceProvider(2048,c);
+ }
+ public static string Hex(byte[] p){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(p)).Replace("-","");}
+ public static string Slug(string id){return Hex(Encoding.UTF8.GetBytes(id));}
+ public static byte[] Identity(string id){
+ string dir=Path.Combine(root,"Keys");Directory.CreateDirectory(dir);
+ string f=Path.Combine(dir,Slug(id)+".key");
+ if(!File.Exists(f)){
+ using(var rsa=RSA()){
+ byte[] b=ProtectedData.Protect(rsa.ExportCspBlob(true),null,DataProtectionScope.CurrentUser);
+ using(var stream=new FileStream(f,FileMode.CreateNew,FileAccess.Write))stream.Write(b,0,b.Length);
+ }}
+ return ProtectedData.Unprotect(File.ReadAllBytes(f),null,DataProtectionScope.CurrentUser);
+ }
+}
+class Peer {
+ public string id;
+ public double x,y,z;
+ public Peer(string name,double a,double b,double c){
+ if(!(Math.Abs(a)<=1000000&&Math.Abs(c)<=1000000&&b>=0&&b<=78.25))throw new InvalidDataException();
+ id=name;x=a;y=b;z=c;
+ }
+ public void Write(BinaryWriter w){w.Write(x);w.Write(y);w.Write(z);}
+ public static Peer Read(BinaryReader r,string id){return new Peer(id,r.ReadDouble(),r.ReadDouble(),r.ReadDouble());}
+}
+class Block {
+ public int x,y,z;public byte m,old;
+ public Block(int a,int b,int c,byte d,byte prev){x=a;y=b;z=c;m=d;old=prev;
+ if(a< -1000006||a>1000006||c< -1000006||c>1000006||b<1||b>79||m>5||old>14||old==8)throw new InvalidDataException();}
+ public long Key{get{return ((long)(x+2000000)<<32)|((long)(z+2000000)<<8)|(byte)y;}}
+ public void Write(BinaryWriter w){w.Write(x);w.Write((byte)y);w.Write(z);w.Write(m);w.Write(old);}
+ public static Block Read(BinaryReader r){return new Block(r.ReadInt32(),r.ReadByte(),r.ReadInt32(),r.ReadByte(),r.ReadByte());}
+}
+class Frame {
+ public double time;public byte status;
+ public List<Peer> peers=new List<Peer>();public List<Block> changes=new List<Block>();
+}
+class Hub {
+ public string dir;
+ public byte[] uid;FileStream exclusive;
+ public HashSet<string> online=new HashSet<string>();
+ public Realm[] worlds=new Realm[3];
+ public Hub(IPAddress addr){
+ dir=Path.Combine(Net.root,"Host");Directory.CreateDirectory(dir);
+ string file=Path.Combine(dir,"cluster.bin");
+ if(!File.Exists(file))File.WriteAllBytes(file,Guid.NewGuid().ToByteArray());
+ uid=File.ReadAllBytes(file);if(uid.Length!=16)throw new InvalidDataException();
+ try{exclusive=new FileStream(Path.Combine(dir,"running.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);for(int i=0;i<3;i++)worlds[i]=new Realm(this,i,addr);}catch{Stop();throw;}
+ }
+ public void Stop(){foreach(var w in worlds)if(w!=null)w.Stop();if(exclusive!=null)exclusive.Dispose();}
+ public byte Login(string id,byte[] key){
+ lock(online){
+ string f=Path.Combine(dir,Net.Slug(id)+".id");
+ if(File.Exists(f)){if(File.ReadAllText(f)!=Net.Hex(key))return 1;}
+ else File.WriteAllText(f,Net.Hex(key));
+ if(!online.Add(id))return 2;return 0;
+ }}
+}
+class Realm {
+ Hub hub;TcpListener socket;string file;
+ Dictionary<string,Peer> players=new Dictionary<string,Peer>();
+ Dictionary<long,Block> latest=new Dictionary<long,Block>();
+ List<Block> log=new List<Block>();
+ Stopwatch watch=Stopwatch.StartNew();
+ public int Count{get{lock(players)return players.Count;}}
+ int connections;
+ public Realm(Hub h,int i,IPAddress addr){
+ hub=h;file=Path.Combine(h.dir,"realm"+i+".bin");
+ if(File.Exists(file))using(var r=new BinaryReader(File.OpenRead(file))){
+ while(r.BaseStream.Position+11<=r.BaseStream.Length){Block b=Block.Read(r);latest[b.Key]=b;}
+ if(r.BaseStream.Position!=r.BaseStream.Length)throw new IOException("월드 기록이 손상됐습니다.");
+ }
+ log.AddRange(latest.Values);
+ socket=new TcpListener(addr,Net.port+i);socket.ExclusiveAddressUse=true;socket.Start(20);
+ Task.Run((Action)Listen);
+ }
+ public void Stop(){socket.Stop();}
+ void Listen(){
+ try{for(;;){TcpClient c=socket.AcceptTcpClient();
+ if(System.Threading.Interlocked.Increment(ref connections)>24){System.Threading.Interlocked.Decrement(ref connections);c.Close();continue;}
+ Task.Run(()=>Serve(c));}}catch(SocketException){}catch(ObjectDisposedException){}catch(InvalidOperationException){}
+ }
+ void Serve(TcpClient client){
+ string joined=null;
+ try{using(client){
+ client.NoDelay=true;client.ReceiveTimeout=12000;client.SendTimeout=6000;
+ var stream=client.GetStream();var r=new BinaryReader(stream);var w=new BinaryWriter(stream);
+ if(r.ReadInt32()!=0x45474D32)return;
+ string id=Net.ReadId(r);byte[] pub=Net.Bytes(r,r.ReadUInt16());
+ byte[] challenge=new byte[32];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(challenge);
+ w.Write(challenge);byte[] sig=Net.Bytes(r,256);
+ using(var rsa=Net.RSA()){
+ if(pub.Length!=276||pub[0]!=6)return;
+ rsa.ImportCspBlob(pub);if(!rsa.VerifyData(challenge,"SHA256",sig))return;
+ }
+ byte code=hub.Login(id,pub);if(code!=0){w.Write(code);return;}
+ joined=id;
+ lock(players){
+ if(players.Count>=16){w.Write((byte)3);return;}
+ int slot=0;double[] sx={.5,-.55,1.8,-1.7},sz={.5,4.7,-1.8,-3.2};
+ while(slot<16){
+ double a=sx[slot%4],b=sz[(slot%4+slot/4)%4];
+ bool free=true;foreach(Peer p in players.Values)if(Math.Abs(p.x-a)<1&&Math.Abs(p.z-b)<1)free=false;
+ if(free)break;slot++;
+ }
+ players[id]=new Peer(id,sx[slot%4],25,sz[(slot%4+slot/4)%4]);
+ w.Write((byte)0);w.Write(hub.uid);players[id].Write(w);
+ }
+ int cursor=-1;
+ for(;;){
+ Peer p=Peer.Read(r,id);
+ Block b=r.ReadBoolean()?Block.Read(r):null;
+ Frame frame=new Frame();
+ lock(players){
+ players[id]=p;
+ if(b!=null&&cursor>=0){
+ Block prev;bool valid=Math.Abs(p.x-b.x-.5)<7&&Math.Abs(p.y-b.y)<8&&Math.Abs(p.z-b.z-.5)<7&&((b.m==0)!=(b.old==0));
+ if(latest.TryGetValue(b.Key,out prev)&&prev.m!=b.old)valid=false;
+ if(b.m!=0)foreach(var q in players.Values)if(Math.Abs(q.x-b.x-.5)<.78&&Math.Abs(q.z-b.z-.5)<.78&&q.y<b.y+1&&q.y+1.74>=b.y)valid=false;
+ if(valid&&latest.Count<250000){
+ using(var outp=new BinaryWriter(new FileStream(file,FileMode.Append,FileAccess.Write,FileShare.Read)))b.Write(outp);
+ latest[b.Key]=b;log.Add(b);frame.status=1;
+ }else frame.status=2;
+ }
+ frame.time=watch.Elapsed.TotalSeconds;
+ foreach(var q in players.Values)if(q.id!=id)frame.peers.Add(q);
+ if(cursor<0)frame.changes.AddRange(latest.Values);
+ else if(log.Count>cursor)frame.changes.AddRange(log.GetRange(cursor,log.Count-cursor));
+ cursor=log.Count;
+ }
+ using(var ms=new MemoryStream()){
+ var t=new BinaryWriter(ms);t.Write(frame.time);t.Write(frame.status);t.Write((byte)frame.peers.Count);
+ foreach(Peer q in frame.peers){Net.WriteId(t,q.id);q.Write(t);}
+ t.Write(frame.changes.Count);foreach(Block v in frame.changes)v.Write(t);
+ ms.WriteTo(stream);}
+ System.Threading.Thread.Sleep(20);
+ }
+ }}catch(Exception ex){Debug.WriteLine(ex.Message);}
+ finally{if(joined!=null){lock(players)players.Remove(joined);lock(hub.online)hub.online.Remove(joined);}System.Threading.Interlocked.Decrement(ref connections);}
+ }
+}
+class Link : IDisposable {
+ TcpClient socket=new TcpClient();BinaryReader r;BinaryWriter w;
+ public string id,cluster;public int realm;public Peer spawn;
+ public Link(IPAddress ip,int room,string name,byte[] key){
+ id=Net.Id(name);realm=room;
+ try{
+ if(!Net.Private(ip)||room<0||room>2)throw new IOException("사설 IPv4 주소를 입력하세요.");
+ var op=socket.BeginConnect(ip,Net.port+room,null,null);
+ if(!op.AsyncWaitHandle.WaitOne(5000))throw new IOException("연결 시간 초과. 서버 주소를 확인해 주세요.");
+ socket.EndConnect(op);socket.NoDelay=true;socket.ReceiveTimeout=9000;socket.SendTimeout=4000;
+ var s=socket.GetStream();r=new BinaryReader(s);w=new BinaryWriter(s);
+ using(var rsa=Net.RSA()){
+ rsa.ImportCspBlob(key);byte[] pub=rsa.ExportCspBlob(false);
+ w.Write(0x45474D32);Net.WriteId(w,id);w.Write((ushort)pub.Length);w.Write(pub);
+ w.Write(rsa.SignData(Net.Bytes(r,32),"SHA256"));}
+ byte status=r.ReadByte();
+ if(status!=0)throw new IOException(status==1?"다른 사용자가 등록한 아이디입니다.":status==2?"이미 접속 중인 아이디입니다.":"서버 인원이 가득 찼습니다.");
+ cluster=new Guid(Net.Bytes(r,16)).ToString("N");spawn=Peer.Read(r,id);
+ }catch{socket.Close();throw;}
+ }
+ public Frame Poll(Peer p,Block change){
+ using(var ms=new MemoryStream()){
+ var t=new BinaryWriter(ms);p.Write(t);t.Write(change!=null);if(change!=null)change.Write(t);ms.WriteTo(w.BaseStream);}
+ Frame f=new Frame();f.time=r.ReadDouble();f.status=r.ReadByte();
+ if(!(f.time>=0&&f.time<1e10))throw new InvalidDataException();
+ int n=r.ReadByte();if(n>16)throw new InvalidDataException();
+ while(n-->0)f.peers.Add(Peer.Read(r,Net.ReadId(r)));
+ n=r.ReadInt32();if(n<0||n>250000)throw new InvalidDataException();
+ while(n-->0)f.changes.Add(Block.Read(r));return f;
+ }
+ public void Dispose(){socket.Close();}
+}

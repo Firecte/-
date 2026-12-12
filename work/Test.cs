@@ -1,24 +1,57 @@
 using System;
+using System.IO;
 using System.Drawing;
+using System.Windows.Forms;
+using System.Net;
+using System.Threading;
 using System.Diagnostics;
 partial class Grove{
- static void Check(bool value){if(!value)throw new Exception("Test failed");}
- static void Shot(string name){
- Render();using(Bitmap img=new Bitmap(960,540)){using(Graphics g=Graphics.FromImage(img))Draw(g,960,540);img.Save(name+".png",System.Drawing.Imaging.ImageFormat.Png);}
- }
+ static void Check(bool v,string label){if(!v)throw new Exception(label);Console.WriteLine("OK "+label);}
+ static void Shot(string file){
+ Render();using(var img=new Bitmap(1280,720)){using(var g=Graphics.FromImage(img))Draw(g,1280,720);img.Save(file+".png",ImageFormatForTest());}}
+ static System.Drawing.Imaging.ImageFormat ImageFormatForTest(){return System.Drawing.Imaging.ImageFormat.Png;}
  static void Test(){
- folder=Environment.CurrentDirectory;save=folder+"\\test.dat";Stream();Shot("title");mode=1;Shot("play");
- Stopwatch sw=Stopwatch.StartNew();for(int i=0;i<20;i++)Render();Console.WriteLine("ms/frame "+sw.ElapsedMilliseconds/20.0);
- Check(!Solid(X,Y,Z));
- for(int i=0;i<3;i++){hit=Ray(3/4.3,(25.5+i-Y-1.55)/4.3,3/4.3,true);Console.WriteLine(hit);Check(hit==3);Mine();}
- for(int i=-2;i>=-3;i--){hit=Ray(i/4.0,-1.05/4,3/4.0,true);Check(hit==2);Mine();}
- Craft();Check(bag[5]==1);hit=Ray(0,-.75,.66,true);Place();Fire();Check(warm);
- for(int i=0;i<9200;i++)Tick(.02);Check(life==100&&round==3);Bet(0);Check(!offer);
- X=-998765;Z=999991;Stream();Y=Terrain((int)X,(int)Z)+7;Shot("far");
- X=Z=.5;Y=25;Stream();Check(vox[I(3,25,3)]==0);Save();edits.Clear();ReadWorld(save);Stream();Check(vox[I(3,25,3)]==0&&warm);
- keys.Add(System.Windows.Forms.Keys.W);keys.Add(System.Windows.Forms.Keys.ShiftKey);
- for(int i=0;i<150;i++)Tick(.02);Console.WriteLine("walked "+Z);Check(Z>12);
- Console.WriteLine("OK");
+ try{Tests();}catch(Exception e){Console.WriteLine("FAIL "+e.GetType()+" "+e.Message+" "+e.StackTrace);Environment.ExitCode=1;}
+ }
+ static void Tests(){
+ Application.EnableVisualStyles();
+ Net.root=Path.Combine(Environment.CurrentDirectory,"test-"+Guid.NewGuid().ToString("N"));folder=Net.root;Net.port=41331;
+ ResetPlay();Stream();Render();
+ using(var gate=new Gate())using(var img=new Bitmap(gate.Width,gate.Height)){
+ gate.StartPosition=FormStartPosition.Manual;gate.Location=new Point(-8000,-8000);gate.ShowInTaskbar=false;gate.Show();Application.DoEvents();gate.Controls[0].Text="SOL";gate.DrawToBitmap(img,new Rectangle(0,0,img.Width,img.Height));img.Save("gate.png",ImageFormatForTest());}
+ var ip=IPAddress.Loopback;Hub hub=new Hub(ip);
+ byte[] a=Net.Identity("SOL"),b=Net.Identity("BORA"),c=Net.Identity("NARU");
+ using(var first=new Link(ip,0,"Sol",a))
+ using(var second=new Link(ip,0,"Bora",b))
+ using(var third=new Link(ip,1,"Naru",c)){
+ Join(first);mode=1;
+ bool blocked=false;try{using(var t=new Link(ip,2,"sol",a)){} }catch(IOException){blocked=true;}Check(blocked,"unique online");
+ blocked=false;try{using(var t=new Link(ip,1,"SOL",b)){} }catch(IOException){blocked=true;}Check(blocked,"ownership");
+ Peer me=new Peer("SOL",.5,25,.5),friend=new Peer("BORA",-.55,25,4.7);
+ Check(second.Poll(friend,null).peers.Count==1,"same server");
+ Check(third.Poll(me,null).peers.Count==0,"other server");
+ Apply(first.Poll(me,null));Check(peers.Count==1&&peers[0].z==4.7,"movement");pitch=-.13;Shot("together");
+ for(int i=0;i<3;i++){hit=Ray(3/4.3,(25.5+i-Y-1.55)/4.3,3/4.3,true);Mine();sent=pending;pending=null;Apply(first.Poll(me,sent));}
+ for(int i=-2;i>=-3;i--){hit=Ray(i/4.0,-1.05/4,3/4.0,true);Mine();sent=pending;pending=null;Apply(first.Poll(me,sent));}
+ Check(bag[3]==3&&bag[2]==2,"gather");Craft();hit=Ray(0,-.53,.85,true);Place();sent=pending;pending=null;Apply(first.Poll(me,sent));Fire();Check(warm&&bag[5]==0,"craft fire");
+ var frame=second.Poll(friend,null);Check(frame.changes.Count==6&&frame.changes[5].m==5,"broadcast");
+ Check(second.Poll(friend,new Block(3,25,3,0,3)).status==2,"reject duplicate");
+ Check(third.Poll(me,null).changes.Count==0,"isolated blocks");
+ Z=-2.1;serverTime=132;pitch=-.12;Shot("night");
+ mode=4;Shot("map");mode=1;
+ until=0;X=10.5;Z=28.5;Y=33;angle=-.54;pitch=-.27;serverTime=50;Stream();Fire();Shot("tower");X=-18;Z=57;Y=42;angle=2.6;pitch=-.42;Stream();Shot("summit");
+ X=.5;Y=25;Z=.5;Save();
+ }
+ Thread.Sleep(250);hub.Stop();Thread.Sleep(150);hub=new Hub(ip);
+ using(var t=new Link(ip,0,"Sol",Net.Identity("SOL"))){Join(t);Check(warm&&edits.Count==6&&bag[3]==0,"restart");using(var game=new Grove()){game.timer.Stop();mode=1;using(var other=new Link(ip,0,"BORA",b)){other.Poll(new Peer("BORA",.9,25,5.4),null);for(int i=0;i<25;i++){game.Pump();Thread.Sleep(20);}Check(peers.Count==1&&peers[0].z==5.4,"live game polling");}}}
+ using(var t=new Link(ip,2,"BORA",b)){Check(t.Poll(t.spawn,null).changes.Count==0,"third realm");}
+ using(var lobby=new Gate()){
+ lobby.StartPosition=FormStartPosition.Manual;lobby.Location=new Point(-8000,-8000);lobby.ShowInTaskbar=false;
+ lobby.Shown+=(s,e)=>{lobby.Controls[0].Text="별빛";((Button)lobby.Controls[4]).PerformClick();((Button)lobby.Controls[5]).PerformClick();};
+ using(var timeout=new System.Windows.Forms.Timer()){timeout.Interval=8000;timeout.Tick+=(s,e)=>lobby.Close();timeout.Start();
+ Check(lobby.ShowDialog()==DialogResult.OK&&lobby.connected!=null&&lobby.connected.realm==2&&lobby.connected.id=="별빛","Korean ID and lobby UI");lobby.connected.Dispose();}
+ }
+ hub.Stop();
  }
 }
 

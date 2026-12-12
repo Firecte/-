@@ -8,7 +8,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-[assembly:System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
 [assembly:System.Reflection.AssemblyProduct("Ember Grove")]
 partial class Grove : Form {
  const int H=80,R=256;
@@ -112,7 +112,7 @@ partial class Grove : Form {
  int a=dx<0?-1:1,b=dy<0?-1:1,c=dz<0?-1:1;
  double rx=1/Math.Max(.0000001,Math.Abs(dx)),ry=1/Math.Max(.0000001,Math.Abs(dy)),rz=1/Math.Max(.0000001,Math.Abs(dz));
  double tx=(a>0?x+1-X:X-x)*rx,ty=(b>0?y+1-Y-1.55:Y+1.55-y)*ry,tz=(c>0?z+1-Z:Z-z)*rz;
- double lim=probe?5.5:100/Math.Max(1,Math.Max(Math.Abs(dx),Math.Abs(dz)));
+ rayDist=999;double lim=probe?5.5:100/Math.Max(1,Math.Max(Math.Abs(dx),Math.Abs(dz)));
  for(;;){
  int side;double t;
  if(tx<ty&&tx<tz){side=0;x+=a;t=tx;tx+=rx;}
@@ -121,7 +121,7 @@ partial class Grove : Form {
  if(t>lim||y>=H||y<0)break;
  int m=vox[I(x,y,z)];if(m==0)continue;
  if(probe){hx=x;hy=y;hz=z;px=x-(side==0?a:0);py=y-(side==1?b:0);pz=z-(side==2?c:0);return m;}
- int u=((int)Math.Floor((side==0?Z+dz*t:X+dx*t)*16))&15,v=((int)Math.Floor((side==1?Z+dz*t:Y+1.55+dy*t)*16))&15;
+ rayDist=(float)t;int u=((int)Math.Floor((side==0?Z+dz*t:X+dx*t)*16))&15,v=((int)Math.Floor((side==1?Z+dz*t:Y+1.55+dy*t)*16))&15;
  int noise=Hash(u+x*7,v+y*3+z*11);
  if(m==6&&side!=1&&v<12+noise%3)m=1;
  if(m==3&&side==1)m=15;
@@ -148,14 +148,14 @@ partial class Grove : Form {
  return RGB(skyR-f*(10+127*day),skyG-f*(19+55*day),skyB-f*(34-12*day));
  }
  static void Render(){
- double t=age%180;day=Math.Min(1,Math.Max(0,Math.Max((115-t)/23,(t-162)/18)));
+ double t=Clock%180;day=Math.Min(1,Math.Max(0,Math.Max((115-t)/23,(t-162)/18)));
  skyR=(int)(27+day*177);skyG=(int)(43+day*192);skyB=(int)(86+day*165);
  si=Math.Sin(angle);co=Math.Cos(angle);sp=Math.Sin(pitch);cp=Math.Cos(pitch);
  hit=Ray(si*cp,sp,co*cp,true);
  Parallel.For(0,B,delegate(int j){
  double v=(B*.5-j)*1.65/W,f=cp-v*sp;
  for(int i=0;i<W;i++){double u=(i-W*.5)*1.65/W;
- pixels[j*W+i]=Ray(si*f+co*u,sp+v*cp,co*f-si*u,false);}
+ pixels[j*W+i]=Ray(si*f+co*u,sp+v*cp,co*f-si*u,false);depth[j*W+i]=rayDist;}
  });
  BitmapData data=bmp.LockBits(new Rectangle(0,0,W,B),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
  Marshal.Copy(pixels,0,data.Scan0,pixels.Length);bmp.UnlockBits(data);
@@ -178,7 +178,7 @@ partial class Grove : Form {
  using(BinaryWriter w=new BinaryWriter(File.Create(save+".tmp"))){
  w.Write(101);w.Write(seed);w.Write(X);w.Write(Y);w.Write(Z);w.Write(angle);w.Write(pitch);w.Write(age);w.Write(life);w.Write(heat);
  w.Write(pim);w.Write(berries);w.Write(round);w.Write(offer);w.Write(next);foreach(int n in bag)w.Write(n);
- w.Write(edits.Count);foreach(var e in edits){w.Write(e.Key);w.Write(e.Value);}
+ w.Write(link==null?edits.Count:0);if(link==null)foreach(var e in edits){w.Write(e.Key);w.Write(e.Value);}
  }
  if(File.Exists(save))File.Replace(save+".tmp",save,save+".bak");else File.Move(save+".tmp",save);saved=true;
  }catch(Exception){Note("저장 실패 · 폴더 접근 권한을 확인하세요");}
@@ -208,19 +208,23 @@ partial class Grove : Form {
  }
  static void Mine(){
  if(hit<=0||hit==8)return;
- Put(hx,hy,hz,0);
+ if(link!=null){if(pending==null&&sent==null)pending=new Block(hx,hy,hz,0,(byte)hit);progress=0;return;}
+ Put(hx,hy,hz,0);Reward(hit);hit=0;progress=0;
+ }
+ static void Reward(int hit){
  if(hit==7){berries+=2;Note("열매 +2");}
  else if(hit==14){pim+=50;berries+=3;Note("전망탑 보물 발견!   +50 PIM   열매 +3");}
  else{int m=hit<=5?hit:hit==12?4:hit==13||hit==11?2:1;bag[m]++;Note(names[m]+" +1");}
- hit=0;progress=0;
  }
  static void Place(){
  if(hit==0||bag[slot]==0||py<1||py>=H){Note("가진 블록을 선택하고 가까운 면을 겨냥하세요");return;}
  int id=I(px,py,pz);if(vox[id]!=0)return;vox[id]=(byte)slot;
  if(Solid(X,Y,Z)){vox[id]=0;Note("조금 떨어져서 설치하세요");return;}
+ if(link!=null){vox[id]=0;if(pending==null&&sent==null)pending=new Block(px,py,pz,(byte)slot,0);return;}
  Put(px,py,pz,(byte)slot);bag[slot]--;if(slot==5)Note("모닥불을 피웠어요 · 반경 5칸 안에서 체온 회복");
  }
  static void Craft(){
+ if(sent!=null||pending!=null)return;
  if(bag[3]<3||bag[2]<2){Note("나무 3개와 돌 2개가 필요해요");return;}
  bag[3]-=3;bag[2]-=2;bag[5]++;slot=5;Note("모닥불 완성! 바닥을 보고 오른쪽 클릭");
  }
@@ -255,9 +259,9 @@ partial class Grove : Form {
  long id=Key(hx,hy,hz);if(id!=oldHit){progress=0;oldHit=id;}
  progress+=dt/(hit==2?.65:.33);if(progress>=1)Mine();
  }else progress=0;
- Fire();heat=Math.Max(0,Math.Min(100,heat+dt*(warm?12:age%180>=110?-2.4:5)));
+ Fire();heat=Math.Max(0,Math.Min(100,heat+dt*(warm?12:Clock%180>=110?-2.4:5)));
  if(heat<=0)life-=dt*4.5;
- if(life<=0){life=heat=100;X=Z=.5;Y=25;vy=0;Stream();while(Y<78&&Solid(X,Y,Z))Y++;age=Math.Ceiling(age/180)*180;next=age+30;Note("추위에 쓰러져 아침에 출발지로 돌아왔어요");}
+ if(life<=0){life=heat=100;X=Z=.5;Y=25;vy=0;Stream();while(Y<78&&Solid(X,Y,Z))Y++;if(link==null){age=Math.Ceiling(age/180)*180;next=age+30;}Note("추위에 쓰러져 출발지로 돌아왔어요");}
  if(before!=(int)age&&(int)age%20==0)Save();
  }
  static Color gold=Color.FromArgb(255,209,121),white=Color.FromArgb(255,251,232),panel=Color.FromArgb(207,11,32,41);
@@ -275,10 +279,10 @@ partial class Grove : Form {
  static void Draw(Graphics g,int w,int h){
  g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;
  g.DrawImage(bmp,0,0,w,h);
- g.ScaleTransform(w/1280f,h/720f);
+ g.ScaleTransform(w/1280f,h/720f);if(link!=null&&mode==1)People(g);
  if(mode==0||mode==2){
  using(var shade=new LinearGradientBrush(new Rectangle(0,0,1000,720),Color.FromArgb(238,9,26,36),Color.Transparent,0f))g.FillRectangle(shade,0,0,1000,720);
- TextAt(g,"E M B E R    G R O V E      /      01",82,118,18,gold);
+ TextAt(g,"E M B E R    G R O V E      /      1.1",82,118,18,gold);
  TextAt(g,mode==0?"불씨의 숲":"잠시 쉬기",74,145,78,white);
  TextAt(g,"눈 덮인 산 너머, 오래된 전망탑에 보물이 잠들어 있어요.",82,264,20,white);
  TextAt(g,"해가 지기 전에 나무 3개와 돌 2개로 불을 피우세요.",82,299,20,white);
@@ -287,7 +291,7 @@ partial class Grove : Form {
  TextAt(g,"WASD  이동     Shift  달리기     Space  점프     마우스  시점",82,494,17,white);
  TextAt(g,"왼쪽 길게  채집     오른쪽  설치     1–5  선택     F  모닥불",82,528,17,white);
  TextAt(g,"E  열매 먹기     G  쉼터     M  지도     F11  전체 화면",82,562,17,white);
- TextAt(g,"Esc  저장 및 일시정지      Alt + F4  종료",82,596,17,gold);
+ TextAt(g,"Esc  메뉴      L  메뉴에서 서버 선택으로 돌아가기",82,596,17,gold);
  Mascot(g,927,355,15);
  }else if(mode==3){
  Box(g,panel,297,148,686,424);TextAt(g,"행운의 쉼터",341,183,38,gold);
@@ -306,16 +310,16 @@ partial class Grove : Form {
  if(((x-8)&255)<4&&((z-26)&255)<4)c=Color.OrangeRed;
  Box(g,c,640+i*4,350-k*4,4,4);
  }
- Box(g,Color.Black,634,344,14,14);Box(g,gold,637,347,8,8);
+ Friends(g);Box(g,Color.Black,634,344,14,14);Box(g,gold,637,347,8,8);
  g.DrawLine(Pens.Yellow,641,351,641+(float)Math.Sin(angle)*16,351-(float)Math.Cos(angle)*16);
  TextAt(g,"노랑  내 위치    /    빨강  전망탑    /    M  닫기",368,616,19,white);
  }else{
- Box(g,panel,24,22,273,114);Mascot(g,32,42,4);
+ Badge(g);Box(g,panel,24,22,273,114);Mascot(g,32,42,4);
  TextAt(g,"솔     "+pim+" PIM",111,30,20,gold);
  TextAt(g,"생명 "+(int)life+"   체온 "+(int)heat,111,65,18,white);
  TextAt(g,"E  열매 × "+berries+(warm?"   온기":""),111,97,17,white);
  Box(g,panel,938,22,318,114);
- TextAt(g,((int)age/180+1)+"일차    "+(age%180<110?"밤까지 "+(int)(110-age%180):"아침까지 "+(int)(180-age%180))+"초",955,32,19,gold);
+ TextAt(g,((int)Clock/180+1)+"일차    "+(Clock%180<110?"밤까지 "+(int)(110-Clock%180):"아침까지 "+(int)(180-Clock%180))+"초",955,32,19,gold);
  TextAt(g,"F  모닥불    나무 "+bag[3]+"/3    돌 "+bag[2]+"/2",955,66,18,white);
  TextAt(g,offer?"G  행운의 쉼터 열기":"다음 쉼터까지 "+(int)(next-age)+"초",955,98,16,white);
  TextAt(g,"M  지도     X "+(int)X+"    Y "+(int)Y+"    Z "+(int)Z,24,144,16,white);
@@ -342,18 +346,20 @@ partial class Grove : Form {
  last=watch.Elapsed.TotalSeconds;Invalidate();
  }
  void Step(object sender,EventArgs e){
- if(mode!=1)return;
+ Pump();if(IsDisposed||mode!=1)return;
  double now=watch.Elapsed.TotalSeconds,dt=Math.Min(.12,now-last);last=now;
  Point p=Cursor.Position,q=Center();Look((p.X-q.X)*.0027,(p.Y-q.Y)*.0027);Cursor.Position=q;
  while(dt>0){Tick(Math.Min(dt,.02));dt-=.02;}
  Render();Invalidate();
  }
  protected override void OnPaint(PaintEventArgs e){Draw(e.Graphics,ClientSize.Width,ClientSize.Height);}
+ protected override bool IsInputKey(Keys k){return k==Keys.Tab||base.IsInputKey(k);}
  protected override void OnKeyDown(KeyEventArgs e){
  if(!keys.Add(e.KeyCode))return;
  Keys k=e.KeyCode;
  if(k==Keys.F11){bool full=FormBorderStyle==FormBorderStyle.None;WindowState=FormWindowState.Normal;FormBorderStyle=full?FormBorderStyle.Sizable:FormBorderStyle.None;if(!full)WindowState=FormWindowState.Maximized;return;}
  if(mode!=1){
+ if(k==Keys.L&&mode==2){Close();return;}
  if(mode==3&&(k==Keys.D1||k==Keys.D2))Bet(k==Keys.D1?0:1);
  if(k==Keys.Enter||k==Keys.Escape||mode==4&&k==Keys.M)Mode(1);
  Invalidate();return;}
@@ -372,21 +378,19 @@ partial class Grove : Form {
  protected override void OnMouseUp(MouseEventArgs e){dig=false;}
  protected override void OnMouseWheel(MouseEventArgs e){slot=(slot+4-Math.Sign(e.Delta))%5+1;}
  protected override void OnDeactivate(EventArgs e){if(mode==1){Save();Mode(2);}base.OnDeactivate(e);}
- protected override void OnFormClosing(FormClosingEventArgs e){if(mode!=0)Save();Mode(0);base.OnFormClosing(e);}
+ protected override void OnFormClosing(FormClosingEventArgs e){timer.Stop();if(poll!=null&&sent!=null){try{if(poll.Wait(600))Apply(poll.Result);}catch{}}if(mode!=0)Save();Mode(0);timer.Dispose();base.OnFormClosing(e);}
  Timer timer=new Timer();
  Grove(){
  Text="불씨의 숲  |  Ember Grove";DoubleBuffered=true;ResizeRedraw=true;StartPosition=FormStartPosition.CenterScreen;
  ClientSize=new Size(1152,648);MinimumSize=new Size(800,490);
- if(File.Exists(save)){
- try{ReadWorld(save);}catch{try{ReadWorld(save+".bak");}catch{MessageBox.Show("저장 파일을 읽을 수 없습니다. 원본을 보존하고 종료합니다.");Environment.Exit(1);}}
- }
- Stream();Fire();Render();timer.Interval=10;timer.Tick+=Step;timer.Start();
+ Shown+=(s,e)=>{Mode(1);};
+ timer.Interval=10;timer.Tick+=Step;timer.Start();
  }
  [STAThread]static void Main(){
  #if TEST
  Test();
  #else
- Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Grove());
+ Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);RunGame();
  #endif
  }
 }
