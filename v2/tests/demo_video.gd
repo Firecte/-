@@ -146,6 +146,8 @@ func _run() -> void:
 	world.spawner._spawn_flock("crow", cp, 6)
 	var crows: Node = world.birds.get_child(world.birds.get_child_count() - 1)
 	place(herd + back * 36.0, 380.0, 82.0)
+	# 멀리 선 사람은 하늘을 보게 해 화면 가운데에 '줍기' 같은 안내가 뜨지 않게 한다.
+	world.player.camera.rotation.x = 1.3
 	var cam := Camera3D.new()
 	cam.fov = 62.0
 	cam.far = 900.0
