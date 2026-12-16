@@ -408,6 +408,7 @@ func exit_vehicle(at: Vector3) -> void:
 	vehicle = null
 	collider.disabled = false
 	belt.position = BELT
+	head.transform = Transform3D(Basis.IDENTITY, Vector3(0, EYE, 0))
 	hands.driving = false
 	global_position = at
 	velocity = Vector3.ZERO
@@ -418,7 +419,11 @@ func _ride(delta: float) -> void:
 	rotate_y(wrapf(yaw - vehicle_yaw, -PI, PI))
 	vehicle_yaw = yaw
 	global_position = vehicle.seat_position()
-	head.position = Vector3(0, EYE * 0.72, 0)
+	# 시선은 차체와 함께 기운다: 언덕을 오르면 하늘이, 비행기가 선회하면 지평선이 기운다.
+	# 차체 기울기를 내 몸 방향(마우스로 둘러본 만큼) 기준으로 옮겨 머리에 준다.
+	var look := Basis(Vector3.UP, wrapf(rotation.y - yaw, -PI, PI))
+	var lean: Basis = look.inverse() * vehicle.tilt() * look
+	head.transform = Transform3D(lean, lean * Vector3(0, EYE * 0.72, 0))
 	# 앉으면 허리띠도 함께 내려가 등불이 무릎 옆에 온다.
 	belt.position = BELT - Vector3(0, EYE * 0.28, 0)
 	camera.fov = lerpf(camera.fov, base_fov + clampf(vehicle.speed() * 0.25, 0.0, 12.0), minf(1.0, delta * 3.0))

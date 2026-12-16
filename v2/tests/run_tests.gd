@@ -757,9 +757,22 @@ func smoke_scene() -> void:
 	await frames(90)
 	Input.action_release("move_forward")
 	check(car.global_position.distance_to(start) > 1.0, "the car drives")
+	# 비탈에서 차체가 기울면 앉은 자리와 시선도 함께 기운다
+	# (2.1 첫 판 버그: 모래 언덕을 내려갈 때 좌석 등받이가 눈앞으로 와 화면을 가림)
+	car.model.transform.basis = Basis()
+	world.player._ride(1.0 / 60.0)
+	var eye_flat: Vector3 = car.model.global_transform.affine_inverse() * world.player.camera.global_position
+	car.model.transform.basis = Basis(Vector3.RIGHT, -0.5)
+	world.player._ride(1.0 / 60.0)
+	var eye_tilt: Vector3 = car.model.global_transform.affine_inverse() * world.player.camera.global_position
+	var seat_back: Vector3 = car.model.global_transform * Vector3(-0.4, 1.3, 0.64)
+	var ahead: Vector3 = -world.player.camera.global_transform.basis.z
+	check(eye_flat.distance_to(eye_tilt) < 0.05 and ahead.dot(seat_back - world.player.camera.global_position) < 0.0,
+		"on a slope the seat and the view tilt with the car body")
 	world.exit_vehicle(true)
 	await frames(3)
-	check(world.player.vehicle == null and s.vehicle == "", "get out of the car")
+	check(world.player.vehicle == null and s.vehicle == "" and world.player.head.transform.basis.is_equal_approx(Basis()),
+		"get out of the car (the view is upright again)")
 	# 밤과 서리귀
 	s.clock = SurvivalState.DAY_SECONDS + 30.0
 	world.spawner.wraith_timer = 0.0

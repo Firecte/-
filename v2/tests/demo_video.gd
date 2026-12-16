@@ -128,29 +128,49 @@ func _run() -> void:
 	await fade_to(1.0, 0.25)
 
 	# 4. 맵 곳곳의 짐승과 새: 사슴 무리, 토끼, 멧돼지, 날아오르는 까마귀 (2.6초)
+	# 짐승은 사람이 다가가면 달아나므로(사슴 15m, 토끼 8m), 사람은 뒤쪽 멀리 세워 두고
+	# 따로 둔 카메라로 풀을 뜯는 무리를 가까이서 천천히 옆으로 지나가며 본다.
 	_clear_notes()
 	var herd := _find_herd()
-	var back := _clear_view(herd, 16.0)
+	var back := _clear_view(herd, 11.0)
 	var across := Vector3(-back.z, 0, back.x)
 	for k in 2:
-		var rp: Vector3 = herd + back * (8.5 + k * 1.2) + across * (2.6 if k == 0 else -3.2)
+		var rp: Vector3 = herd + back * (5.2 + k * 0.9) + across * (2.3 if k == 0 else -2.9)
 		rp.y = world.terrain.height_at(rp.x, rp.z)
 		world.spawner.spawn_animal("rabbit", rp)
-	var bp: Vector3 = herd - across * 6.0 - back * 2.0
+	var bp: Vector3 = herd + back * 2.2 - across * 4.2
 	bp.y = world.terrain.height_at(bp.x, bp.z)
 	world.spawner.spawn_animal("boar", bp)
-	var cp: Vector3 = herd + across * 7.0 + back * 3.0
+	var cp: Vector3 = herd + back * 3.6 + across * 4.6
 	cp.y = world.terrain.height_at(cp.x, cp.z)
 	world.spawner._spawn_flock("crow", cp, 6)
 	var crows: Node = world.birds.get_child(world.birds.get_child_count() - 1)
-	place(herd + back * 16.0, 380.0, 82.0)
-	look_at_point(herd + Vector3(0, 0.6, 0) + across * 0.5)
+	place(herd + back * 36.0, 380.0, 82.0)
+	var cam := Camera3D.new()
+	cam.fov = 62.0
+	cam.far = 900.0
+	world.add_child(cam)
+	var eye0: Vector3 = herd + back * 11.5 + across * 1.2
+	var eye1: Vector3 = herd + back * 10.5 - across * 1.0
+	var aim: Vector3 = herd + Vector3(0, 0.6, 0)
+	aim.y = world.terrain.height_at(herd.x, herd.z) + 0.6
+	var shot_t := [0.0]
+	var dolly := func() -> void:
+		shot_t[0] += 1.0 / 30.0
+		var e: Vector3 = eye0.lerp(eye1, clampf(shot_t[0] / 2.6, 0.0, 1.0))
+		e.y = world.terrain.height_at(e.x, e.z) + 1.5
+		cam.global_position = e
+		cam.look_at(aim, Vector3.UP)
+	dolly.call()
+	cam.make_current()
 	caption = "토끼·사슴·멧돼지와 새가 숲 곳곳을 돌아다닌다"
-	await fade_to(0.0, 0.25)
-	await hold(1.0)
-	crows.take_off(world.player_position())
-	await hold(0.9)
-	await fade_to(1.0, 0.25)
+	await fade_to(0.0, 0.25, dolly)
+	await hold(0.9, dolly)
+	crows.take_off(cp - across * 12.0)
+	await hold(1.0, dolly)
+	await fade_to(1.0, 0.25, dolly)
+	world.player.camera.make_current()
+	cam.queue_free()
 
 	# 5. 화승총 사냥 (2.3초)
 	_clear_notes()
@@ -436,27 +456,38 @@ func _find_herd() -> Vector3:
 	return best
 
 
-## 무리를 가리는 나무가 가장 적은 쪽(무리에서 카메라로 가는 방향)
+## 무리를 볼 카메라 방향(무리에서 카메라로). 카메라 시야(좌우 약 50도) 안에서
+## 무리보다 가까이 선 나무가 가장 적은 쪽을 고른다. 카메라 가까운 나무일수록 크게 가린다.
 func _clear_view(at: Vector3, dist: float) -> Vector3:
 	var forest: Node = world.forest
 	var best := Vector3(0, 0, 1)
-	var best_n := 1 << 30
-	for k in 12:
-		var a := float(k) / 12.0 * TAU
+	var best_n := INF
+	for k in 36:
+		var a := float(k) / 36.0 * TAU
 		var d := Vector3(cos(a), 0, sin(a))
 		var cam := at + d * dist
-		if world.terrain.is_water(cam.x, cam.z) or world.terrain.normal_at(cam.x, cam.z).y < 0.9:
+		if world.terrain.is_water(cam.x, cam.z) or world.terrain.normal_at(cam.x, cam.z).y < 0.92:
 			continue
-		var n := 0
-		var step := 2.0
-		while step < dist:
-			for j in forest.trees_near(at + d * step, 1.6):
-				if forest.standing(j):
-					n += 1
-			step += 2.0
+		var n := 0.0
+		for j in forest.trees_near(cam, dist + 4.0):
+			if not forest.standing(j):
+				continue
+			var tp: Vector3 = forest.positions[j]
+			var rel := Vector3(tp.x - cam.x, 0, tp.z - cam.z)
+			var r := rel.length()
+			if r < 1.0:
+				n += 50.0
+				continue
+			if rel.angle_to(-d) < 0.9 + atan(2.2 / r):
+				n += 1.0 + 30.0 / r
+		# 카메라 뒤쪽 바로 곁의 나무도 화면 가장자리를 가린다.
+		for j in forest.trees_near(cam, 3.0):
+			if forest.standing(j):
+				n += 8.0
 		if n < best_n:
 			best_n = n
 			best = d
+	print("짐승 장면: 시야를 가리는 나무 점수 %.1f" % best_n)
 	return best
 
 

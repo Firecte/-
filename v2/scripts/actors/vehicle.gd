@@ -269,9 +269,16 @@ func repair() -> bool:
 	return true
 
 
+## 앉는 자리. 차체가 비탈이나 선회로 기울면 자리도 함께 기운다
+## (예전에는 차체만 기울어 가파른 모래 언덕에서 좌석 등받이가 눈앞을 가렸다).
 func seat_position() -> Vector3:
 	var local := {"car": Vector3(-0.4, 0.36, 0.3), "boat": Vector3(0, 0.38, 0.55), "plane": Vector3(0, 0.74, -1.35)}[kind] as Vector3
-	return global_transform * local
+	return model.global_transform * local
+
+
+## 차체의 기울기(탈것 자신의 방향 기준). 탄 사람의 시선도 이만큼 함께 기운다.
+func tilt() -> Basis:
+	return model.transform.basis.orthonormalized()
 
 
 func speed() -> float:
