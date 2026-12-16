@@ -1,0 +1,586 @@
+extends Node
+## 조준과 손 동작.
+## 바라보는 것을 고르고(나무, 채집물, 떨어진 물건, 짐승, 불, 탈것…),
+## 좌클릭(쓰기·때리기), 우클릭(창 던지기·총 겨누기), E(줍기·살피기·타기)를 처리한다.
+
+const GUN_RANGE := 120.0
+const GUN_RELOAD := 2.6
+const SPEAR_SPEED := 24.0
+
+var world: Node
+var aim := {}
+var gun_loaded := false
+var reload_left := 0.0
+var aim_timer := 0.0
+
+
+func _process(delta: float) -> void:
+	if world == null or not world.built:
+		return
+	if reload_left > 0.0:
+		reload_left -= delta
+		if reload_left <= 0.0:
+			gun_loaded = true
+			world.sound.play("gun_ready", -6.0)
+	aim_timer -= delta
+	if aim_timer <= 0.0:
+		aim_timer = 0.08
+		refresh()
+
+
+# ── 조준 ─────────────────────────────────────────────
+
+func refresh() -> void:
+	aim = {}
+	var player: Node = world.player
+	if player == null or player.vehicle != null or not world.playing:
+		return
+	var origin: Vector3 = player.aim_origin()
+	var dir: Vector3 = player.aim_dir()
+	var best_d: float = player.REACH + 0.3
+	var node: Node = player.target()
+	if node != null:
+		var d: float = player.target_distance()
+		if d < best_d:
+			best_d = d
+			aim = {"type": "node", "node": node, "dist": d}
+	var sc: Dictionary = world.scatter.aim(origin, dir, minf(best_d, player.REACH))
+	if not sc.is_empty() and sc.dist < best_d:
+		best_d = sc.dist
+		aim = {"type": "scatter", "gid": sc.gid, "entry": sc.entry, "pos": sc.pos, "dist": sc.dist}
+	for p in get_tree().get_nodes_in_group("pickup"):
+		if not p.can_take():
+			continue
+		var c: Vector3 = p.global_position + Vector3(0, 0.08, 0)
+		var to := c - origin
+		var d2 := to.length()
+		if d2 > player.REACH + 0.6 or d2 > best_d + 0.6:
+			continue
+		var ang := rad_to_deg(dir.angle_to(to / maxf(d2, 0.001)))
+		if ang < 12.0 + 10.0 / maxf(d2, 0.5):
+			best_d = d2 - 0.6
+			aim = {"type": "pickup", "node": p, "dist": d2}
+	var moth: Node3D = world.nearest_moth()
+	if moth != null:
+		var md := moth.global_position.distance_to(origin)
+		if md < best_d:
+			best_d = md
+			aim = {"type": "moth", "node": moth, "dist": md}
+	if aim.is_empty():
+		var wp: Variant = player.water_point()
+		if wp != null:
+			aim = {"type": "water", "pos": wp, "dist": origin.distance_to(wp)}
+
+
+## HUD에 보여 줄 이름과 할 수 있는 일
+func hint() -> Dictionary:
+	if aim.has("node") and not is_instance_valid(aim["node"]):
+		aim = {}
+	var s: SurvivalState = world.state
+	if world.player != null and world.player.vehicle != null:
+		var v: Node = world.player.vehicle
+		var lines: Array[String] = [Controls.hint("use", "내리기")]
+		if v.kind == "plane":
+			lines.append(Controls.fmt("{move_forward}/{move_back} 속도 · {move_left}/{move_right} 방향 · {jump} 오르기 · {descend} 내리기"))
+		else:
+			lines.append(Controls.fmt("{move_forward}/{move_back} 속도 · {move_left}/{move_right} 방향"))
+		return {"title": v.describe(), "lines": lines}
+	match aim.get("type", ""):
+		"node":
+			var n: Node = aim.node
+			if not is_instance_valid(n):
+				return {}
+			var lines2: Array[String] = []
+			if n.has_method("actions"):
+				lines2.assign(n.actions())
+			return {"title": n.describe(), "lines": lines2}
+		"scatter":
+			return {"title": world.scatter.describe(aim.entry), "lines": world.scatter.actions(aim.entry, s)}
+		"pickup":
+			var p: Node = aim.node
+			if not is_instance_valid(p):
+				return {}
+			return {"title": p.describe(), "lines": [Controls.hint("use", "줍기")]}
+		"moth":
+			return {"title": aim.node.describe(), "lines": aim.node.actions()}
+		"water":
+			return {"title": "물가", "lines": [Controls.hint("use", "낚시하기") if s.has_tool("rod") else "낚싯대가 있어야 낚시할 수 있어요 (제작 창 {craft})"]}
+	return {}
+
+
+# ── 좌클릭 ───────────────────────────────────────────
+
+func primary() -> void:
+	var player: Node = world.player
+	if player.cooldown > 0.0 or player.vehicle != null:
+		return
+	match player.held:
+		"gun":
+			_fire()
+			return
+		"torch":
+			_torch_swing()
+			return
+	refresh()
+	if _melee_wraith():
+		return
+	match aim.get("type", ""):
+		"pickup":
+			collect(aim.node)
+		"scatter":
+			_work_scatter()
+		"moth":
+			_net(aim.node)
+		"node":
+			var n: Node = aim.node
+			if n.is_in_group("tree_body"):
+				_tree(n.index)
+			elif n.is_in_group("fallen_log"):
+				_split(n)
+			elif n.is_in_group("animal"):
+				_strike(n)
+			elif n.is_in_group("campfire"):
+				player.hands.grab()
+				player.cooldown = 0.4
+				world.tend_fire(n)
+			else:
+				_swing_empty()
+		_:
+			_swing_empty()
+
+
+func _swing_empty() -> void:
+	var player: Node = world.player
+	player.cooldown = 0.35
+	if player.held in ["axe", "pickaxe"]:
+		player.hands.chop()
+	elif player.held == "spear":
+		player.hands.thrust()
+	else:
+		player.hands.punch()
+	world.sound.play("swish", -14.0, 0.1)
+
+
+func _tree(i: int) -> void:
+	var player: Node = world.player
+	var forest: Node = world.forest
+	if player.held_auto_axe():
+		player.cooldown = 0.5
+		if player.held == "hand":
+			player.hands.use_tool_briefly("axe")
+		player.hands.chop()
+		var hit_at: Vector3 = player.ray.get_collision_point() if player.ray.is_colliding() else forest.positions[i] + Vector3(0, 1.0, 0)
+		world.sound.play_at(world, hit_at, "chop_wood", 0.0, 40.0)
+		Fx.burst(world, hit_at, "wood")
+		forest.chop(i, player.global_position)
+		var at: Vector3 = player.global_position
+		world.net.event("chop", {"i": i, "from": [at.x, at.y, at.z]})
+		world.tutorial_event("chop")
+		return
+	player.cooldown = 0.4
+	var got: Dictionary = forest.snap(i)
+	if got.is_empty():
+		player.hands.punch()
+		world.sound.play("thump", -8.0, 0.1)
+		world.state.note("꺾을 가지가 없습니다. 돌도끼가 있으면 나무를 벨 수 있어요")
+		return
+	player.hands.grab()
+	world.net.event("snap", {"i": i})
+	world.sound.play("snap_branch", -4.0, 0.1)
+	world.state.grant(got)
+	world.hud.toast(got)
+	world.tutorial_event("branch")
+
+
+func _split(log_body: Node) -> void:
+	var player: Node = world.player
+	if not player.held_auto_axe():
+		player.cooldown = 0.35
+		player.hands.punch()
+		world.state.note("쓰러진 나무는 도끼로 잘라야 통나무가 됩니다")
+		return
+	player.cooldown = 0.55
+	if player.held == "hand":
+		player.hands.use_tool_briefly("axe")
+	player.hands.chop()
+	var at: Vector3 = player.ray.get_collision_point() if player.ray.is_colliding() else log_body.global_position
+	world.sound.play_at(world, at, "chop_log", 0.0, 40.0)
+	Fx.burst(world, at, "wood")
+	world.net.event("split", {"i": log_body.tree.index})
+	log_body.tree.split_hit()
+
+
+func _work_scatter() -> void:
+	var player: Node = world.player
+	var s: SurvivalState = world.state
+	var e: Dictionary = aim.entry
+	var info: Dictionary = world.scatter.TYPES[e.type]
+	var tool: String = info.get("tool", "")
+	if tool != "":
+		if not player.held_auto(tool):
+			player.cooldown = 0.35
+			player.hands.punch()
+			world.sound.play("thump", -8.0)
+			world.state.note("%s이(가) 있어야 캘 수 있어요. 제작 창({craft})에서 만드세요" % Items.label(tool))
+			return
+		player.cooldown = 0.55
+		if player.held == "hand":
+			player.hands.use_tool_briefly(tool)
+		player.hands.chop()
+		world.sound.play_at(world, aim.pos, "pick_stone", 0.0, 35.0)
+		Fx.burst(world, aim.pos + Vector3(0, 0.3, 0), "rock")
+	else:
+		player.cooldown = 0.38
+		if e.type == "cactus" and s.has_tool("knife"):
+			player.hands.use_tool_briefly("knife")
+			player.hands.chop()
+		else:
+			player.hands.grab()
+	var r: Dictionary = world.scatter.work(aim.gid, s)
+	if not r.ok:
+		if r.msg != "":
+			s.note(r.msg)
+		return
+	if r.hurt > 0.0:
+		s.hurt(r.hurt, "선인장 가시에 찔렸습니다")
+		world.sound.play("ouch", -4.0, 0.1)
+		world.hurt_flash = maxf(world.hurt_flash, 0.4)
+	if not r.done:
+		if tool == "":
+			world.sound.play("rustle", -6.0, 0.1)
+		return
+	world.net.event("take", {"gid": aim.gid})
+	if tool != "":
+		world.sound.play_at(world, aim.pos, "rock_break", 2.0, 40.0)
+		world.spawn_drops(aim.pos + Vector3(0, 0.4, 0), r.give, 1.2, "request")
+		world.tutorial_event("mine")
+		return
+	var sfx := {"stick": "pickup_stick", "pebble": "pickup_stone", "reed": "pickup_grass", "tuft": "pickup_grass",
+		"bush": "pick_berry", "cactus": "pick_berry", "scrap": "pickup_scrap"}
+	world.sound.play(sfx.get(r.type, "pickup"), -4.0, 0.08)
+	s.grant(r.give)
+	world.hud.toast(r.give)
+	world.tutorial_event("gather_" + r.type)
+
+
+func _strike(animal: Node) -> void:
+	var player: Node = world.player
+	var s: SurvivalState = world.state
+	var dmg := 1
+	if player.held == "spear" or (player.held == "hand" and s.count("spear") > 0):
+		if player.held == "hand":
+			player.hands.use_tool_briefly("spear")
+		player.hands.thrust()
+		dmg = 2
+		player.cooldown = 0.55
+		world.sound.play("spear_hit", -2.0, 0.1)
+	elif player.held in ["axe", "pickaxe"]:
+		player.hands.chop()
+		dmg = 2
+		player.cooldown = 0.55
+		world.sound.play("hit", -3.0, 0.1)
+	else:
+		player.hands.punch()
+		player.cooldown = 0.4
+		world.sound.play("punch", -3.0, 0.1)
+	animal.hit(dmg, player.global_position)
+
+
+func _melee_wraith() -> bool:
+	var player: Node = world.player
+	if not player.held in ["spear", "axe", "pickaxe"] and not (player.held == "hand" and world.state.count("spear") > 0):
+		return false
+	var origin: Vector3 = player.global_position
+	var fwd: Vector3 = player.aim_dir()
+	for w in get_tree().get_nodes_in_group("wraith"):
+		var to: Vector3 = w.global_position - origin
+		to.y = 0
+		if to.length() < 3.0 and Vector3(fwd.x, 0, fwd.z).normalized().dot(to.normalized()) > 0.5 and not w.banished:
+			player.hands.thrust()
+			player.cooldown = 0.5
+			w.banish(origin)
+			return true
+	return false
+
+
+func _torch_swing() -> void:
+	var player: Node = world.player
+	player.cooldown = 0.45
+	player.hands.torch_swing()
+	world.sound.play("torch_whoosh", -4.0, 0.1)
+	var origin: Vector3 = player.global_position
+	var fwd: Vector3 = player.aim_dir()
+	fwd.y = 0
+	fwd = fwd.normalized()
+	for w in get_tree().get_nodes_in_group("wraith"):
+		var to: Vector3 = w.global_position - origin
+		to.y = 0
+		if to.length() < 4.2 and fwd.dot(to.normalized()) > 0.2:
+			w.banish(origin)
+	for a in get_tree().get_nodes_in_group("animal"):
+		if a.global_position.distance_to(origin) < 4.0:
+			a.scare(origin)
+	refresh()
+	if aim.get("type", "") == "node" and aim.node.is_in_group("campfire") and not aim.node.lit():
+		world.tend_fire(aim.node)
+
+
+func _net(moth: Node3D) -> void:
+	var player: Node = world.player
+	var s: SurvivalState = world.state
+	player.cooldown = 0.42
+	player.hands.punch()
+	if not s.has_tool("net"):
+		s.note("불티나비는 잠자리채로 잡아요. 제작 창({craft})에서 만드세요")
+		return
+	world.sound.play("swish", -6.0, 0.1)
+	var cam: Camera3D = player.camera
+	var to: Vector3 = moth.global_position - cam.global_position
+	var ang := rad_to_deg((-cam.global_transform.basis.z).angle_to(to.normalized()))
+	var chance := MothRules.chance(to.length(), ang, s.running, int(s.upgrades["net"]))
+	if world.rng.randf() < chance:
+		var rewards := MothRules.rewards(moth.golden)
+		s.grant(rewards)
+		s.stats["moths"] += 1
+		world.hud.toast(rewards)
+		world.sound.play("coin" if moth.golden else "pickup", -4.0)
+		Fx.burst(world, moth.global_position, "spark")
+		moth.queue_free()
+	else:
+		s.note("놓쳤어요! 천천히 다가가 정면으로 휘둘러 보세요")
+		moth.spook = 1.5
+
+
+func collect(p: Node) -> void:
+	if p == null or not is_instance_valid(p) or not p.can_take():
+		return
+	var player: Node = world.player
+	player.hands.grab()
+	player.cooldown = maxf(player.cooldown, 0.25)
+	world.collect_pickup(p)
+
+
+# ── 총 ───────────────────────────────────────────────
+
+func can_reload() -> bool:
+	var s: SurvivalState = world.state
+	return s.count("powder") > 0 and s.count("bullet") > 0
+
+
+func start_reload() -> bool:
+	if reload_left > 0.0 or gun_loaded:
+		return false
+	if not can_reload():
+		world.state.note("화약과 탄환이 있어야 장전할 수 있어요 (작업대에서 만들어요)")
+		return false
+	world.state.spend("powder")
+	world.state.spend("bullet")
+	reload_left = GUN_RELOAD
+	world.player.hands.start_reload(GUN_RELOAD)
+	world.sound.play("reload", -4.0)
+	return true
+
+
+func _fire() -> void:
+	var player: Node = world.player
+	var s: SurvivalState = world.state
+	if reload_left > 0.0:
+		return
+	if not gun_loaded:
+		start_reload()
+		player.cooldown = 0.4
+		return
+	if s.ember < 3.0:
+		s.note("불씨가 약해 화승 심지에 불을 붙일 수 없어요")
+		player.cooldown = 0.4
+		return
+	gun_loaded = false
+	player.cooldown = 0.6
+	s.stats["shots"] = int(s.stats.get("shots", 0)) + 1
+	player.hands.fire()
+	player.shake = maxf(player.shake, 0.55)
+	var muzzle: Vector3 = player.hands.muzzle()
+	world.sound.play("gunshot", 0.0, 0.05)
+	Fx.burst(world, muzzle, "gunsmoke")
+	Fx.burst(world, muzzle, "spark")
+	world.muzzle_flash(muzzle)
+	var origin: Vector3 = player.aim_origin()
+	var dir: Vector3 = player.aim_dir()
+	var space: PhysicsDirectSpaceState3D = player.get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * GUN_RANGE)
+	q.exclude = [player.get_rid()]
+	var hit: Dictionary = space.intersect_ray(q)
+	var best_d := GUN_RANGE
+	var best: Variant = null
+	if not hit.is_empty():
+		best_d = origin.distance_to(hit.position)
+		best = hit
+	for f in get_tree().get_nodes_in_group("flock"):
+		var h: Dictionary = f.hit_test(origin, dir, best_d, 0.25)
+		if not h.is_empty() and h.dist < best_d:
+			best_d = h.dist
+			best = {"flock": f, "index": h.index}
+	for w in get_tree().get_nodes_in_group("wraith"):
+		var c: Vector3 = w.global_position + Vector3(0, 1.4, 0)
+		var oc := origin - c
+		var b := oc.dot(dir)
+		var disc := b * b - (oc.dot(oc) - 0.7 * 0.7)
+		if disc >= 0.0:
+			var d := -b - sqrt(disc)
+			if d > 0.0 and d < best_d:
+				best_d = d
+				best = {"wraith": w}
+	if best is Dictionary:
+		var bd: Dictionary = best
+		if bd.has("flock"):
+			bd.flock.kill(bd.index)
+		elif bd.has("wraith"):
+			bd.wraith.banish(origin)
+		elif bd.has("collider"):
+			var col: Object = bd.collider
+			var n: Node = col as Node
+			while n != null and not n.is_in_group("animal"):
+				n = n.get_parent()
+			if n != null:
+				n.hit(6, origin)
+			else:
+				Fx.burst(world, bd.position, "dust")
+				world.sound.play_at(world, bd.position, "ricochet", -4.0, 50.0)
+	for a in get_tree().get_nodes_in_group("animal"):
+		if a.global_position.distance_to(origin) < 70.0:
+			a.scare(origin)
+	for f2 in get_tree().get_nodes_in_group("flock"):
+		if f2.center.distance_to(origin) < 90.0:
+			f2.take_off(origin)
+	world.tutorial_event("shoot")
+	if can_reload():
+		get_tree().create_timer(0.5).timeout.connect(start_reload)
+
+
+# ── 우클릭 ───────────────────────────────────────────
+
+func secondary(pressed: bool) -> void:
+	var player: Node = world.player
+	if player.vehicle != null:
+		return
+	match player.held:
+		"gun":
+			player.hands.aiming = pressed
+		"spear":
+			if pressed:
+				if world.state.count("spear") > 0:
+					player.hands.winding = true
+			elif player.hands.winding:
+				_throw()
+
+
+func _throw() -> void:
+	var player: Node = world.player
+	var s: SurvivalState = world.state
+	if s.count("spear") <= 0:
+		player.hands.winding = false
+		return
+	var power: float = clampf(player.hands.windup, 0.35, 1.0)
+	s.spend("spear")
+	player.hands.throw_spear()
+	player.cooldown = 0.6
+	world.sound.play("throw", -2.0, 0.1)
+	var p := Node3D.new()
+	p.set_script(load("res://scripts/actors/spear_projectile.gd"))
+	p.world = world
+	var dir: Vector3 = player.aim_dir()
+	p.vel = dir * SPEAR_SPEED * power + Vector3(0, 1.2, 0) + player.velocity * 0.5
+	world.add_child(p)
+	p.global_position = player.aim_origin() + dir * 0.6 + player.camera.global_transform.basis.x * 0.2
+	world.tutorial_event("throw")
+	if s.count("spear") <= 0:
+		player.get_tree().create_timer(0.4).timeout.connect(func(): player.select("hand"))
+
+
+# ── E ────────────────────────────────────────────────
+
+func use() -> void:
+	var player: Node = world.player
+	var s: SurvivalState = world.state
+	if player.vehicle != null:
+		world.exit_vehicle()
+		return
+	refresh()
+	match aim.get("type", ""):
+		"pickup":
+			collect(aim.node)
+			return
+		"scatter":
+			var info: Dictionary = world.scatter.TYPES[aim.entry.type]
+			if info.get("tool", "") == "":
+				_work_scatter()
+			else:
+				s.note("도구로 캐요 ({attack})")
+			return
+		"moth":
+			_net(aim.node)
+			return
+		"water":
+			if not s.has_tool("rod"):
+				s.note("낚싯대가 있어야 낚시할 수 있어요 (가지 2, 풀줄기 3)")
+				return
+			world.open_minigame("fishing", null)
+			return
+		"node":
+			_use_node(aim.node)
+			return
+	s.note("떨어진 물건 줍기, 불·작업대·탈것·봉화대 살피기 ({use})")
+
+
+func _use_node(t: Node) -> void:
+	var s: SurvivalState = world.state
+	if t.is_in_group("tree_body"):
+		var forest: Node = world.forest
+		if forest.has_knot(t.index):
+			if s.has_tool("knife"):
+				world.open_minigame("rhythm", t)
+			else:
+				s.note("송진 옹이는 돌칼로 껍질을 따야 받을 수 있어요")
+		elif forest.can_shake(t.index):
+			if s.has_tool("basket"):
+				world.open_minigame("catch", t)
+			else:
+				s.note("바구니가 있어야 솔방울을 받을 수 있어요")
+		else:
+			s.note("이 나무에서는 할 수 있는 일이 없습니다")
+		return
+	if t.is_in_group("campfire"):
+		if not t.lit():
+			s.note("꺼진 모닥불입니다. 불씨를 나눠 다시 붙이세요 ({attack})")
+		elif s.count("meat") > 0 or s.count("fish") > 0:
+			world.cook_at(t)
+		elif s.count("branch") < CampfireState.KILN_BRANCHES:
+			s.note("숯가마에는 나뭇가지 %d개가 필요합니다" % CampfireState.KILN_BRANCHES)
+		else:
+			world.open_minigame("kiln", t)
+		return
+	if t.is_in_group("dig_site"):
+		if s.has_tool("shovel"):
+			world.open_minigame("dig", t)
+		else:
+			s.note("나무 삽이 있어야 균열을 팔 수 있어요")
+		return
+	if t.is_in_group("altar"):
+		world.open_shop()
+		return
+	if t.is_in_group("workbench"):
+		world.open_craft(true)
+		return
+	if t.is_in_group("beacon"):
+		world.light_beacon(t)
+		return
+	if t.is_in_group("vehicle"):
+		world.use_vehicle(t)
+		return
+	if t.is_in_group("fallen_log"):
+		s.note("쓰러진 나무는 도끼로 잘라 통나무로 만들어요 ({attack})")
+		return
+	if t.is_in_group("animal"):
+		s.note("때리기 ({attack}) · 창은 눌렀다 떼면 던져요 ({aim})")
+		return
+	s.note("이것으로는 할 수 있는 일이 없습니다")

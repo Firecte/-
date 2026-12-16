@@ -177,6 +177,38 @@ static func burst(parent: Node, at: Vector3, kind: String) -> void:
 				m.initial_velocity_min = 1.5
 				m.initial_velocity_max = 3.0
 				m.spread = 35.0
+			"dust":
+				m.color_ramp = gradient([[0.0, Color(0.62, 0.56, 0.46, 0.7)], [1.0, Color(0.5, 0.46, 0.4, 0.0)]])
+				m.gravity = Vector3(0, 0.3, 0)
+				m.emission_sphere_radius = 0.8
+				m.initial_velocity_min = 0.6
+				m.initial_velocity_max = 2.0
+				m.scale_min = 0.5
+				m.scale_max = 1.2
+			"sand":
+				m.color_ramp = gradient([[0.0, Color(0.9, 0.72, 0.5, 0.8)], [1.0, Color(0.8, 0.6, 0.4, 0.0)]])
+				m.gravity = Vector3(0, -2.0, 0)
+			"rock":
+				m.color_ramp = gradient([[0.0, Color(0.62, 0.6, 0.56, 1.0)], [1.0, Color(0.4, 0.4, 0.38, 0.0)]])
+				m.gravity = Vector3(0, -7.0, 0)
+				m.initial_velocity_min = 1.5
+				m.initial_velocity_max = 3.5
+			"feather":
+				m.color_ramp = gradient([[0.0, Color(0.3, 0.28, 0.3, 1.0)], [1.0, Color(0.5, 0.48, 0.45, 0.0)]])
+				m.gravity = Vector3(0, -0.6, 0)
+				m.initial_velocity_max = 1.6
+			"gunsmoke":
+				m.color_ramp = gradient([[0.0, Color(0.8, 0.78, 0.74, 0.7)], [1.0, Color(0.6, 0.6, 0.6, 0.0)]])
+				m.gravity = Vector3(0, 0.5, 0)
+				m.direction = Vector3(0, 0.2, -1)
+				m.spread = 25.0
+				m.scale_min = 0.25
+				m.scale_max = 0.6
+			"ash":
+				m.color_ramp = gradient([[0.0, Color(0.3, 0.28, 0.27, 0.9)], [1.0, Color(0.15, 0.14, 0.14, 0.0)]])
+				m.gravity = Vector3(0, 0.8, 0)
+				m.scale_min = 0.12
+				m.scale_max = 0.3
 			_:
 				m.color_ramp = gradient([[0.0, Color(1.0, 0.85, 0.45, 1.0)], [1.0, Color(1.0, 0.3, 0.05, 0.0)]])
 				m.gravity = Vector3(0, 1.0, 0)

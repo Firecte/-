@@ -102,7 +102,7 @@ static func _shared() -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	state.tick(delta)
+	state.tick(delta, world.state.rain if world != null else 0.0)
 	_refresh()
 
 
@@ -139,5 +139,18 @@ func describe() -> String:
 
 func actions() -> Array[String]:
 	if state.lit():
-		return ["좌클릭  가지 넣기", "E  숯가마 (가지 %d개)" % CampfireState.KILN_BRANCHES]
-	return ["좌클릭  불씨로 다시 붙이기"]
+		var out: Array[String] = [Controls.hint("attack", "연료 넣기 (통나무가 가장 오래 타요)")]
+		if world != null and (world.state.count("meat") > 0 or world.state.count("fish") > 0):
+			out.append(Controls.hint("use", "고기·생선 굽기"))
+		else:
+			out.append(Controls.hint("use", "숯가마 (가지 %d개)" % CampfireState.KILN_BRANCHES))
+		return out
+	return [Controls.hint("attack", "불씨로 다시 붙이기")]
+
+
+func smother(amount: float) -> void:
+	var was := state.lit()
+	state.smother(amount)
+	if was and not state.lit() and world != null:
+		world.sound.play_at(world, global_position, "fire_out", 2.0, 30.0)
+		world.state.note("재귀가 모닥불을 덮어 꺼뜨렸습니다!")

@@ -1,19 +1,23 @@
 extends CharacterBody3D
-## 토끼와 사슴. 평소에는 풀을 뜯다가 가까이 오면 달아난다.
-## 사냥하면 고기(먹거리)와 기름(불씨 연료)을 준다. 둘 중 무엇에 쓸지가 선택이다.
+## 들짐승: 토끼, 사슴, 멧돼지.
+## 토끼와 사슴은 가까이 오면 달아나고, 멧돼지는 낮에 가까이 가면 땅을 긁다가 들이받는다.
+## 쓰러뜨리면 고기·가죽·기름이 땅에 떨어지고, 그것을 주워 쓴다.
 
 const KINDS := {
-	"rabbit": {"name": "토끼", "health": 2, "speed": 5.5, "hop": 0.22, "box": Vector3(0.4, 0.45, 0.6),
-		"loot": {"meat": 1, "tallow": 1}},
-	"deer": {"name": "사슴", "health": 3, "speed": 6.8, "hop": 0.0, "box": Vector3(0.6, 1.5, 1.4),
-		"loot": {"meat": 2, "tallow": 2}},
+	"rabbit": {"name": "토끼", "health": 1, "walk": 1.4, "run": 7.2, "sense": 8.0, "box": Vector3(0.35, 0.4, 0.55),
+		"loot": {"meat": 1}, "flee": 1.0},
+	"deer": {"name": "사슴", "health": 4, "walk": 1.3, "run": 8.6, "sense": 15.0, "box": Vector3(0.6, 1.5, 1.4),
+		"loot": {"meat": 3, "hide": 2, "tallow": 1}, "flee": 1.0},
+	"boar": {"name": "멧돼지", "health": 6, "walk": 1.2, "run": 7.4, "sense": 11.0, "box": Vector3(0.7, 0.95, 1.4),
+		"loot": {"meat": 3, "hide": 2, "tallow": 2}, "flee": 0.0},
 }
-const FLEE_CHANCE := 0.45
+const CHARGE_DAMAGE := 14.0
 
 var kind := "rabbit"
-var health := 2
+var health := 1
 var world: Node
 var rng := RandomNumberGenerator.new()
+var uid := 0
 var heading := Vector3.FORWARD
 var wander_timer := 0.0
 var flee_timer := 0.0
@@ -21,9 +25,22 @@ var flinch := 0.0
 var t := 0.0
 var dying := 0.0
 var rig: Node3D
+var body_node: Node3D
+var head_node: Node3D
+var ears: Array[Node3D] = []
 var legs: Array[Node3D] = []
+var tail: Node3D
 var flash_mats: Array[StandardMaterial3D] = []
 var flash := 0.0
+var grazing := 0.0
+var gait := 0.0
+# 멧돼지
+var mode := ""
+var mode_t := 0.0
+var charge_dir := Vector3.ZERO
+var charges := 0
+var hit_player := false
+var angry := false
 
 
 func setup(kind_name: String, world_node: Node, seed_value: int) -> void:
@@ -37,108 +54,249 @@ func _ready() -> void:
 	add_to_group("animal")
 	rig = Node3D.new()
 	add_child(rig)
-	if kind == "rabbit":
-		_build_rabbit()
-	else:
-		_build_deer()
+	match kind:
+		"rabbit":
+			_build_rabbit()
+		"deer":
+			_build_deer()
+		"boar":
+			_build_boar()
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = KINDS[kind]["box"]
 	col.shape = shape
 	col.position.y = shape.size.y * 0.5
 	add_child(col)
+	var a := rng.randf() * TAU
+	heading = Vector3(cos(a), 0, sin(a))
 
 
-func _mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.95
-	flash_mats.append(m)
-	return m
+# ── 모양 ─────────────────────────────────────────────
 
-
-func _part(mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3 = Vector3.ZERO, parent: Node3D = null) -> MeshInstance3D:
+func _part(parent: Node3D, mesh: Mesh, pos: Vector3, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	m.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.95
 	m.material_override = mat
+	flash_mats.append(mat)
 	m.position = pos
 	m.rotation = rot
-	(parent if parent != null else rig).add_child(m)
+	parent.add_child(m)
 	return m
 
 
-func _sphere(r: float, h: float = -1.0) -> SphereMesh:
-	var s := SphereMesh.new()
-	s.radius = r
-	s.height = h if h > 0.0 else r * 2.0
-	s.radial_segments = 10
-	s.rings = 6
-	return s
+func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	parent.add_child(n)
+	return n
+
+
+func _leg(parent: Node3D, hip: Vector3, length: float, r_top: float, r_low: float, col: Color, hoof: Color) -> Node3D:
+	var p := _pivot(parent, hip)
+	var st := Shapes.begin()
+	Shapes.stick(st, Vector3.ZERO, Vector3(0, -length * 0.55, 0.02), r_top, r_top * 0.75, col, 6)
+	Shapes.stick(st, Vector3(0, -length * 0.55, 0.02), Vector3(0, -length, -0.01), r_low, r_low * 0.8, col.darkened(0.08), 6)
+	Shapes.box(st, Vector3(r_low * 2.3, 0.05, r_low * 2.6), Shapes.xf(Vector3(0, -length + 0.02, -0.01)), hoof)
+	_part(p, Shapes.finish(st), Vector3.ZERO)
+	legs.append(p)
+	return p
 
 
 func _build_rabbit() -> void:
-	var fur := _mat(Color(0.64, 0.55, 0.44).lerp(Color(0.5, 0.45, 0.4), rng.randf()))
-	var pale := _mat(Color(0.93, 0.9, 0.84))
-	var dark := _mat(Color(0.08, 0.06, 0.05))
-	var body := _part(_sphere(0.2, 0.36), fur, Vector3(0, 0.22, 0.04))
-	body.scale = Vector3(1.0, 1.0, 1.35)
-	_part(_sphere(0.13), fur, Vector3(0, 0.36, -0.2))
+	var fur := Color(0.66, 0.56, 0.45).lerp(Color(0.52, 0.46, 0.4), rng.randf())
+	var belly := Color(0.88, 0.84, 0.78)
+	body_node = _pivot(rig, Vector3(0, 0.2, 0))
+	var st := Shapes.begin()
+	Shapes.ball(st, 0.17, Shapes.xf(Vector3(0, 0, 0.05), Vector3(0.25, 0, 0), Vector3(1.0, 0.95, 1.35)), fur, 9, 6, true)
+	Shapes.ball(st, 0.12, Shapes.xf(Vector3(0, -0.05, -0.08), Vector3.ZERO, Vector3(0.9, 0.8, 1.0)), belly, 8, 5, true)
+	Shapes.ball(st, 0.06, Shapes.xf(Vector3(0, 0.05, 0.27)), belly, 6, 4, true)
+	_part(body_node, Shapes.finish(st), Vector3.ZERO)
+	head_node = _pivot(body_node, Vector3(0, 0.1, -0.2))
+	var hs := Shapes.begin()
+	Shapes.ball(hs, 0.1, Shapes.xf(Vector3(0, 0.02, -0.03), Vector3.ZERO, Vector3(0.95, 0.9, 1.15)), fur, 8, 5, true)
+	Shapes.ball(hs, 0.022, Shapes.xf(Vector3(0.065, 0.04, -0.07)), Color(0.05, 0.04, 0.04), 5, 3, true)
+	Shapes.ball(hs, 0.022, Shapes.xf(Vector3(-0.065, 0.04, -0.07)), Color(0.05, 0.04, 0.04), 5, 3, true)
+	Shapes.ball(hs, 0.018, Shapes.xf(Vector3(0, -0.005, -0.135)), Color(0.85, 0.55, 0.55), 5, 3, true)
+	_part(head_node, Shapes.finish(hs), Vector3.ZERO)
 	for side in [-1.0, 1.0]:
-		var ear := _part(_sphere(0.045, 0.26), fur, Vector3(side * 0.05, 0.53, -0.17), Vector3(-0.25, 0, side * 0.18))
-		ear.scale = Vector3(1, 1, 0.5)
-		_part(_sphere(0.022), dark, Vector3(side * 0.085, 0.39, -0.3))
-		var foot := _part(_sphere(0.06, 0.1), fur, Vector3(side * 0.1, 0.06, 0.16))
-		foot.scale = Vector3(1, 1, 1.8)
-		legs.append(foot)
-	_part(_sphere(0.06), pale, Vector3(0, 0.27, 0.3))
-	_part(_sphere(0.025), _mat(Color(0.85, 0.55, 0.55)), Vector3(0, 0.34, -0.33))
+		var ear := _pivot(head_node, Vector3(0.04 * side, 0.08, 0.02))
+		var es := Shapes.begin()
+		Shapes.ball(es, 0.04, Shapes.xf(Vector3(0, 0.12, 0), Vector3.ZERO, Vector3(0.7, 3.2, 0.35)), fur, 6, 4, true)
+		Shapes.ball(es, 0.028, Shapes.xf(Vector3(0, 0.12, -0.008), Vector3.ZERO, Vector3(0.6, 3.0, 0.2)), Color(0.86, 0.66, 0.62), 6, 4, true)
+		_part(ear, Shapes.finish(es), Vector3.ZERO)
+		ear.rotation = Vector3(0.2, 0, -0.18 * side)
+		ears.append(ear)
+	for side in [-1.0, 1.0]:
+		_leg(rig, Vector3(0.08 * side, 0.12, -0.14), 0.12, 0.025, 0.02, fur, fur.darkened(0.2))
+	for side in [-1.0, 1.0]:
+		var hind := _pivot(rig, Vector3(0.1 * side, 0.14, 0.12))
+		var ls := Shapes.begin()
+		Shapes.ball(ls, 0.07, Shapes.xf(Vector3(0, -0.04, 0.02), Vector3.ZERO, Vector3(0.7, 1.0, 1.5)), fur, 6, 4, true)
+		Shapes.box(ls, Vector3(0.05, 0.03, 0.14), Shapes.xf(Vector3(0, -0.12, -0.03)), fur.darkened(0.1))
+		_part(hind, Shapes.finish(ls), Vector3.ZERO)
+		legs.append(hind)
 
 
 func _build_deer() -> void:
-	var coat := _mat(Color(0.55, 0.36, 0.22).lerp(Color(0.48, 0.32, 0.2), rng.randf()))
-	var pale := _mat(Color(0.9, 0.84, 0.74))
-	var horn := _mat(Color(0.78, 0.7, 0.58))
-	var dark := _mat(Color(0.07, 0.05, 0.04))
-	var body := _part(_sphere(0.34, 0.6), coat, Vector3(0, 0.95, 0.05))
-	body.scale = Vector3(0.95, 1.0, 1.9)
-	var neck := CylinderMesh.new()
-	neck.top_radius = 0.09
-	neck.bottom_radius = 0.15
-	neck.height = 0.6
-	_part(neck, coat, Vector3(0, 1.28, -0.52), Vector3(-0.6, 0, 0))
-	var head := _part(_sphere(0.14, 0.24), coat, Vector3(0, 1.55, -0.72))
-	head.scale = Vector3(0.9, 1.0, 1.6)
-	_part(_sphere(0.05), dark, Vector3(0, 1.52, -0.93))
-	for side in [-1.0, 1.0]:
-		_part(_sphere(0.025), dark, Vector3(side * 0.1, 1.6, -0.76))
-		var ear := _part(_sphere(0.05, 0.18), coat, Vector3(side * 0.13, 1.68, -0.62), Vector3(0, 0, side * 0.9))
-		ear.scale = Vector3(1, 1, 0.5)
-		var antler := CylinderMesh.new()
-		antler.top_radius = 0.012
-		antler.bottom_radius = 0.025
-		antler.height = 0.45
-		_part(antler, horn, Vector3(side * 0.09, 1.85, -0.66), Vector3(-0.3, 0, side * 0.45))
-		_part(antler, horn, Vector3(side * 0.18, 1.92, -0.6), Vector3(0.4, 0, side * 0.9))
-	var leg_mesh := CylinderMesh.new()
-	leg_mesh.top_radius = 0.06
-	leg_mesh.bottom_radius = 0.035
-	leg_mesh.height = 0.75
-	for z in [-0.45, 0.5]:
+	var coat := Color(0.6, 0.4, 0.24).lerp(Color(0.52, 0.36, 0.22), rng.randf())
+	var pale := Color(0.9, 0.84, 0.74)
+	var stag := rng.randf() < 0.5
+	body_node = _pivot(rig, Vector3(0, 0.98, 0))
+	var st := Shapes.begin()
+	Shapes.ball(st, 0.3, Shapes.xf(Vector3(0, 0, 0.0), Vector3(0.0, 0, 0), Vector3(0.95, 0.95, 2.2)), coat, 10, 6, true)
+	Shapes.ball(st, 0.24, Shapes.xf(Vector3(0, -0.1, 0.05), Vector3.ZERO, Vector3(0.85, 0.7, 1.9)), pale, 8, 5, true)
+	for k in 5:
+		Shapes.ball(st, 0.03, Shapes.xf(Vector3(0.18 * (1 if k % 2 == 0 else -1), 0.2, -0.3 + k * 0.15)), pale, 5, 3, true)
+	_part(body_node, Shapes.finish(st), Vector3.ZERO)
+	var neck := _pivot(body_node, Vector3(0, 0.12, -0.52))
+	var ns := Shapes.begin()
+	Shapes.stick(ns, Vector3.ZERO, Vector3(0, 0.48, -0.14), 0.13, 0.09, coat, 8)
+	Shapes.ball(ns, 0.1, Shapes.xf(Vector3(0, 0.04, -0.06), Vector3.ZERO, Vector3(1, 1.2, 1)), pale, 6, 4, true)
+	_part(neck, Shapes.finish(ns), Vector3.ZERO)
+	neck.rotation.x = -0.35
+	head_node = _pivot(neck, Vector3(0, 0.5, -0.15))
+	var hs := Shapes.begin()
+	Shapes.ball(hs, 0.12, Shapes.xf(Vector3(0, 0, -0.06), Vector3(0.3, 0, 0), Vector3(0.85, 0.85, 1.7)), coat, 8, 5, true)
+	Shapes.ball(hs, 0.05, Shapes.xf(Vector3(0, -0.06, -0.25)), Color(0.15, 0.12, 0.1), 6, 3, true)
+	Shapes.ball(hs, 0.022, Shapes.xf(Vector3(0.08, 0.03, -0.1)), Color(0.04, 0.03, 0.03), 5, 3, true)
+	Shapes.ball(hs, 0.022, Shapes.xf(Vector3(-0.08, 0.03, -0.1)), Color(0.04, 0.03, 0.03), 5, 3, true)
+	if stag:
+		var horn := Color(0.82, 0.74, 0.6)
 		for side in [-1.0, 1.0]:
-			var pivot := Node3D.new()
-			pivot.position = Vector3(side * 0.17, 0.78, z)
-			rig.add_child(pivot)
-			_part(leg_mesh, coat, Vector3(0, -0.38, 0), Vector3.ZERO, pivot)
-			legs.append(pivot)
-	_part(_sphere(0.08), pale, Vector3(0, 1.1, 0.68))
+			var b := Vector3(0.06 * side, 0.1, 0.02)
+			var m1 := b + Vector3(0.12 * side, 0.22, 0.05)
+			var m2 := m1 + Vector3(0.08 * side, 0.18, -0.06)
+			Shapes.stick(hs, b, m1, 0.02, 0.016, horn, 5)
+			Shapes.stick(hs, m1, m2, 0.016, 0.01, horn, 5)
+			Shapes.stick(hs, m1, m1 + Vector3(0.0, 0.14, -0.12), 0.013, 0.008, horn, 5)
+			Shapes.stick(hs, m2, m2 + Vector3(0.1 * side, 0.08, 0.04), 0.01, 0.006, horn, 5)
+	_part(head_node, Shapes.finish(hs), Vector3.ZERO)
+	for side in [-1.0, 1.0]:
+		var ear := _pivot(head_node, Vector3(0.08 * side, 0.07, 0.04))
+		var es := Shapes.begin()
+		Shapes.ball(es, 0.05, Shapes.xf(Vector3(0.05 * side, 0.04, 0), Vector3.ZERO, Vector3(1.6, 0.7, 0.5)), coat, 6, 4, true)
+		_part(ear, Shapes.finish(es), Vector3.ZERO)
+		ear.rotation.z = 0.3 * side
+		ears.append(ear)
+	tail = _pivot(body_node, Vector3(0, 0.12, 0.62))
+	var ts := Shapes.begin()
+	Shapes.ball(ts, 0.06, Shapes.xf(Vector3(0, 0.0, 0.04), Vector3.ZERO, Vector3(0.8, 1.2, 0.8)), pale, 6, 4, true)
+	_part(tail, Shapes.finish(ts), Vector3.ZERO)
+	for z in [-0.42, 0.42]:
+		for side in [-1.0, 1.0]:
+			_leg(rig, Vector3(0.15 * side, 0.9, z), 0.88, 0.065 if z > 0 else 0.055, 0.03, coat, Color(0.15, 0.12, 0.1))
 
+
+func _build_boar() -> void:
+	var hide := Color(0.3, 0.24, 0.2).lerp(Color(0.36, 0.28, 0.22), rng.randf())
+	var bristle := Color(0.18, 0.14, 0.12)
+	body_node = _pivot(rig, Vector3(0, 0.6, 0))
+	var st := Shapes.begin()
+	Shapes.ball(st, 0.38, Shapes.xf(Vector3(0, 0.02, 0.05), Vector3.ZERO, Vector3(0.95, 1.0, 1.7)), hide, 10, 6)
+	Shapes.ball(st, 0.36, Shapes.xf(Vector3(0, 0.08, -0.25), Vector3.ZERO, Vector3(1.0, 1.08, 1.1)), hide.darkened(0.05), 9, 6)
+	for k in 7:
+		var z := -0.45 + k * 0.14
+		Shapes.box(st, Vector3(0.06, 0.16, 0.1), Shapes.xf(Vector3(0, 0.42 - absf(z + 0.1) * 0.25, z), Vector3(0.3, 0, 0)), bristle)
+	_part(body_node, Shapes.finish(st), Vector3.ZERO)
+	head_node = _pivot(body_node, Vector3(0, -0.02, -0.6))
+	var hs := Shapes.begin()
+	Shapes.ball(hs, 0.24, Shapes.xf(Vector3(0, 0, -0.08), Vector3(0.35, 0, 0), Vector3(0.9, 0.9, 1.3)), hide, 8, 5)
+	Shapes.cyl(hs, 0.08, 0.11, 0.2, Shapes.xf(Vector3(0, -0.1, -0.33), Vector3(PI * 0.5 + 0.35, 0, 0)), hide.lightened(0.1), 8)
+	Shapes.cyl(hs, 0.085, 0.085, 0.02, Shapes.xf(Vector3(0, -0.13, -0.43), Vector3(PI * 0.5 + 0.35, 0, 0)), Color(0.55, 0.4, 0.38), 8)
+	for side in [-1.0, 1.0]:
+		Shapes.stick(hs, Vector3(0.08 * side, -0.14, -0.3), Vector3(0.13 * side, -0.02, -0.4), 0.02, 0.006, Color(0.92, 0.88, 0.78), 5)
+		Shapes.ball(hs, 0.024, Shapes.xf(Vector3(0.12 * side, 0.06, -0.2)), Color(0.08, 0.04, 0.03), 5, 3, true)
+	_part(head_node, Shapes.finish(hs), Vector3.ZERO)
+	for side in [-1.0, 1.0]:
+		var ear := _pivot(head_node, Vector3(0.14 * side, 0.15, 0.0))
+		var es := Shapes.begin()
+		Shapes.ball(es, 0.06, Shapes.xf(Vector3(0.02 * side, 0.05, 0), Vector3.ZERO, Vector3(0.8, 1.4, 0.4)), hide, 6, 4)
+		_part(ear, Shapes.finish(es), Vector3.ZERO)
+		ear.rotation.z = -0.4 * side
+		ears.append(ear)
+	tail = _pivot(body_node, Vector3(0, 0.15, 0.68))
+	var ts := Shapes.begin()
+	Shapes.stick(ts, Vector3.ZERO, Vector3(0, -0.2, 0.06), 0.02, 0.01, bristle, 5)
+	_part(tail, Shapes.finish(ts), Vector3.ZERO)
+	for z in [-0.35, 0.4]:
+		for side in [-1.0, 1.0]:
+			_leg(rig, Vector3(0.18 * side, 0.42, z), 0.42, 0.08, 0.045, hide.darkened(0.1), Color(0.12, 0.1, 0.09))
+
+
+# ── 상호작용 ─────────────────────────────────────────
 
 func describe() -> String:
-	return "%s  %d / %d" % [KINDS[kind]["name"], health, KINDS[kind]["health"]]
+	var label: String = KINDS[kind]["name"]
+	if kind == "boar" and mode in ["paw", "charge"]:
+		label += " · 들이받으려 해요!"
+	return "%s  %d / %d" % [label, health, KINDS[kind]["health"]]
 
 
 func actions() -> Array[String]:
-	return ["좌클릭  사냥"]
+	return [Controls.hint("attack", "사냥 (창을 던지거나 총을 쓰면 멀리서도)")]
+
+
+func alive() -> bool:
+	return dying <= 0.0
+
+
+## 총소리 같은 큰 소리에 놀라 달아난다(멧돼지는 성난다).
+func scare(from: Vector3) -> void:
+	if dying > 0.0:
+		return
+	if kind == "boar":
+		angry = true
+		if mode == "":
+			_start_paw()
+		return
+	var away := global_position - from
+	away.y = 0
+	if away.length() > 0.01:
+		heading = away.normalized()
+	flee_timer = rng.randf_range(5.0, 8.0)
+
+
+## 명중. 쓰러뜨리면 true.
+func hit(damage: int, from: Vector3) -> bool:
+	if dying > 0.0:
+		return false
+	health -= damage
+	flinch = 1.0
+	flash = 1.0
+	Fx.burst(world, global_position + Vector3(0, KINDS[kind]["box"].y * 0.6, 0), "fur")
+	world.sound.play_at(world, global_position, "hurt_" + kind, 0.0, 30.0)
+	if health <= 0:
+		dying = 0.01
+		remove_from_group("animal")
+		world.state.stats["hunted"] += 1
+		world.on_animal_killed(self, (KINDS[kind]["loot"] as Dictionary).duplicate())
+		return true
+	if kind == "boar":
+		angry = true
+		if health <= 2:
+			flee_timer = 8.0
+			mode = ""
+		elif mode == "":
+			_start_paw()
+	else:
+		var away := global_position - from
+		away.y = 0
+		if away.length() > 0.01:
+			heading = away.normalized()
+		flee_timer = rng.randf_range(5.0, 9.0)
+	return false
+
+
+# ── 움직임 ───────────────────────────────────────────
+
+func _start_paw() -> void:
+	mode = "paw"
+	mode_t = 0.9
+	charges += 1
+	world.sound.play_at(world, global_position, "boar_snort", 2.0, 35.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -146,8 +304,10 @@ func _physics_process(delta: float) -> void:
 	if dying > 0.0:
 		dying += delta
 		rig.rotation.z = minf(PI * 0.5, dying * 4.0)
-		rig.scale = Vector3.ONE * maxf(0.01, 1.0 - maxf(0.0, dying - 1.0))
-		if dying > 2.0:
+		rig.position.y = -minf(0.2, dying * 0.2)
+		if dying > 6.0:
+			rig.scale = Vector3.ONE * maxf(0.01, 1.0 - (dying - 6.0))
+		if dying > 7.0:
 			queue_free()
 		return
 	var info: Dictionary = KINDS[kind]
@@ -155,32 +315,92 @@ func _physics_process(delta: float) -> void:
 	var player_pos: Vector3 = world.player_position()
 	var away := global_position - player_pos
 	away.y = 0
-	var spook := 7.0 if world.state.running else 4.5
+	var dist := away.length()
+	var sense: float = info.sense * (1.5 if world.state.running else 1.0) * (0.6 if world.state.is_night() else 1.0)
+	if world.player != null and world.player.vehicle != null:
+		sense *= 1.6
+	if kind == "boar" and _boar(delta, dist, away):
+		return
 	if flee_timer > 0.0:
 		flee_timer -= delta
-		heading = heading.lerp(away.normalized(), 0.08).normalized()
-		speed = info["speed"]
-	elif away.length() < spook:
-		heading = heading.lerp(away.normalized(), 0.2).normalized()
-		speed = info["speed"] * 0.6
+		if dist < sense * 1.4 and dist > 0.01:
+			heading = heading.lerp(away / dist, minf(1.0, delta * 5.0)).normalized()
+		speed = info.run
+	elif dist < sense and float(info.flee) > 0.0:
+		flee_timer = rng.randf_range(3.0, 6.0)
+		world.sound.play_at(world, global_position, "flee_" + kind, -2.0, 25.0)
+		speed = info.run
 	else:
 		wander_timer -= delta
 		if wander_timer <= 0.0:
-			wander_timer = rng.randf_range(2.0, 5.0)
+			wander_timer = rng.randf_range(2.5, 6.0)
 			var a := rng.randf() * TAU
 			heading = Vector3(cos(a), 0, sin(a))
-		speed = 1.1 if wander_timer > 1.5 else 0.0
-	var ahead := global_position + heading * 1.5
-	if not world.terrain.inside(ahead.x, ahead.z, 10.0) or world.terrain.height_at(ahead.x, ahead.z) < world.terrain.WATER_Y + 0.2:
+			grazing = rng.randf_range(1.5, 4.0) if rng.randf() < 0.5 else 0.0
+		grazing = maxf(0.0, grazing - delta)
+		speed = 0.0 if grazing > 0.0 or wander_timer < 1.2 else info.walk
+	_move(delta, speed)
+
+
+## 멧돼지: 낮에 가까이 오면(또는 맞으면) 땅을 긁고 돌진한다. 이미 처리했으면 true.
+func _boar(delta: float, dist: float, away: Vector3) -> bool:
+	var day: bool = not world.state.is_night()
+	match mode:
+		"paw":
+			mode_t -= delta
+			var to := -away.normalized() if dist > 0.01 else heading
+			heading = heading.lerp(to, minf(1.0, delta * 6.0)).normalized()
+			_move(delta, 0.0)
+			head_node.rotation.x = 0.35 + sin(t * 18.0) * 0.12
+			if mode_t <= 0.0:
+				mode = "charge"
+				mode_t = 2.2
+				hit_player = false
+				charge_dir = heading
+				world.sound.play_at(world, global_position, "boar_charge", 3.0, 40.0)
+			return true
+		"charge":
+			mode_t -= delta
+			heading = charge_dir
+			_move(delta, KINDS["boar"]["run"])
+			if not hit_player and dist < 1.6:
+				hit_player = true
+				world.player_struck(global_position, CHARGE_DAMAGE, "멧돼지에게 들이받혔습니다")
+			if mode_t <= 0.0:
+				mode = "rest"
+				mode_t = 1.6
+			return true
+		"rest":
+			mode_t -= delta
+			_move(delta, 0.0)
+			if mode_t <= 0.0:
+				mode = ""
+				if charges >= 3:
+					angry = false
+					charges = 0
+					flee_timer = 6.0
+			return true
+	if flee_timer <= 0.0 and (angry or day) and dist < KINDS["boar"]["sense"] and world.player.vehicle == null and not world.state.dead:
+		_start_paw()
+		return true
+	return false
+
+
+func _move(delta: float, speed: float) -> void:
+	var ahead := global_position + heading * 1.6
+	var terrain: TerrainField = world.terrain
+	if not terrain.inside(ahead.x, ahead.z, 30.0) or terrain.height_at(ahead.x, ahead.z) < TerrainField.WATER_Y + 0.2:
 		heading = Vector3(-heading.z, 0, heading.x)
+		if mode == "charge":
+			mode_t = 0.0
 	velocity.x = heading.x * speed
 	velocity.z = heading.z * speed
 	velocity.y = -9.0 if not is_on_floor() else -1.0
 	move_and_slide()
-	var ground: float = world.terrain.height_at(global_position.x, global_position.z)
+	var ground: float = terrain.height_at(global_position.x, global_position.z)
 	if global_position.y < ground - 0.6:
 		global_position.y = ground + 0.1
-	if speed > 0.1:
+	if speed > 0.1 or mode == "paw":
 		var cur := -global_transform.basis.z
 		var want := Vector3(heading.x, 0, heading.z).normalized()
 		var blended := cur.lerp(want, minf(1.0, delta * 8.0))
@@ -192,35 +412,36 @@ func _physics_process(delta: float) -> void:
 func _animate(delta: float, speed: float) -> void:
 	flinch = maxf(0.0, flinch - delta * 4.0)
 	flash = maxf(0.0, flash - delta * 5.0)
-	var hop: float = KINDS[kind]["hop"]
+	var rate := 0.0
+	if speed > 0.1:
+		rate = speed * (2.6 if kind == "rabbit" else 1.6)
+	gait += delta * rate
+	var amp := clampf(speed / 3.0, 0.0, 1.0)
 	if kind == "rabbit":
-		var cycle := absf(sin(t * (12.0 if speed > 3.0 else 7.0))) if speed > 0.1 else 0.0
-		rig.position.y = cycle * hop + flinch * 0.2
-		rig.rotation.x = -cycle * 0.25 if speed > 0.1 else sin(t * 1.3) * 0.03
-	else:
-		var gait := sin(t * (11.0 if speed > 3.0 else 6.0))
+		var hop := absf(sin(gait)) * amp
+		rig.position.y = hop * (0.22 if speed > 3.0 else 0.08) + flinch * 0.15
+		rig.rotation.x = -sin(gait) * 0.25 * amp
 		for i in legs.size():
-			var phase := 1.0 if i % 3 == 0 else -1.0
-			legs[i].rotation.x = gait * phase * (0.6 if speed > 0.1 else 0.0)
-		rig.position.y = absf(gait) * (0.08 if speed > 3.0 else 0.0) + flinch * 0.15
-		rig.rotation.x = 0.0 if speed > 0.1 else sin(t * 0.7) * 0.05
+			legs[i].rotation.x = (sin(gait) * 0.9 if i >= 2 else -sin(gait) * 0.6) * amp
+	else:
+		for i in legs.size():
+			var phase := 0.0 if i in [0, 3] else PI
+			legs[i].rotation.x = sin(gait + phase) * 0.55 * amp
+		rig.position.y = absf(sin(gait)) * 0.05 * amp + flinch * 0.12
+	# 풀 뜯기, 귀 움직임, 숨쉬기
+	if head_node != null and not (kind == "boar" and mode == "paw"):
+		var graze := 0.0
+		if grazing > 0.0 and speed < 0.1:
+			graze = 1.0
+		var want := graze * (0.9 if kind == "deer" else 0.5) + sin(t * 2.0) * 0.03
+		head_node.rotation.x = lerpf(head_node.rotation.x, want, minf(1.0, delta * 3.0))
+	for i in ears.size():
+		var twitch := sin(t * 1.7 + i * 2.3) * 0.08 + (0.4 if fmod(t + i * 1.3, 4.0) < 0.12 else 0.0)
+		ears[i].rotation.x = twitch
+	if tail != null:
+		tail.rotation.x = sin(t * (8.0 if speed > 3.0 else 2.0)) * 0.25
+	if body_node != null:
+		body_node.scale = Vector3(1.0, 1.0 + sin(t * 2.4) * 0.015, 1.0)
 	for m in flash_mats:
 		m.emission_enabled = flash > 0.0
 		m.emission = Color(1.0, 0.9, 0.8) * flash
-
-
-## 좌클릭 명중. 쓰러뜨리면 전리품을, 아니면 빈 사전을 돌려준다.
-func hit() -> Dictionary:
-	if dying > 0.0:
-		return {}
-	health -= 1
-	flinch = 1.0
-	flash = 1.0
-	Fx.burst(world, global_position + Vector3(0, 0.4, 0), "fur")
-	if health <= 0:
-		dying = 0.01
-		remove_from_group("animal")
-		return KINDS[kind]["loot"].duplicate()
-	if flee_timer <= 0.0:
-		flee_timer = 6.0 if rng.randf() < FLEE_CHANCE else 1.2
-	return {}

@@ -1,11 +1,8 @@
+class_name World
 extends Node3D
-## 2.0의 메인 장면. 지형, 숲, 호수, 동물, 서리귀, 모닥불, 봉화대, 미니게임과 화면을 묶는다.
+## 2.1의 메인 장면. 새로 시작할 때마다 시드가 다른 1km 숲을 만들고,
+## 생존 규칙·양손 동작·짐승과 새·날씨·그림자·탈것·미니게임·화면을 묶는다.
 
-const RABBITS := 14
-const DEER := 6
-const MOTH_PATCHES := 16
-const DIG_SITES := 7
-const SEED := 4589
 const AUTOSAVE := 30.0
 const MINIGAMES := {
 	"fishing": "res://scripts/minigames/fishing_panel.gd",
@@ -14,19 +11,37 @@ const MINIGAMES := {
 	"catch": "res://scripts/minigames/catch_panel.gd",
 	"dig": "res://scripts/minigames/dig_panel.gd",
 }
+const START := Vector3(0, 0, 3.0)
+const FOG_SIZE := 128
 
+## 장면을 다시 불러올 때 넘겨주는 값: "" 제목 화면, "new" 새 숲, "continue" 이어하기, "join" LAN 참가
+static var next_mode := ""
+static var next_seed := 0
+static var join_data := {}
+## 검사·캡처용: 0이 아니면 타이틀 화면의 숲도 이 시드로 만든다.
+static var test_seed := 0
+
+var world_seed := 0
 var state := SurvivalState.new()
-var terrain := TerrainField.new(SEED)
+var terrain: TerrainField
+var chunks: Node3D
 var rng := RandomNumberGenerator.new()
 var playing := false
+var built := false
 var player: CharacterBody3D
 var forest: Node3D
+var scatter: Node3D
+var spawner: Node
+var weather: Node3D
+var interact: Node
+var net: Node
 var sound: SoundBank
 var hud: Control
 var vignette: ColorRect
 var menu: Control
 var minigame_layer: Control
 var active_minigame: Control
+var loading: Control
 var sun: DirectionalLight3D
 var moon: DirectionalLight3D
 var env: Environment
@@ -34,59 +49,47 @@ var sky_mat: ShaderMaterial
 var fires: Node3D
 var beacons: Node3D
 var animals: Node3D
+var birds: Node3D
 var wraiths: Node3D
 var moth_patches: Node3D
 var dig_sites: Node3D
+var pickups: Node3D
+var vehicles: Node3D
+var props: Node3D
 var altar: Node3D
-var wraith_timer := 0.0
-var animal_timer := 0.0
+var workbench: Node3D
+var plan := {}
 var save_timer := 0.0
 var last_day := 0
 var hurt_flash := 0.0
+var death_shown := false
+var ending_shown := false
+var ended := false
+var fog: Image
+var fog_dirty := true
+var fog_timer := 0.0
+var map_texture: ImageTexture
+var tutorial := Tutorial.new()
+var pickup_uid := 1
+var local_uid := 1
 var ash_beat: AudioStreamPlayer
-var music: AudioStreamPlayer
+var flash_light: OmniLight3D
+var flash_t := 0.0
+var cam_focus: Variant = null
+var water_mat: ShaderMaterial
 
 
 func _ready() -> void:
-	rng.seed = SEED
 	sound = SoundBank.new()
 	sound.name = "Sound"
 	add_child(sound)
-	_build_environment()
-	_build_terrain()
-	_build_water()
-	forest = Node3D.new()
-	forest.name = "Forest"
-	forest.set_script(load("res://scripts/world/forest.gd"))
-	forest.setup(self, terrain, SEED)
-	add_child(forest)
-	fires = _group_node("Fires")
-	beacons = _group_node("Beacons")
-	animals = _group_node("Animals")
-	wraiths = _group_node("Wraiths")
-	moth_patches = _group_node("MothPatches")
-	dig_sites = _group_node("DigSites")
-	_place_landmarks()
-	for i in RABBITS:
-		_spawn_animal("rabbit")
-	for i in DEER:
-		_spawn_animal("deer")
-	player = CharacterBody3D.new()
-	player.name = "Player"
-	player.set_script(load("res://scripts/actors/player.gd"))
-	player.world = self
-	add_child(player)
-	_place_player_at_start()
-	_build_ui()
 	Settings.load_settings()
-	apply_settings()
-	ash_beat = sound.ambient("heartbeat")
-	music = sound.ambient("music")
-	sound.ambient("wind")
-	sound.ambient("night")
-	last_day = state.day_number()
-	forest.new_day(last_day)
-	menu.show_title(SaveGame.exists())
+	Controls.setup()
+	Settings.apply_audio()
+	_build_environment()
+	_build_ui()
+	loading.visible = true
+	call_deferred("_build_world")
 
 
 func _group_node(n: String) -> Node3D:
@@ -97,6 +100,130 @@ func _group_node(n: String) -> Node3D:
 
 
 # ── 세계 만들기 ──────────────────────────────────────
+
+func _pick_seed() -> int:
+	match next_mode:
+		"new":
+			return next_seed
+		"join":
+			return int(join_data.get("seed", 1))
+	if test_seed != 0:
+		return test_seed
+	var saved := SaveGame.peek_seed()
+	if saved != 0:
+		return saved
+	var r := RandomNumberGenerator.new()
+	r.randomize()
+	return r.randi_range(1, 2000000000)
+
+
+func _build_world() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	world_seed = _pick_seed()
+	rng.seed = world_seed
+	terrain = TerrainField.new(world_seed)
+	terrain.build_grid()
+	chunks = Node3D.new()
+	chunks.name = "Terrain"
+	chunks.set_script(load("res://scripts/world/terrain_chunks.gd"))
+	chunks.setup(terrain)
+	add_child(chunks)
+	chunks.build_far()
+	chunks.focus = START
+	chunks.build_near_now(START, 200.0)
+	var ground := StaticBody3D.new()
+	ground.name = "Ground"
+	var col := CollisionShape3D.new()
+	col.shape = terrain.build_shape()
+	col.scale = Vector3(TerrainField.STEP, 1, TerrainField.STEP)
+	ground.add_child(col)
+	add_child(ground)
+	_build_water()
+	fires = _group_node("Fires")
+	beacons = _group_node("Beacons")
+	animals = _group_node("Animals")
+	birds = _group_node("Birds")
+	wraiths = _group_node("Wraiths")
+	moth_patches = _group_node("MothPatches")
+	dig_sites = _group_node("DigSites")
+	pickups = _group_node("Pickups")
+	vehicles = _group_node("Vehicles")
+	props = _group_node("Props")
+	plan = Landmarks.plan(terrain, world_seed)
+	forest = Node3D.new()
+	forest.name = "Forest"
+	forest.set_script(load("res://scripts/world/forest.gd"))
+	var ex: Array[Vector3] = []
+	ex.assign(plan.exclusions)
+	forest.setup(self, terrain, world_seed, ex)
+	add_child(forest)
+	scatter = Node3D.new()
+	scatter.name = "Scatter"
+	scatter.set_script(load("res://scripts/world/scatter.gd"))
+	scatter.setup(self, terrain, world_seed)
+	add_child(scatter)
+	Landmarks.build(self, plan)
+	player = CharacterBody3D.new()
+	player.name = "Player"
+	player.set_script(load("res://scripts/actors/player.gd"))
+	player.world = self
+	add_child(player)
+	_place_player_at_start()
+	interact = Node.new()
+	interact.name = "Interact"
+	interact.set_script(load("res://scripts/world/interact.gd"))
+	interact.world = self
+	add_child(interact)
+	spawner = Node.new()
+	spawner.name = "Spawner"
+	spawner.set_script(load("res://scripts/world/spawner.gd"))
+	spawner.setup(self, world_seed)
+	add_child(spawner)
+	weather = Node3D.new()
+	weather.name = "Weather"
+	weather.set_script(load("res://scripts/world/weather.gd"))
+	weather.world = self
+	add_child(weather)
+	net = Node.new()
+	net.name = "Net"
+	net.set_script(load("res://scripts/net/net.gd"))
+	net.world = self
+	net.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(net)
+	flash_light = OmniLight3D.new()
+	flash_light.light_color = Color(1.0, 0.75, 0.4)
+	flash_light.omni_range = 14.0
+	flash_light.visible = false
+	add_child(flash_light)
+	fog = Image.create(FOG_SIZE, FOG_SIZE, false, Image.FORMAT_L8)
+	fog.fill(Color(0, 0, 0))
+	scatter.show_now(START)
+	apply_settings()
+	ash_beat = sound.ambient("heartbeat")
+	sound.ambient("wind")
+	sound.ambient("night")
+	last_day = state.day_number()
+	forest.new_day(last_day)
+	spawner.refresh_dig_sites(last_day)
+	built = true
+	hud.world_ready()
+	loading.visible = false
+	var mode := next_mode
+	next_mode = ""
+	match mode:
+		"new":
+			start_game(false)
+		"continue":
+			start_game(true)
+		"join":
+			net.finish_join(join_data)
+		_:
+			menu.show_title(SaveGame.exists())
+	if Net.host_next:
+		Net.host_next = false
+		net.start_host()
+
 
 func _build_environment() -> void:
 	sun = DirectionalLight3D.new()
@@ -138,129 +265,32 @@ func _build_environment() -> void:
 	add_child(we)
 
 
-func _build_terrain() -> void:
-	var body := StaticBody3D.new()
-	body.name = "Ground"
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = terrain.build_mesh()
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
-	mesh.material_override = m
-	body.add_child(mesh)
-	var col := CollisionShape3D.new()
-	col.shape = terrain.build_shape()
-	body.add_child(col)
-	add_child(body)
-
-
+## 호수마다 물판을 하나씩. 가장자리는 지형 아래로 숨는다.
 func _build_water() -> void:
-	var water := MeshInstance3D.new()
-	water.name = "Water"
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(TerrainField.SIZE, TerrainField.SIZE)
-	plane.subdivide_width = 96
-	plane.subdivide_depth = 96
-	water.mesh = plane
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/water.gdshader")
-	water.material_override = m
-	water.position.y = TerrainField.WATER_Y
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(water)
-
-
-func _place_landmarks() -> void:
-	# 출발지: 첫 모닥불과 불지기 제단
-	add_campfire(Vector3(2.5, 0, -2.0))
-	altar = StaticBody3D.new()
-	altar.set_script(load("res://scripts/actors/altar.gd"))
-	altar.position = Vector3(-4.5, terrain.height_at(-4.5, -5.5), -5.5)
-	altar.rotation.y = 0.5
-	add_child(altar)
-	var spots := terrain.high_points(SurvivalState.BEACON_COUNT, 55.0, 105.0)
-	for i in spots.size():
-		var b := StaticBody3D.new()
-		b.set_script(load("res://scripts/actors/beacon.gd"))
-		b.world = self
-		b.index = i
-		b.position = spots[i] - Vector3(0, 0.3, 0)
-		beacons.add_child(b)
-	var placed := 0
-	var tries := 0
-	while placed < MOTH_PATCHES and tries < 400:
-		tries += 1
-		var p := _random_ground(18.0, 112.0)
-		if p.y < TerrainField.WATER_Y + 0.4:
-			continue
-		var patch := Node3D.new()
-		patch.set_script(load("res://scripts/actors/moth_patch.gd"))
-		patch.world = self
-		patch.position = p
-		moth_patches.add_child(patch)
-		placed += 1
-	_refresh_dig_sites(1)
-
-
-func _random_ground(min_r: float, max_r: float) -> Vector3:
-	var a := rng.randf() * TAU
-	var r := rng.randf_range(min_r, max_r)
-	var x := clampf(cos(a) * r, -TerrainField.HALF + 14, TerrainField.HALF - 14)
-	var z := clampf(sin(a) * r, -TerrainField.HALF + 14, TerrainField.HALF - 14)
-	return Vector3(x, terrain.height_at(x, z), z)
-
-
-func _refresh_dig_sites(day: int) -> void:
-	for d in dig_sites.get_children():
-		d.queue_free()
-	var day_rng := RandomNumberGenerator.new()
-	day_rng.seed = day * 104729 + 3
-	var placed := 0
-	var tries := 0
-	while placed < DIG_SITES and tries < 300:
-		tries += 1
-		var a := day_rng.randf() * TAU
-		var r := day_rng.randf_range(16.0, 110.0)
-		var x := cos(a) * r
-		var z := sin(a) * r
-		var h := terrain.height_at(x, z)
-		if h < TerrainField.WATER_Y + 0.5 or not terrain.inside(x, z, 14.0):
-			continue
-		var site := StaticBody3D.new()
-		site.set_script(load("res://scripts/actors/dig_site.gd"))
-		site.position = Vector3(x, h, z)
-		dig_sites.add_child(site)
-		placed += 1
+	water_mat = m
+	for lake in terrain.lakes:
+		var water := MeshInstance3D.new()
+		water.name = "Water_%d" % lake.id
+		var plane := PlaneMesh.new()
+		var size: float = float(lake.r) * 2.6 + 12.0
+		plane.size = Vector2(size, size)
+		var sub := clampi(int(size / 3.0), 8, 96)
+		plane.subdivide_width = sub
+		plane.subdivide_depth = sub
+		water.mesh = plane
+		water.material_override = m
+		var c: Vector2 = lake.c
+		water.position = Vector3(c.x, TerrainField.WATER_Y, c.y)
+		water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(water)
 
 
 func _place_player_at_start() -> void:
-	player.global_position = Vector3(0, terrain.height_at(0, 0) + 0.3, 3.0)
+	player.global_position = Vector3(START.x, terrain.height_at(START.x, START.z) + 0.3, START.z)
 	player.rotation.y = 0.0
 	player.velocity = Vector3.ZERO
-
-
-func _spawn_animal(kind: String) -> void:
-	var a := CharacterBody3D.new()
-	a.set_script(load("res://scripts/actors/animal.gd"))
-	a.setup(kind, self, rng.randi())
-	var p := _random_ground(16.0, TerrainField.HALF - 22.0)
-	if p.y < TerrainField.WATER_Y + 0.3:
-		p = _random_ground(16.0, 60.0)
-	a.position = p + Vector3(0, 0.3, 0)
-	animals.add_child(a)
-
-
-func _spawn_wraith() -> void:
-	var w := Node3D.new()
-	w.set_script(load("res://scripts/actors/frost_wraith.gd"))
-	w.world = self
-	var ang := rng.randf() * TAU
-	var p := player_position() + Vector3(cos(ang), 0, sin(ang)) * 26.0
-	p.x = clampf(p.x, -TerrainField.HALF + 8, TerrainField.HALF - 8)
-	p.z = clampf(p.z, -TerrainField.HALF + 8, TerrainField.HALF - 8)
-	p.y = terrain.height_at(p.x, p.z)
-	w.position = p
-	wraiths.add_child(w)
 
 
 func add_campfire(pos: Vector3, fuel: float = -1.0) -> Node:
@@ -272,6 +302,18 @@ func add_campfire(pos: Vector3, fuel: float = -1.0) -> Node:
 		f.state.fuel = fuel
 	fires.add_child(f)
 	return f
+
+
+func add_vehicle(kind: String, pos: Vector3, yaw: float, repaired: bool = false) -> Node:
+	var v := StaticBody3D.new()
+	v.set_script(load("res://scripts/actors/vehicle.gd"))
+	v.world = self
+	v.kind = kind
+	v.repaired = repaired
+	v.position = pos
+	v.rotation.y = yaw
+	vehicles.add_child(v)
+	return v
 
 
 func _build_ui() -> void:
@@ -298,35 +340,53 @@ func _build_ui() -> void:
 	menu.set_script(load("res://scripts/ui/menu.gd"))
 	menu.world = self
 	layer.add_child(menu)
+	loading = Control.new()
+	loading.set_script(load("res://scripts/ui/loading.gd"))
+	layer.add_child(loading)
 
 
 # ── 진행 ─────────────────────────────────────────────
 
 func start_game(load_save: bool) -> void:
 	if load_save and SaveGame.exists():
-		SaveGame.load_into(self)
+		if not SaveGame.load_into(self):
+			state.note("저장을 읽지 못해 새 숲에서 시작합니다")
 	playing = true
+	death_shown = false
 	menu.hide_all()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	sound.play("ignite", -6.0)
 	if not load_save:
-		state.note("불씨가 꺼지지 않게 지키세요. Q로 연료를 넣고, E로 미니게임을 즐겨요")
+		tutorial.reset()
+		state.note("등불 속 불씨가 꺼지면 죽어요. 떨어진 가지를 주워 불씨에 넣으세요 ({feed})")
+	if state.dead:
+		_on_death()
 
 
+## 새 숲: 저장을 지우고 새 시드로 장면을 다시 만든다.
 func new_game() -> void:
 	SaveGame.erase()
-	state = SurvivalState.new()
-	for f in fires.get_children():
-		f.queue_free()
-	for b in beacons.get_children():
-		b.lit = false
-		b._refresh()
-	add_campfire(Vector3(2.5, 0, -2.0))
-	_place_player_at_start()
-	last_day = state.day_number()
-	forest.new_day(last_day)
-	_refresh_dig_sites(last_day)
-	start_game(false)
+	var r := RandomNumberGenerator.new()
+	r.randomize()
+	next_seed = r.randi_range(1, 2000000000)
+	next_mode = "new"
+	net.shutdown()
+	get_tree().reload_current_scene()
+
+
+func continue_game() -> void:
+	if SaveGame.peek_seed() == world_seed:
+		start_game(true)
+	else:
+		next_mode = "continue"
+		get_tree().reload_current_scene()
+
+
+func to_title() -> void:
+	autosave()
+	net.shutdown()
+	next_mode = ""
+	get_tree().reload_current_scene()
 
 
 func menu_open() -> bool:
@@ -334,7 +394,7 @@ func menu_open() -> bool:
 
 
 func player_position() -> Vector3:
-	return player.global_position if player != null and player.is_inside_tree() else Vector3.ZERO
+	return player.global_position if player != null and player.is_inside_tree() else START
 
 
 ## 서리귀와 체온 계산에 쓰는 불: Vector4(x, y, z, 반경)
@@ -348,11 +408,17 @@ func fire_sources() -> Array:
 		if b.lit:
 			var p: Vector3 = b.global_position
 			out.append(Vector4(p.x, p.y, p.z, b.radius()))
+	if state.torch_time > 0.0 and player != null and player.held == "torch":
+		var tp: Vector3 = player.global_position
+		out.append(Vector4(tp.x, tp.y, tp.z, 2.5))
 	return out
 
 
 func _process(delta: float) -> void:
+	if not built:
+		return
 	var p := player_position()
+	chunks.focus = p
 	state.near_fire = false
 	for f in fire_sources():
 		if Vector3(f.x, f.y, f.z).distance_to(p) < f.w:
@@ -363,63 +429,56 @@ func _process(delta: float) -> void:
 	if chill > 0.0 and state.frost_pressure == 0.0 and sound != null:
 		sound.play("frost", -8.0, 0.1)
 	state.frost_pressure = chill
+	state.vehicle = player.vehicle.kind if player.vehicle != null else ""
 	hurt_flash = maxf(hurt_flash - delta * 1.5, minf(1.0, chill / 9.0))
-	var was_dead := state.dead
-	if playing and not menu_open():
+	if playing and not menu_open() and not state.dead and active_minigame == null:
 		state.tick(delta)
-		_tick_spawns(delta)
 		save_timer += delta
 		if save_timer >= AUTOSAVE:
 			save_timer = 0.0
 			autosave()
-	if state.dead and not was_dead:
+	elif playing and active_minigame != null and not state.dead:
+		state.tick(delta)
+	# 2.0 버그: 죽은 채 저장된 판을 이어하면 사망 화면이 뜨지 않았다. 이제는 한 번이라도 안 띄웠으면 띄운다.
+	if playing and state.dead and not death_shown:
 		_on_death()
 	if state.day_number() != last_day:
 		last_day = state.day_number()
 		_on_new_day()
+	if state.beacons_lit >= SurvivalState.BEACON_COUNT and not ending_shown and playing and not state.dead:
+		_on_ending()
 	for n in state.take_notes():
 		hud.push_note(n)
+	fog_timer -= delta
+	if fog_timer <= 0.0:
+		fog_timer = 0.5
+		_reveal(p)
+	tutorial.tick(self)
+	flash_t = maxf(0.0, flash_t - delta * 12.0)
+	flash_light.visible = flash_t > 0.0
+	flash_light.light_energy = flash_t * 6.0
 	_update_sky()
 	_update_audio()
 	_update_vignette()
 
 
-func _tick_spawns(delta: float) -> void:
-	wraith_timer -= delta
-	var cap := mini(3 + state.day_number(), 8)
-	if state.is_night() and wraith_timer <= 0.0:
-		wraith_timer = 18.0
-		if wraiths.get_child_count() < cap:
-			_spawn_wraith()
-	animal_timer -= delta
-	if animal_timer <= 0.0:
-		animal_timer = 25.0
-		var rabbits := 0
-		var deer := 0
-		for a in animals.get_children():
-			if not a.is_in_group("animal"):
-				continue
-			if a.kind == "rabbit":
-				rabbits += 1
-			else:
-				deer += 1
-		if rabbits < RABBITS:
-			_spawn_animal("rabbit")
-		if deer < DEER:
-			_spawn_animal("deer")
-
-
 func _on_new_day() -> void:
 	forest.new_day(last_day)
-	_refresh_dig_sites(last_day)
-	state.note("%d일차 아침이 밝았습니다. 새 송진 옹이와 빛나는 균열이 생겼어요" % last_day)
-	autosave()
+	scatter.new_day(last_day)
+	spawner.refresh_dig_sites(last_day)
+	if playing:
+		state.note("%d일차 아침이 밝았습니다. 새 송진 옹이와 빛나는 균열이 생겼어요" % last_day)
+		Records.note_day(last_day)
+		autosave()
 
 
 func _on_death() -> void:
+	death_shown = true
 	if active_minigame != null:
 		close_minigame({})
-	sound.play("fail", -2.0)
+	if player.vehicle != null:
+		exit_vehicle(true)
+	sound.play("death", -2.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu.show_death()
 	autosave()
@@ -427,16 +486,28 @@ func _on_death() -> void:
 
 func respawn() -> void:
 	state.respawn()
+	death_shown = false
 	_place_player_at_start()
 	for w in wraiths.get_children():
 		w.queue_free()
 	menu.hide_all()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	sound.play("ignite", -4.0)
+	player.select("hand")
+
+
+func _on_ending() -> void:
+	ending_shown = true
+	ended = true
+	Records.finish(state)
+	autosave()
+	sound.play("ending_chime", 0.0)
+	menu.show_ending()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func autosave() -> void:
-	if has_meta("skip_save") or not playing:
+	if has_meta("skip_save") or not playing or not built or (net != null and net.is_client()):
 		return
 	SaveGame.save_from(self)
 
@@ -444,6 +515,44 @@ func autosave() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		autosave()
+
+
+# ── 지도 안개 ────────────────────────────────────────
+
+func _reveal(p: Vector3) -> void:
+	var r := 70.0 if player.vehicle == null or not player.vehicle.is_flying() else 140.0
+	var cx := (p.x + TerrainField.HALF) / TerrainField.SIZE * FOG_SIZE
+	var cz := (p.z + TerrainField.HALF) / TerrainField.SIZE * FOG_SIZE
+	var rr := r / TerrainField.SIZE * FOG_SIZE
+	for y in range(int(cz - rr) - 1, int(cz + rr) + 2):
+		for x in range(int(cx - rr) - 1, int(cx + rr) + 2):
+			if x < 0 or y < 0 or x >= FOG_SIZE or y >= FOG_SIZE:
+				continue
+			var d := Vector2(x + 0.5 - cx, y + 0.5 - cz).length() / rr
+			if d < 1.0:
+				var v := clampf((1.0 - d) * 2.5, 0.0, 1.0)
+				if v > fog.get_pixel(x, y).r:
+					fog.set_pixel(x, y, Color(v, v, v))
+					fog_dirty = true
+
+
+func fog_bytes() -> String:
+	return Marshalls.raw_to_base64(fog.get_data().compress(FileAccess.COMPRESSION_DEFLATE))
+
+
+func load_fog(b64: String) -> void:
+	if b64 == "":
+		return
+	var raw := Marshalls.base64_to_raw(b64).decompress(FOG_SIZE * FOG_SIZE, FileAccess.COMPRESSION_DEFLATE)
+	if raw.size() == FOG_SIZE * FOG_SIZE:
+		fog = Image.create_from_data(FOG_SIZE, FOG_SIZE, false, Image.FORMAT_L8, raw)
+		fog_dirty = true
+
+
+func map_image() -> ImageTexture:
+	if map_texture == null:
+		map_texture = ImageTexture.create_from_image(terrain.map_image(384))
+	return map_texture
 
 
 # ── 하늘, 소리, 화면 효과 ─────────────────────────────
@@ -455,23 +564,29 @@ func _update_sky() -> void:
 	var elevation := sin(day_phase * PI)
 	sun.rotation = Vector3(-lerpf(4.0, 176.0, day_phase) * PI / 180.0, deg_to_rad(28.0), 0)
 	var dusk := clampf(1.0 - absf(elevation - 0.15) * 4.0, 0.0, 1.0) * (1.0 if t < SurvivalState.DAY_SECONDS + 60.0 else 0.0)
-	sun.light_energy = 1.25 * d
+	var mod: Vector3 = weather.sky_mod() if weather != null else Vector3.ZERO
+	var gloom := mod.x
+	sun.light_energy = 1.25 * d * (1.0 - gloom * 0.7)
 	sun.light_color = Color(1.0, 0.62, 0.4).lerp(Color(1.0, 0.95, 0.86), clampf(elevation * 1.6, 0.0, 1.0))
 	sun.visible = d > 0.01
 	var night_phase := clampf((t - SurvivalState.DAY_SECONDS) / SurvivalState.NIGHT_SECONDS, 0.0, 1.0)
 	moon.rotation = Vector3(-lerpf(20.0, 160.0, night_phase) * PI / 180.0, deg_to_rad(-40.0), 0)
-	moon.light_energy = 0.16 * (1.0 - d)
-	moon.visible = d < 0.99
+	moon.light_energy = 0.16 * (1.0 - d) * (1.0 - gloom) + mod.y * 1.6
+	moon.visible = d < 0.99 or mod.y > 0.01
 	sky_mat.set_shader_parameter("sun_dir", sun.global_transform.basis.z)
 	sky_mat.set_shader_parameter("moon_dir", moon.global_transform.basis.z)
-	sky_mat.set_shader_parameter("daylight", d)
-	sky_mat.set_shader_parameter("dusk", dusk)
-	env.ambient_light_color = Color(0.1, 0.13, 0.22).lerp(Color(0.62, 0.62, 0.6), d)
-	env.ambient_light_energy = lerpf(0.22, 0.75, d)
-	var fog_day := Color(0.66, 0.68, 0.62).lerp(Color(0.9, 0.62, 0.42), dusk * 0.7)
-	env.fog_light_color = Color(0.04, 0.06, 0.1).lerp(fog_day, d)
-	env.fog_density = lerpf(0.018, 0.0055, d) + dusk * 0.004
+	sky_mat.set_shader_parameter("daylight", d * (1.0 - gloom * 0.5))
+	sky_mat.set_shader_parameter("dusk", dusk * (1.0 - gloom))
+	env.ambient_light_color = Color(0.1, 0.13, 0.22).lerp(Color(0.62, 0.62, 0.6), d).lerp(Color(0.7, 0.75, 0.9), mod.y)
+	env.ambient_light_energy = lerpf(0.22, 0.75, d) * (1.0 - gloom * 0.35) + mod.y * 2.0
+	var fog_day := Color(0.66, 0.68, 0.62).lerp(Color(0.9, 0.62, 0.42), dusk * 0.7).lerp(Color(0.5, 0.53, 0.56), gloom)
+	var fog_col := Color(0.04, 0.06, 0.1).lerp(fog_day, d)
+	fog_col = fog_col.lerp(Color(0.78, 0.58, 0.36) * maxf(d, 0.25), mod.z)
+	env.fog_light_color = fog_col
+	env.fog_density = lerpf(0.016, 0.0042, d) + dusk * 0.003 + gloom * 0.006 + mod.z * 0.05
 	env.fog_height_density = lerpf(0.07, 0.03, d)
+	if water_mat != null:
+		water_mat.set_shader_parameter("sky_amount", d * (1.0 - gloom * 0.6))
 
 
 func _update_audio() -> void:
@@ -479,10 +594,9 @@ func _update_audio() -> void:
 	var in_game := playing and not state.dead
 	sound.ambient("wind").volume_db = lerpf(-12.0, -18.0, d) if in_game else -26.0
 	sound.ambient("night").volume_db = lerpf(-14.0, -50.0, d) if in_game else -80.0
-	var title := not playing
-	var cozy := in_game and state.near_fire and state.is_night()
-	music.volume_db = -10.0 if title else (-16.0 if cozy else -80.0)
 	ash_beat.volume_db = -4.0 if in_game and state.ember_out() else -80.0
+	var region := terrain.region_name(player_position().x, player_position().z) if built else ""
+	sound.update_music(self, region)
 
 
 func _update_vignette() -> void:
@@ -494,9 +608,11 @@ func _update_vignette() -> void:
 
 
 func apply_settings() -> void:
-	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, Settings.volume)))
-	player.mouse_sensitivity = 0.0025 * Settings.sensitivity
-	player.base_fov = Settings.fov
+	Settings.apply_audio()
+	Settings.apply_display(get_viewport())
+	if player != null:
+		player.mouse_sensitivity = 0.0025 * Settings.sensitivity
+		player.base_fov = Settings.fov
 	var high := Settings.quality == "high"
 	env.ssao_enabled = high
 	env.ssao_radius = 1.2
@@ -509,49 +625,304 @@ func apply_settings() -> void:
 # ── 입력 ─────────────────────────────────────────────
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not playing or state.dead:
+	if event.is_action_pressed("fullscreen"):
+		Settings.toggle_fullscreen(get_viewport())
+		return
+	if not built or not playing or state.dead:
 		return
 	if active_minigame != null:
-		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if event.is_action_pressed("pause"):
 			active_minigame.cancel()
 		return
 	if menu_open():
 		return
-	if event is InputEventMouseButton and event.pressed:
-		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+	if event.is_action_pressed("attack"):
+		interact.primary()
+	elif event.is_action_pressed("aim"):
+		interact.secondary(true)
+	elif event.is_action_released("aim"):
+		interact.secondary(false)
+	elif event.is_action_pressed("pause"):
+		menu.show_pause()
+	elif event.is_action_pressed("inventory"):
+		menu.show_inventory()
+	elif event.is_action_pressed("craft"):
+		open_craft(near_bench())
+	elif event.is_action_pressed("map"):
+		menu.show_map()
+	elif event.is_action_pressed("feed"):
+		feed_lantern()
+	elif event.is_action_pressed("campfire"):
+		plant_campfire()
+	elif event.is_action_pressed("eat"):
+		if state.eat() != "":
+			player.hands.eat()
+			sound.play("eat", -4.0, 0.08)
+	elif event.is_action_pressed("use"):
+		interact.use()
+	elif event.is_action_pressed("tool_next"):
+		player.cycle(1)
+	elif event.is_action_pressed("tool_prev"):
+		player.cycle(-1)
+	else:
+		for k in 6:
+			if event.is_action_pressed("slot_%d" % (k + 1)):
+				player.select(player.SLOTS[k])
+
+
+# ── 행동 ─────────────────────────────────────────────
+
+func feed_lantern() -> void:
+	if state.feed_ember() != "":
+		player.hands.feed()
+		sound.play("feed", -4.0, 0.08)
+		Fx.burst(self, player.lantern_rig.global_position, "ember")
+		tutorial_event("feed")
+
+
+func light_torch() -> bool:
+	if state.light_torch():
+		sound.play("ignite", -6.0, 0.1)
+		player.hands.torch_lit = true
+		return true
+	return false
+
+
+func near_bench() -> bool:
+	return workbench != null and workbench.global_position.distance_to(player_position()) < Crafting.BENCH_RADIUS
+
+
+func open_craft(at_bench: bool) -> void:
+	sound.play("ui", -6.0)
+	menu.show_craft(at_bench)
+
+
+func craft(id: String) -> String:
+	var msg := Crafting.make(state, id, near_bench())
+	if msg == "":
+		sound.play("craft", -4.0, 0.05)
+		tutorial_event("craft_" + id)
+		player.hands.grab()
+	return msg
+
+
+## 모닥불 돌보기: 타고 있으면 연료(통나무 먼저), 꺼졌으면 불씨로 다시 붙인다.
+func tend_fire(f: Node) -> void:
+	if f.lit():
+		var fuel := state.pick_camp_fuel()
+		if fuel == "":
+			state.note("모닥불에 넣을 연료가 없습니다 (통나무·가지·솔방울…)")
+		elif f.state.feed(Items.camp_value(fuel)):
+			net.event("fire_feed", {"at": [f.global_position.x, 0, f.global_position.z], "amount": Items.camp_value(fuel)})
+			state.spend(fuel)
+			state.note("모닥불에 %s을(를) 넣었습니다" % Items.label(fuel))
+			sound.play("feed_fire" if fuel != "log" else "log_drop", -4.0, 0.1)
+			tutorial_event("fire_" + fuel)
+		else:
+			state.note("모닥불이 충분히 타고 있습니다")
+	elif state.ember >= 10.0:
+		f.state.relight()
+		net.event("fire_relight", {"at": [f.global_position.x, 0, f.global_position.z]})
+		state.ember -= 8.0
+		state.note("불씨를 나눠 꺼진 모닥불을 다시 붙였습니다")
+		sound.play("ignite", -4.0)
+	else:
+		state.note("불씨가 너무 약해 다시 붙일 수 없습니다")
+
+
+func cook_at(_f: Node) -> void:
+	var cooked := 0
+	for raw in Items.RAW_FOODS:
+		while state.count(raw) > 0:
+			state.spend(raw)
+			state.add(Items.DATA[raw]["cooks_to"])
+			cooked += 1
+	if cooked > 0:
+		sound.play("sizzle", -2.0)
+		state.note("모닥불에 %d개를 구웠습니다. 먹기 ({eat})" % cooked)
+		player.hands.grab()
+		tutorial_event("cook")
+
+
+func plant_campfire() -> void:
+	if state.plant_campfire():
+		var spot: Vector3 = player.fire_spot()
+		add_campfire(spot)
+		net.event("fire_add", {"at": [spot.x, spot.y, spot.z]})
+		sound.play("ignite", -2.0)
+		player.hands.grab()
+		tutorial_event("campfire")
+
+
+func light_beacon(b: Node) -> void:
+	if b.lit:
+		state.note("이미 타오르는 봉화대입니다")
+		return
+	if state.light_beacon():
+		b.ignite()
+		net.event("beacon", {"index": b.get_index()})
+		sound.play("ignite", 0.0)
+		sound.play("beacon", -2.0)
+		autosave()
+
+
+func open_shop() -> void:
+	sound.play("ui", -6.0)
+	menu.show_shop()
+
+
+func use_vehicle(v: Node) -> void:
+	if not v.repaired:
+		var miss: Dictionary = v.missing()
+		if miss.is_empty():
+			v.repair()
+			net.event("repair", {"kind": v.kind})
+			sound.play("repair", -2.0)
+			state.note("%s을(를) 고쳤습니다! 타기 ({use})" % v.NAMES[v.kind])
+			tutorial_event("repair")
+		else:
+			state.note("고치려면 더 필요해요: " + Items.describe(miss))
+		return
+	if v.driver != null:
+		state.note("이미 누가 타고 있어요")
+		return
+	if state.ember_out():
+		state.note("불씨가 꺼져서 탈것을 움직일 수 없습니다")
+		return
+	v.set_driver(player)
+	player.enter_vehicle(v)
+	net.event("drive", {"kind": v.kind, "on": true})
+	sound.play("engine_start", -2.0)
+	tutorial_event("drive")
+
+
+func exit_vehicle(force: bool = false) -> void:
+	var v: Node = player.vehicle
+	if v == null:
+		return
+	var spot: Vector3 = v.exit_spot()
+	if spot == Vector3.INF:
+		if not force:
+			state.note("여기서는 내릴 곳이 없어요. 물가 가까이로 가세요")
 			return
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			primary_action()
-	if event is InputEventKey and event.pressed and not event.echo:
-		match event.keycode:
-			KEY_ESCAPE:
-				menu.show_pause()
-			KEY_TAB:
-				menu.show_inventory()
-			KEY_Q:
-				if state.feed_ember() != "":
-					sound.play("feed", -4.0, 0.08)
-					Fx.burst(self, player.lantern_rig.global_position, "ember")
-			KEY_F:
-				plant_campfire()
-			KEY_R:
-				if state.eat() != "":
-					sound.play("pickup", -8.0, 0.05)
-			KEY_E:
-				use_action()
+		spot = v.global_position + Vector3(0, 1.5, 0)
+	if v.is_flying() and not force:
+		state.note("하늘에서는 내릴 수 없어요")
+		return
+	v.set_driver(null)
+	player.exit_vehicle(spot)
+	net.event("drive", {"kind": v.kind, "on": false})
+	sound.play("door", -6.0)
 
 
-## 조준 대상. 나비는 충돌체가 없으므로 시선 원뿔 안에서 따로 찾는다.
-func aim_target() -> Node:
-	var t: Node = player.target()
-	var moth := nearest_moth()
-	if moth != null:
-		var md := moth.global_position.distance_to(player.camera.global_position)
-		if t == null or md < player.target_distance():
-			return moth
-	return t
+# ── 물건과 짐승 ──────────────────────────────────────
 
+## shared가 참이면 LAN 동료와 함께 보는 물건(호스트가 번호를 붙여 알린다). 거짓이면 내 화면에만 있다.
+func spawn_pickup(id: String, amount: int, at: Vector3, vel: Vector3, shared: bool = true) -> Node3D:
+	var p := Node3D.new()
+	p.set_script(load("res://scripts/actors/pickup.gd"))
+	p.world = self
+	p.id = id
+	p.amount = amount
+	if shared:
+		p.uid = pickup_uid
+		pickup_uid += 1
+	else:
+		p.uid = -local_uid
+		local_uid += 1
+	p.vel = vel
+	p.resting = vel == Vector3.ZERO
+	pickups.add_child(p)
+	p.global_position = at
+	if shared and net != null:
+		net.on_pickup_spawned(p)
+	return p
+
+
+## 여러 물건을 튀어 나오게 떨어뜨린다. 열매·깃털처럼 작은 것은 하나씩.
+## mode: "replica" 모두의 화면에서 똑같이 일어나는 일(나무가 쓰러짐 등). LAN에서는 호스트만 만든다.
+##       "request" 나만 한 일(바위 캐기). 참가자는 호스트에게 만들어 달라고 한다.
+##       "local"   내 화면에만 있는 것(짐승·새). 나만 줍는다.
+func spawn_drops(at: Vector3, items: Dictionary, spread: float, mode: String = "replica") -> void:
+	if net != null and net.is_client():
+		if mode == "replica":
+			return
+		if mode == "request":
+			net.event("drops", {"at": [at.x, at.y, at.z], "items": items, "spread": spread})
+			return
+	for id in items:
+		var n: int = items[id]
+		var per := 1 if id in ["berry", "feather", "log", "spear"] else 2
+		while n > 0:
+			var take := mini(per, n)
+			n -= take
+			var a := rng.randf() * TAU
+			var v := Vector3(cos(a) * spread * rng.randf_range(0.4, 1.0), rng.randf_range(2.5, 4.5), sin(a) * spread * rng.randf_range(0.4, 1.0))
+			spawn_pickup(id, take, at + Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2)), v, mode != "local")
+
+
+func collect_pickup(p: Node) -> void:
+	if not p.can_take():
+		return
+	var got := {p.id: p.amount}
+	state.grant(got)
+	hud.toast(got)
+	var sfx := "pickup"
+	match Items.kind(p.id):
+		"food":
+			sfx = "pick_berry"
+	match p.id:
+		"log":
+			sfx = "pickup_log"
+		"branch":
+			sfx = "pickup_stick"
+		"rock", "sulfur":
+			sfx = "pickup_stone"
+		"scrap", "bullet":
+			sfx = "pickup_scrap"
+	sound.play(sfx, -4.0, 0.08)
+	if net != null:
+		net.on_pickup_taken(p)
+	p.fly_to(player.camera.global_position - Vector3(0, 0.4, 0))
+	tutorial_event("pickup_" + p.id)
+
+
+func on_animal_killed(a: Node, loot: Dictionary) -> void:
+	spawn_drops(a.global_position + Vector3(0, 0.6, 0), loot, 1.0, "local")
+	tutorial_event("hunt")
+
+
+func player_struck(from: Vector3, damage: float, reason: String) -> void:
+	if state.dead:
+		return
+	state.hurt(damage, reason)
+	hurt_flash = 1.0
+	sound.play("hurt", -2.0, 0.1)
+	player.shake = maxf(player.shake, 0.7)
+	if player.vehicle == null:
+		var away := player.global_position - from
+		away.y = 0
+		player.velocity += away.normalized() * 6.0 + Vector3(0, 3.0, 0)
+
+
+func player_crushed(dir: Vector3) -> void:
+	player_struck(player.global_position - dir, 35.0, "쓰러지는 나무에 깔렸습니다")
+
+
+func shake_camera(at: Vector3, strength: float) -> void:
+	var d := at.distance_to(player_position())
+	player.shake = maxf(player.shake, strength * clampf(1.0 - d / 35.0, 0.0, 1.0))
+
+
+func muzzle_flash(at: Vector3) -> void:
+	flash_light.global_position = at
+	flash_t = 1.0
+
+
+# ── 조준 도우미 ──────────────────────────────────────
 
 func nearest_moth() -> Node3D:
 	var cam: Camera3D = player.camera
@@ -571,152 +942,8 @@ func nearest_moth() -> Node3D:
 	return best
 
 
-## 좌클릭: 가지 꺾기, 사냥, 나비 잡기, 모닥불 돌보기.
-func primary_action() -> void:
-	if player.cooldown > 0.0:
-		return
-	player.cooldown = player.HIT_COOLDOWN
-	var t := aim_target()
-	if t == null:
-		player.set_tool("hatchet")
-		player.swing()
-		sound.play("swish", -14.0, 0.1)
-		return
-	if t.is_in_group("moth"):
-		_swing_net(t)
-	elif t.is_in_group("tree_body"):
-		player.set_tool("hatchet")
-		player.swing()
-		var got: Dictionary = forest.harvest(t.index)
-		sound.play("chop", -4.0, 0.1)
-		Fx.burst(self, player.ray.get_collision_point(), "wood")
-		if not got.is_empty():
-			state.grant(got)
-			hud.toast(got)
-		else:
-			state.note("꺾을 가지가 없습니다. 조금 뒤에 다시 자라요")
-	elif t.is_in_group("animal"):
-		player.set_tool("hatchet")
-		player.swing()
-		sound.play("hit", -3.0, 0.1)
-		var loot: Dictionary = t.hit()
-		if not loot.is_empty():
-			state.grant(loot)
-			state.stats["hunted"] += 1
-			hud.toast(loot)
-			sound.play("pickup", -6.0)
-	elif t.is_in_group("campfire"):
-		tend_fire(t)
-	else:
-		player.swing()
-
-
-func _swing_net(moth: Node3D) -> void:
-	player.set_tool("net")
-	player.swing()
-	sound.play("swish", -6.0, 0.1)
-	var cam: Camera3D = player.camera
-	var to: Vector3 = moth.global_position - cam.global_position
-	var ang := rad_to_deg((-cam.global_transform.basis.z).angle_to(to.normalized()))
-	var chance := MothRules.chance(to.length(), ang, state.running, int(state.upgrades["net"]))
-	if rng.randf() < chance:
-		var rewards := MothRules.rewards(moth.golden)
-		state.grant(rewards)
-		state.stats["moths"] += 1
-		hud.toast(rewards)
-		sound.play("coin" if moth.golden else "pickup", -4.0)
-		Fx.burst(self, moth.global_position, "spark")
-		moth.queue_free()
-	else:
-		state.note("놓쳤어요! 천천히 다가가 정면으로 휘둘러 보세요")
-		moth.spook = 1.5
-
-
-## E: 미니게임, 상점, 봉화대.
-func use_action() -> void:
-	var t := aim_target()
-	if t != null:
-		if t.is_in_group("tree_body"):
-			if forest.has_knot(t.index):
-				open_minigame("rhythm", t)
-			elif forest.can_shake(t.index):
-				open_minigame("catch", t)
-			else:
-				state.note("이 나무에서는 할 수 있는 일이 없습니다")
-			return
-		if t.is_in_group("campfire"):
-			if not t.lit():
-				state.note("꺼진 모닥불에서는 숯을 구울 수 없습니다")
-			elif state.count("branch") < CampfireState.KILN_BRANCHES:
-				state.note("숯가마에는 나뭇가지 %d개가 필요합니다" % CampfireState.KILN_BRANCHES)
-			else:
-				open_minigame("kiln", t)
-			return
-		if t.is_in_group("dig_site"):
-			open_minigame("dig", t)
-			return
-		if t.is_in_group("altar"):
-			open_shop()
-			return
-		if t.is_in_group("beacon"):
-			light_beacon(t)
-			return
-	var wp: Variant = player.water_point()
-	if wp != null:
-		open_minigame("fishing", null)
-		return
-	state.note("E는 나무, 모닥불, 균열, 제단, 물가를 바라보고 누르세요")
-
-
-func use_hint() -> Array[String]:
-	var t := aim_target()
-	if t != null and t.has_method("actions"):
-		return t.actions()
-	if t == null and player.water_point() != null:
-		return ["E  낚시하기"]
-	return []
-
-
-func tend_fire(f: Node) -> void:
-	player.swing()
-	if f.lit():
-		if state.count("branch") <= 0:
-			state.note("모닥불에 넣을 나뭇가지가 없습니다")
-		elif f.state.feed_branch():
-			state.spend("branch")
-			state.note("모닥불에 가지를 넣었습니다")
-			sound.play("feed", -6.0, 0.1)
-		else:
-			state.note("모닥불이 충분히 타고 있습니다")
-	elif state.ember >= 10.0:
-		f.state.relight()
-		state.ember -= 8.0
-		state.note("불씨를 나눠 꺼진 모닥불을 다시 붙였습니다")
-		sound.play("ignite", -4.0)
-	else:
-		state.note("불씨가 너무 약해 다시 붙일 수 없습니다")
-
-
-func plant_campfire() -> void:
-	if state.plant_campfire():
-		add_campfire(player.fire_spot())
-		sound.play("ignite", -2.0)
-
-
-func light_beacon(b: Node) -> void:
-	if b.lit:
-		state.note("이미 타오르는 봉화대입니다")
-		return
-	if state.light_beacon():
-		b.ignite()
-		sound.play("ignite", 0.0)
-		sound.play("success", -2.0)
-		autosave()
-
-
-func open_shop() -> void:
-	sound.play("ui", -6.0)
-	menu.show_shop()
+func tutorial_event(id: String) -> void:
+	tutorial.event(self, id)
 
 
 # ── 미니게임 ─────────────────────────────────────────
@@ -735,8 +962,20 @@ func open_minigame(kind: String, target: Node) -> void:
 	minigame_layer.add_child(panel)
 	active_minigame = panel
 	player.busy = true
+	cam_focus = _focus_point(kind, target)
 	panel.begin()
 	sound.play("ui", -6.0)
+
+
+func _focus_point(kind: String, target: Node) -> Variant:
+	if kind == "fishing":
+		var wp: Variant = player.water_point()
+		return wp
+	if target == null:
+		return null
+	if kind in ["rhythm", "catch"] and target.is_in_group("tree_body"):
+		return forest.positions[target.index] + Vector3(0, 1.6 if kind == "rhythm" else 3.0, 0)
+	return (target as Node3D).global_position + Vector3(0, 0.5, 0)
 
 
 ## 미니게임이 끝나면 보상을 받고 플레이어를 풀어 준다.
@@ -746,7 +985,7 @@ func close_minigame(rewards: Dictionary) -> void:
 	var panel := active_minigame
 	active_minigame = null
 	player.busy = false
-	player.set_tool("hatchet")
+	cam_focus = null
 	panel.finish_cleanup()
 	panel.queue_free()
 	var total := 0
@@ -757,5 +996,18 @@ func close_minigame(rewards: Dictionary) -> void:
 		state.stats["minigames"] += 1
 		hud.toast(rewards)
 		sound.play("coin" if rewards.get("stone", 0) > 0 else "success", -4.0)
+		tutorial_event("minigame")
 	if not menu_open() and not state.dead:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _physics_process(delta: float) -> void:
+	# 미니게임 중에는 카메라가 대상(물가, 나무, 불)을 천천히 바라본다.
+	if cam_focus != null and player != null:
+		var cam: Camera3D = player.camera
+		var to: Vector3 = (cam_focus as Vector3) - cam.global_position
+		var yaw := atan2(-to.x, -to.z)
+		var pitch := atan2(to.y, Vector2(to.x, to.z).length())
+		player.rotation.y = lerp_angle(player.rotation.y, yaw, minf(1.0, delta * 3.0))
+		var lift: float = active_minigame.focus_lift() if active_minigame != null else 0.0
+		cam.rotation.x = lerpf(cam.rotation.x, clampf(pitch - lift, -1.3, 0.9), minf(1.0, delta * 3.0))

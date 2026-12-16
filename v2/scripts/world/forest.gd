@@ -1,92 +1,151 @@
 extends Node3D
-## 숲. 소나무, 단풍나무, 불탄 고목을 MultiMesh로 한 번에 그린다.
-## 나무마다 충돌체와 상태(남은 가지, 송진 옹이, 흔든 날)를 따로 갖는다.
+## 숲. 1km 땅에 소나무·단풍나무·불탄 고목 수천 그루를 128m 구역별 MultiMesh로 그린다.
+## 나무마다 충돌체와 상태(꺾을 가지, 베인 정도, 쓰러진 날, 송진 옹이, 흔든 날)를 따로 갖는다.
+## 도끼로 베기 시작한 나무만 따로 떼어(felled_tree) 홈을 파고 쓰러뜨린다.
 
 enum Kind { PINE, MAPLE, DEAD }
 
-const TREE_COUNT := 430
-const MAX_BRANCHES := 4
-const REGROW := 120.0
+const MAX_BRANCHES := 2
+const REGROW_DAYS := 4
 const KIND_NAMES := ["소나무", "단풍나무", "불탄 고목"]
+const CELL := 128.0
+const CELLS := 8
+const SPACING := 5.5
+const HITS := [5, 4, 3]
+const GRID := 8.0
 
 var world: Node
 var terrain: TerrainField
 var rng := RandomNumberGenerator.new()
-var kinds: PackedInt32Array = PackedInt32Array()
-var positions: PackedVector3Array = PackedVector3Array()
-var scales: PackedFloat32Array = PackedFloat32Array()
-var branches: PackedInt32Array = PackedInt32Array()
-var regrow: PackedFloat32Array = PackedFloat32Array()
-var shaken_day: PackedInt32Array = PackedInt32Array()
+var kinds := PackedInt32Array()
+var positions := PackedVector3Array()
+var scales := PackedFloat32Array()
+var yaws := PackedFloat32Array()
+var leafs := PackedColorArray()
+var tints := PackedColorArray()
+var branches := PackedInt32Array()
+var felled_day := PackedInt32Array()
+var shaken_day := PackedInt32Array()
+var cell_key := PackedInt32Array()
+var inst_of := PackedInt32Array()
+var cell_mm := {}
+var bodies := {}
+var body_pool: Array[StaticBody3D] = []
+var solid := PackedByteArray()
+var body_script: Script
+var body_timer := 0.0
+var meshes: Array[ArrayMesh] = []
 var knots := {}
-var bodies: Array[StaticBody3D] = []
-var multimeshes: Array[MultiMesh] = []
-var instance_of: PackedInt32Array = PackedInt32Array()
+var cutting := {}
+var stumps := {}
+var grid := {}
+var exclusions: Array[Vector3] = []
 var knot_mat: StandardMaterial3D
-var mushroom_mat: StandardMaterial3D
+var stump_mat: StandardMaterial3D
+## 저장·LAN으로 베던 나무를 되살리는 중이면 소리·떨어지는 물건·깔림을 건너뛴다.
+var restoring := false
 
 
-func setup(world_node: Node, field: TerrainField, seed_value: int) -> void:
+func setup(world_node: Node, field: TerrainField, seed_value: int, keep_clear: Array[Vector3]) -> void:
 	world = world_node
 	terrain = field
 	rng.seed = seed_value
+	exclusions = keep_clear
 
 
 func _ready() -> void:
 	_place_trees()
-	_build_tree_meshes()
+	for k in 3:
+		meshes.append(_tree_mesh(k))
+	_build_multimeshes()
 	_build_colliders()
-	_scatter_ground()
 	knot_mat = StandardMaterial3D.new()
 	knot_mat.albedo_color = Color(1.0, 0.62, 0.18)
 	knot_mat.emission_enabled = true
 	knot_mat.emission = Color(1.0, 0.5, 0.1)
 	knot_mat.emission_energy_multiplier = 1.6
 	knot_mat.roughness = 0.2
+	stump_mat = StandardMaterial3D.new()
+	stump_mat.vertex_color_use_as_albedo = true
+	stump_mat.roughness = 0.92
 
 
 func tree_count() -> int:
 	return kinds.size()
 
 
+func standing(i: int) -> bool:
+	return felled_day[i] < 0 and not cutting.has(i)
+
+
+# ── 심기 ─────────────────────────────────────────────
+
+func _clear_of(x: float, z: float) -> bool:
+	for e in exclusions:
+		if Vector2(x - e.x, z - e.y).length() < e.z:
+			return false
+	return true
+
+
 func _place_trees() -> void:
-	var grid := {}
-	var tries := 0
-	while kinds.size() < TREE_COUNT and tries < TREE_COUNT * 10:
-		tries += 1
-		var x := rng.randf_range(-TerrainField.HALF + 14, TerrainField.HALF - 14)
-		var z := rng.randf_range(-TerrainField.HALF + 14, TerrainField.HALF - 14)
-		if Vector2(x, z).length() < 13.0:
-			continue
-		var h := terrain.height_at(x, z)
-		if h < terrain.WATER_Y + 0.6:
-			continue
-		# 군락: 노이즈가 낮은 곳은 빈터로 남긴다.
-		var density := terrain.detail.get_noise_2d(x * 0.3, z * 0.3)
-		if density < -0.2:
-			continue
-		var cell := Vector2i(int(floor(x / 3.0)), int(floor(z / 3.0)))
-		var crowded := false
-		for dx in range(-1, 2):
-			for dz in range(-1, 2):
-				var key := cell + Vector2i(dx, dz)
-				if grid.has(key) and Vector2(x, z).distance_to(grid[key]) < 2.6:
-					crowded = true
-		if crowded:
-			continue
-		grid[cell] = Vector2(x, z)
-		var roll := rng.randf()
-		var kind := Kind.PINE
-		if roll > 0.5 and roll <= 0.86:
-			kind = Kind.MAPLE
-		elif roll > 0.86:
-			kind = Kind.DEAD
-		kinds.append(kind)
-		positions.append(Vector3(x, h - 0.15, z))
-		scales.append(rng.randf_range(0.8, 1.25))
-		branches.append(MAX_BRANCHES)
-		regrow.append(0.0)
-		shaken_day.append(0)
+	var x := -TerrainField.HALF + 46.0
+	while x < TerrainField.HALF - 46.0:
+		var z := -TerrainField.HALF + 46.0
+		while z < TerrainField.HALF - 46.0:
+			var px := x + rng.randf_range(-2.3, 2.3)
+			var pz := z + rng.randf_range(-2.3, 2.3)
+			var roll := rng.randf()
+			var pick := rng.randf()
+			z += SPACING
+			if Vector2(px, pz).length() < 15.0 or not _clear_of(px, pz):
+				continue
+			var h := terrain.height_at(px, pz)
+			if h < TerrainField.WATER_Y + 0.8:
+				continue
+			if terrain.normal_at(px, pz).y < 0.78:
+				continue
+			var forest := terrain.forest_at(px, pz)
+			var desert := terrain.desert_at(px, pz)
+			var high := terrain.high_at(px, pz)
+			var prob := (0.035 + forest * 0.6) * clampf(1.0 - desert * 1.6, 0.0, 1.0)
+			if high > 0.3:
+				prob = 0.13 * (1.0 - smoothstep(16.0, 30.0, h))
+			if desert > 0.06 and desert < 0.45:
+				prob = maxf(prob, 0.04)
+			if roll > prob:
+				continue
+			var kind := Kind.PINE
+			if high > 0.3:
+				kind = Kind.PINE if pick < 0.72 else Kind.DEAD
+			elif desert > 0.06:
+				kind = Kind.DEAD if pick < 0.65 else Kind.MAPLE
+			elif pick > 0.5 and pick <= 0.9:
+				kind = Kind.MAPLE
+			elif pick > 0.9:
+				kind = Kind.DEAD
+			var i := kinds.size()
+			kinds.append(kind)
+			positions.append(Vector3(px, h - 0.15, pz))
+			scales.append(rng.randf_range(0.82, 1.28))
+			yaws.append(rng.randf() * TAU)
+			leafs.append(_leaf_color(kind))
+			tints.append(Color(1, 1, 1).lerp(Color(0.8, 0.75, 0.7), rng.randf()))
+			branches.append(MAX_BRANCHES)
+			felled_day.append(-1)
+			shaken_day.append(0)
+			var g := Vector2i(int(floor(px / GRID)), int(floor(pz / GRID)))
+			if not grid.has(g):
+				grid[g] = PackedInt32Array()
+			grid[g].append(i)
+		x += SPACING
+
+
+func _leaf_color(kind: int) -> Color:
+	if kind == Kind.PINE:
+		return Color(0.14, 0.3, 0.22).lerp(Color(0.2, 0.36, 0.2), rng.randf())
+	# 단풍: 초록에서 귤빛, 붉은빛까지. 불씨의 숲다운 따뜻한 빛깔.
+	var palette := [Color(0.85, 0.42, 0.12), Color(0.78, 0.22, 0.12), Color(0.92, 0.65, 0.2), Color(0.45, 0.5, 0.18)]
+	return palette[rng.randi_range(0, palette.size() - 1)].lerp(Color(0.6, 0.35, 0.15), rng.randf() * 0.25)
 
 
 # ── 모양 ─────────────────────────────────────────────
@@ -120,13 +179,12 @@ func _blob(radius: float) -> SphereMesh:
 	return s
 
 
-## 여러 기본 도형을 한 표면으로 합친다.
+## 여러 기본 도형을 한 표면으로 합친다. 면마다 법선을 따로 둬 각진 저폴리 느낌을 살린다.
 func _merge(parts: Array) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for p in parts:
 		st.append_from(p[0], 0, p[1])
-	# 면마다 법선을 따로 둬 각진 저폴리 느낌을 살린다.
 	st.deindex()
 	st.generate_normals()
 	return st.commit()
@@ -153,7 +211,7 @@ func _tree_mesh(kind: int) -> ArrayMesh:
 			leaf_parts.append([_blob(1.2), Transform3D(Basis(), Vector3(-1.0, 4.1, -0.4))])
 			leaf_parts.append([_blob(1.0), Transform3D(Basis(), Vector3(0.2, 5.6, -0.2))])
 		Kind.DEAD:
-			bark_parts.append([_cyl(0.1, 0.3, 5.2), Transform3D(Basis(Vector3.FORWARD, 0.05), Vector3(0, 2.6, 0))])
+			bark_parts.append([_cyl(0.1, 0.3, 5.2), Transform3D(Basis(), Vector3(0, 2.6, 0))])
 			bark_parts.append([_cyl(0.03, 0.08, 1.8), Transform3D(Basis(Vector3.FORWARD, 0.9), Vector3(0.6, 3.6, 0))])
 			bark_parts.append([_cyl(0.03, 0.07, 1.4), Transform3D(Basis(Vector3.FORWARD, -1.0), Vector3(-0.5, 3.0, 0.1))])
 			bark_parts.append([_cyl(0.02, 0.05, 1.0), Transform3D(Basis(Vector3.RIGHT, 0.8), Vector3(0, 4.4, 0.35))])
@@ -176,220 +234,345 @@ func _tree_mesh(kind: int) -> ArrayMesh:
 	return mesh
 
 
-func _leaf_color(kind: int) -> Color:
-	if kind == Kind.PINE:
-		return Color(0.14, 0.3, 0.22).lerp(Color(0.2, 0.36, 0.2), rng.randf())
-	# 단풍: 초록에서 귤빛, 붉은빛까지. 불씨의 숲다운 따뜻한 빛깔.
-	var palette := [Color(0.85, 0.42, 0.12), Color(0.78, 0.22, 0.12), Color(0.92, 0.65, 0.2), Color(0.45, 0.5, 0.18)]
-	return palette[rng.randi_range(0, palette.size() - 1)].lerp(Color(0.6, 0.35, 0.15), rng.randf() * 0.25)
+func _transform(i: int) -> Transform3D:
+	var b := Basis(Vector3.UP, yaws[i]).scaled(Vector3.ONE * scales[i])
+	return Transform3D(b, positions[i])
 
 
-func _build_tree_meshes() -> void:
-	instance_of.resize(kinds.size())
-	for kind in [Kind.PINE, Kind.MAPLE, Kind.DEAD]:
-		var idx: Array[int] = []
-		for i in kinds.size():
-			if kinds[i] == kind:
-				idx.append(i)
+func _build_multimeshes() -> void:
+	cell_key.resize(kinds.size())
+	inst_of.resize(kinds.size())
+	var members := {}
+	for i in kinds.size():
+		var cx := clampi(int((positions[i].x + TerrainField.HALF) / CELL), 0, CELLS - 1)
+		var cz := clampi(int((positions[i].z + TerrainField.HALF) / CELL), 0, CELLS - 1)
+		var key := (cz * CELLS + cx) * 3 + kinds[i]
+		cell_key[i] = key
+		if not members.has(key):
+			members[key] = []
+		inst_of[i] = members[key].size()
+		members[key].append(i)
+	for key in members:
+		var list: Array = members[key]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
 		mm.use_custom_data = true
-		mm.mesh = _tree_mesh(kind)
-		mm.instance_count = idx.size()
-		for n in idx.size():
-			var i := idx[n]
-			instance_of[i] = n
-			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scales[i])
-			b = Basis(Vector3.RIGHT, rng.randf_range(-0.04, 0.04)) * b
-			mm.set_instance_transform(n, Transform3D(b, positions[i]))
-			mm.set_instance_color(n, Color(1, 1, 1).lerp(Color(0.8, 0.75, 0.7), rng.randf()))
-			mm.set_instance_custom_data(n, _leaf_color(kind))
+		mm.mesh = meshes[key % 3]
+		mm.instance_count = list.size()
+		for n in list.size():
+			var i: int = list[n]
+			mm.set_instance_transform(n, _transform(i))
+			mm.set_instance_color(n, tints[i])
+			mm.set_instance_custom_data(n, leafs[i])
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
+		mmi.visibility_range_end = 560.0
+		mmi.visibility_range_end_margin = 40.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		add_child(mmi)
-		multimeshes.append(mm)
+		cell_mm[key] = mm
+
+
+## 충돌체는 플레이어 둘레 나무에만 붙인다. 넓은 맵의 나무 수천 그루에 모두 붙이면 무겁다.
+const BODY_RADIUS := 72.0
 
 
 func _build_colliders() -> void:
-	var script := load("res://scripts/world/tree_body.gd")
-	for i in kinds.size():
-		var body := StaticBody3D.new()
-		body.set_script(script)
-		body.forest = self
-		body.index = i
-		var col := CollisionShape3D.new()
-		var shape := CylinderShape3D.new()
-		shape.radius = 0.32 * scales[i]
-		shape.height = 5.0 * scales[i]
-		col.shape = shape
-		col.position.y = shape.height * 0.5
-		body.add_child(col)
-		body.position = positions[i]
-		add_child(body)
-		bodies.append(body)
+	body_script = load("res://scripts/world/tree_body.gd")
+	solid.resize(kinds.size())
+	solid.fill(1)
+	_stream_bodies()
 
-
-# ── 바닥: 풀, 꽃, 돌, 버섯 ─────────────────────────────
-
-func _scatter_ground() -> void:
-	var grass_mat := ShaderMaterial.new()
-	grass_mat.shader = load("res://shaders/grass.gdshader")
-	var tuft := _grass_mesh()
-	tuft.surface_set_material(0, grass_mat)
-	var chunk := 32.0
-	var per_chunk := 150
-	var x0 := -TerrainField.HALF + 10.0
-	while x0 < TerrainField.HALF - 10.0:
-		var z0 := -TerrainField.HALF + 10.0
-		while z0 < TerrainField.HALF - 10.0:
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_colors = true
-			mm.mesh = tuft
-			var xs: Array[Transform3D] = []
-			var cs: Array[Color] = []
-			for k in per_chunk:
-				var x := x0 + rng.randf() * chunk
-				var z := z0 + rng.randf() * chunk
-				var h := terrain.height_at(x, z)
-				if h < terrain.WATER_Y + 0.15 or h > 13.0:
-					continue
-				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1, rng.randf_range(0.6, 1.3), 1) * rng.randf_range(0.7, 1.2))
-				xs.append(Transform3D(b, Vector3(x, h - 0.02, z)))
-				cs.append(Color(1, 1, 1).lerp(Color(1.3, 1.0, 0.6), rng.randf() * 0.6))
-			mm.instance_count = xs.size()
-			for k in xs.size():
-				mm.set_instance_transform(k, xs[k])
-				mm.set_instance_color(k, cs[k])
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mmi.visibility_range_end = 70.0
-			mmi.visibility_range_end_margin = 10.0
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-			add_child(mmi)
-			z0 += chunk
-		x0 += chunk
-	_scatter_rocks()
-	_scatter_mushrooms()
-
-
-func _grass_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for b in 5:
-		var a := float(b) / 5.0 * TAU + rng.randf() * 0.4
-		var lean := Vector3(cos(a), 0, sin(a)) * 0.12
-		var side := Vector3(-sin(a), 0, cos(a)) * 0.035
-		var h := rng.randf_range(0.28, 0.5)
-		var base := Vector3(cos(a), 0, sin(a)) * 0.04
-		st.set_uv(Vector2(0, 1)); st.add_vertex(base - side)
-		st.set_uv(Vector2(1, 1)); st.add_vertex(base + side)
-		st.set_uv(Vector2(0.5, 0)); st.add_vertex(base + lean + Vector3(0, h, 0))
-	st.generate_normals()
-	return st.commit()
-
-
-func _scatter_rocks() -> void:
-	var rock := SphereMesh.new()
-	rock.radius = 0.6
-	rock.height = 0.9
-	rock.radial_segments = 6
-	rock.rings = 3
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/bark.gdshader")
-	mat.set_shader_parameter("albedo", Color(0.45, 0.43, 0.41))
-	rock.material = mat
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = rock
-	var xs: Array[Transform3D] = []
-	for k in 160:
-		var x := rng.randf_range(-TerrainField.HALF + 12, TerrainField.HALF - 12)
-		var z := rng.randf_range(-TerrainField.HALF + 12, TerrainField.HALF - 12)
-		if Vector2(x, z).length() < 10.0:
-			continue
-		var h := terrain.height_at(x, z)
-		var s := rng.randf_range(0.4, 1.6)
-		var b := Basis.from_euler(Vector3(rng.randf() * 0.5, rng.randf() * TAU, rng.randf() * 0.5)).scaled(Vector3(s, s * rng.randf_range(0.5, 0.9), s * rng.randf_range(0.8, 1.2)))
-		xs.append(Transform3D(b, Vector3(x, h - 0.1 * s, z)))
-		if s > 1.0:
-			var body := StaticBody3D.new()
-			var col := CollisionShape3D.new()
-			var shape := SphereShape3D.new()
-			shape.radius = 0.5 * s
-			col.shape = shape
-			body.add_child(col)
-			body.position = Vector3(x, h, z)
-			add_child(body)
-	mm.instance_count = xs.size()
-	for k in xs.size():
-		mm.set_instance_transform(k, xs[k])
-		mm.set_instance_color(k, Color(1, 1, 1).lerp(Color(0.85, 0.9, 0.8), rng.randf()))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	add_child(mmi)
-
-
-func _scatter_mushrooms() -> void:
-	var cap := SphereMesh.new()
-	cap.radius = 0.09
-	cap.height = 0.09
-	cap.is_hemisphere = true
-	cap.radial_segments = 8
-	cap.rings = 3
-	mushroom_mat = StandardMaterial3D.new()
-	mushroom_mat.albedo_color = Color(0.55, 0.8, 0.75)
-	mushroom_mat.emission_enabled = true
-	mushroom_mat.emission = Color(0.35, 0.95, 0.8)
-	cap.material = mushroom_mat
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = cap
-	var xs: Array[Transform3D] = []
-	for i in kinds.size():
-		if rng.randf() > 0.35:
-			continue
-		for k in rng.randi_range(2, 5):
-			var a := rng.randf() * TAU
-			var r := rng.randf_range(0.5, 1.4)
-			var p := positions[i] + Vector3(cos(a) * r, 0, sin(a) * r)
-			p.y = terrain.height_at(p.x, p.z) + 0.04
-			xs.append(Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.6, 1.4)), p))
-	mm.instance_count = xs.size()
-	for k in xs.size():
-		mm.set_instance_transform(k, xs[k])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
-
-
-# ── 상태 ─────────────────────────────────────────────
 
 func _process(delta: float) -> void:
+	body_timer -= delta
+	if body_timer <= 0.0:
+		body_timer = 0.35
+		_stream_bodies()
+
+
+func _stream_bodies() -> void:
+	var focus: Vector3 = world.player_position() if world != null and world.has_method("player_position") else Vector3.ZERO
+	var want := {}
+	for i in trees_near(focus, BODY_RADIUS):
+		if solid[i] == 1:
+			want[i] = true
+	for i in bodies.keys():
+		if not want.has(i):
+			_release_body(i)
+	for i in want:
+		if bodies.has(i):
+			continue
+		var b := _take_body()
+		b.index = i
+		var col := b.get_child(0) as CollisionShape3D
+		var shape := col.shape as CylinderShape3D
+		shape.radius = 0.3 * scales[i]
+		shape.height = 5.0 * scales[i]
+		col.position.y = shape.height * 0.5
+		col.disabled = false
+		b.position = positions[i]
+		add_child(b)
+		bodies[i] = b
+
+
+func _take_body() -> StaticBody3D:
+	if not body_pool.is_empty():
+		return body_pool.pop_back()
+	var body := StaticBody3D.new()
+	body.set_script(body_script)
+	body.forest = self
+	var col := CollisionShape3D.new()
+	col.shape = CylinderShape3D.new()
+	body.add_child(col)
+	return body
+
+
+func _release_body(i: int) -> void:
+	var b: StaticBody3D = bodies[i]
+	bodies.erase(i)
+	remove_child(b)
+	body_pool.append(b)
+
+
+func _set_visible(i: int, on: bool) -> void:
+	var mm: MultiMesh = cell_mm[cell_key[i]]
+	if on:
+		mm.set_instance_transform(inst_of[i], _transform(i))
+	else:
+		mm.set_instance_transform(inst_of[i], Transform3D(Basis().scaled(Vector3.ZERO), positions[i]))
+
+
+func _set_solid(i: int, on: bool) -> void:
+	solid[i] = 1 if on else 0
+	if not on and bodies.has(i):
+		_release_body(i)
+	elif on:
+		body_timer = 0.0
+
+
+# ── 주변 찾기 ────────────────────────────────────────
+
+func trees_near(p: Vector3, radius: float) -> Array[int]:
+	var out: Array[int] = []
+	var r := int(ceil(radius / GRID))
+	var g := Vector2i(int(floor(p.x / GRID)), int(floor(p.z / GRID)))
+	for dx in range(-r, r + 1):
+		for dz in range(-r, r + 1):
+			var key := g + Vector2i(dx, dz)
+			if not grid.has(key):
+				continue
+			for i in grid[key]:
+				if felled_day[i] < 0 and Vector2(positions[i].x - p.x, positions[i].z - p.z).length() < radius:
+					out.append(i)
+	return out
+
+
+## 잎이 무성한 나무 아래면 비를 덜 맞는다.
+func sheltered(p: Vector3) -> bool:
+	for i in trees_near(p, 3.2):
+		if kinds[i] != Kind.DEAD and not cutting.has(i):
+			if Vector2(positions[i].x - p.x, positions[i].z - p.z).length() < 2.3 * scales[i]:
+				return true
+	return false
+
+
+# ── 상호작용 ─────────────────────────────────────────
+
+func describe(i: int) -> String:
+	var label: String = KIND_NAMES[kinds[i]]
+	if cutting.has(i):
+		var node: Node = cutting[i]
+		return "%s · 베는 중 %d/%d" % [label, node.hp_max - node.hp, node.hp_max]
+	if knots.has(i):
+		return label + " · 송진 옹이"
+	if branches[i] > 0:
+		return "%s · 꺾을 가지 %d" % [label, branches[i]]
+	return label
+
+
+func actions(i: int) -> Array[String]:
+	var s: SurvivalState = world.state
+	var out: Array[String] = []
+	if s.has_tool("axe") and world.player.held_auto_axe():
+		out.append(Controls.hint("attack", "도끼로 베기"))
+	elif branches[i] > 0:
+		out.append(Controls.hint("attack", "가지 꺾기"))
+	if knots.has(i):
+		out.append("E  송진 받기" if s.has_tool("knife") else "송진을 받으려면 돌칼이 필요해요")
+	elif kinds[i] == Kind.PINE and not cutting.has(i):
+		if shaken_day[i] == s.day_number():
+			out.append("오늘은 솔방울이 다 떨어졌어요")
+		else:
+			out.append("E  흔들어 솔방울 받기" if s.has_tool("basket") else "솔방울을 받으려면 바구니가 필요해요")
+	return out
+
+
+## 맨손으로 가지를 꺾는다. 하루에 한 그루에서 두 개까지.
+func snap(i: int) -> Dictionary:
+	if branches[i] <= 0 or cutting.has(i):
+		return {}
+	branches[i] -= 1
+	match kinds[i]:
+		Kind.PINE:
+			return {"branch": 1, "resin": 1} if rng.randf() < 0.08 else {"branch": 1}
+		Kind.DEAD:
+			return {"branch": 2} if rng.randf() < 0.4 else {"branch": 1}
+	return {"branch": 1}
+
+
+## 도끼질. 첫 도끼질에 나무를 MultiMesh에서 떼어 낸다. 다 베면 true.
+func chop(i: int, from: Vector3) -> bool:
+	if felled_day[i] >= 0:
+		return false
+	var node: Node3D
+	if cutting.has(i):
+		node = cutting[i]
+	else:
+		node = Node3D.new()
+		node.set_script(load("res://scripts/world/felled_tree.gd"))
+		var hits := maxi(2, int(round(HITS[kinds[i]] * scales[i])))
+		node.setup(self, i, kinds[i], scales[i], yaws[i], leafs[i], meshes[kinds[i]], hits)
+		add_child(node)
+		node.global_position = positions[i]
+		cutting[i] = node
+		_set_visible(i, false)
+	var fell: bool = node.chop(from)
+	# 도끼질에 우듬지가 흔들려 열매나 솔방울이 떨어지기도 한다.
+	if not fell and not restoring:
+		var top := positions[i] + Vector3(0, 3.6 * scales[i], 0)
+		if kinds[i] == Kind.MAPLE and rng.randf() < 0.3:
+			world.spawn_drops(top, {"berry": 1}, 1.6)
+		elif kinds[i] == Kind.PINE and rng.randf() < 0.2:
+			world.spawn_drops(top, {"pinecone": 1}, 1.6)
+	return fell
+
+
+func on_cut_through(i: int, _node: Node) -> void:
+	_set_solid(i, false)
+	_make_stump(i)
+	if knots.has(i):
+		take_knot(i)
+	if not restoring:
+		world.sound.play_at(self, positions[i] + Vector3(0, 2, 0), "creak", 2.0, 40.0)
+
+
+func on_fall_start(i: int, _node: Node) -> void:
+	if not restoring:
+		world.sound.play_at(self, positions[i] + Vector3(0, 3, 0), "tree_fall", 0.0, 50.0)
+
+
+func on_landed(i: int, node: Node, crown: Vector3) -> void:
+	if restoring:
+		return
+	world.sound.play_at(self, crown, "tree_crash", 4.0, 70.0)
+	Fx.burst(world, crown + Vector3(0, 0.6, 0), "leaf")
+	Fx.burst(world, crown, "dust")
+	world.shake_camera(crown, 1.0)
+	var drops := {}
+	match kinds[i]:
+		Kind.PINE:
+			drops = {"branch": rng.randi_range(2, 3), "pinecone": rng.randi_range(1, 3)}
+			if rng.randf() < 0.35:
+				drops["resin"] = 1
+		Kind.MAPLE:
+			drops = {"branch": rng.randi_range(2, 3), "berry": rng.randi_range(2, 4)}
+		Kind.DEAD:
+			drops = {"branch": rng.randi_range(3, 4)}
+			if rng.randf() < 0.3:
+				drops["charcoal"] = 1
+	# 잎 덩어리 밑에 숨지 않게 우듬지 양옆으로 나눠 떨어뜨린다.
+	var side := Vector3(-(crown - positions[i]).z, 0, (crown - positions[i]).x).normalized()
+	var reach := 1.9 * scales[i] + 0.5
+	var left := {}
+	var right := {}
+	var flip := false
+	for id in drops:
+		for n in int(drops[id]):
+			var half: Dictionary = left if flip else right
+			half[id] = int(half.get(id, 0)) + 1
+			flip = not flip
+	for half_side in [[left, -1.0], [right, 1.0]]:
+		var at: Vector3 = crown + side * reach * float(half_side[1])
+		at.y = world.terrain.height_at(at.x, at.z) + 0.6
+		world.spawn_drops(at, half_side[0], 1.0)
+	# 쓰러지는 줄기에 깔리면 다친다.
+	var p: Vector3 = world.player_position()
+	var base: Vector3 = positions[i]
+	var d: Vector3 = (crown - base)
+	d.y = 0
+	var along := Vector2(p.x - base.x, p.z - base.z).dot(Vector2(d.x, d.z).normalized())
+	var off := absf(Vector2(p.x - base.x, p.z - base.z).cross(Vector2(d.x, d.z).normalized()))
+	if along > 0.8 and along < node.height() and off < 1.0 and absf(p.y - base.y) < 3.0:
+		world.player_crushed(d.normalized())
+
+
+func on_split(i: int, node: Node) -> void:
+	var pts: Array[Vector3] = node.trunk_points(3)
+	var logs := 2 + int(round(scales[i] * 1.2))
+	for k in logs:
+		world.spawn_drops(pts[k % pts.size()] + Vector3(0, 0.5, 0), {"log": 1}, 0.8)
+	world.spawn_drops(pts[pts.size() - 1] + Vector3(0, 0.6, 0), {"branch": 1}, 1.2)
+	Fx.burst(world, pts[1], "leaf")
+	world.sound.play_at(self, pts[1], "log_split", 0.0, 30.0)
+	cutting.erase(i)
+	felled_day[i] = world.state.day_number()
+	world.state.stats["felled"] += 1
+
+
+func _make_stump(i: int) -> void:
+	if stumps.has(i):
+		return
+	var kind := kinds[i]
+	var tr: Vector3 = load("res://scripts/world/felled_tree.gd").TRUNKS[kind]
+	var cut_y: float = 0.55
+	var r0 := tr.x
+	var r1 := lerpf(tr.x, tr.y, cut_y / tr.z)
+	var bark := Color(0.2, 0.16, 0.14) if kind == Kind.DEAD else Color(0.36, 0.25, 0.18)
+	bark = bark * tints[i]
+	var wood := Color(0.86, 0.71, 0.5)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 6:
+		var a0 := float(k) / 6.0 * TAU
+		var a1 := float(k + 1) / 6.0 * TAU
+		var b0 := Vector3(sin(a0) * r0, -0.25, cos(a0) * r0)
+		var b1 := Vector3(sin(a1) * r0, -0.25, cos(a1) * r0)
+		var t0 := Vector3(sin(a0) * r1, cut_y, cos(a0) * r1)
+		var t1 := Vector3(sin(a1) * r1, cut_y, cos(a1) * r1)
+		for v in [b0, t1, t0, b0, b1, t1]:
+			st.set_color(bark)
+			st.add_vertex(v)
+		for v in [Vector3(0, cut_y + 0.02, 0), t0, t1]:
+			st.set_color(wood)
+			st.add_vertex(v)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = stump_mat
+	mi.transform = _transform(i)
+	add_child(mi)
+	stumps[i] = mi
+
+
+## 새 아침: 가지가 다시 자라고, 소나무 일부에 송진 옹이가 맺히고, 오래전에 벤 나무가 다시 선다.
+## 하루가 지나면 가지가 하나씩 다시 나고, 오래전에 벤 나무는 다시 자란다.
+## grow가 거짓이면(저장을 불러올 때) 가지는 늘리지 않고 옹이와 다시 자람만 맞춘다.
+func new_day(day: int, grow: bool = true) -> void:
 	for i in kinds.size():
-		if branches[i] < MAX_BRANCHES:
-			regrow[i] += delta
-			if regrow[i] >= REGROW:
-				regrow[i] = 0.0
-				branches[i] += 1
-	if mushroom_mat != null and world != null:
-		mushroom_mat.emission_energy_multiplier = lerpf(1.8, 0.05, world.state.daylight())
-
-
-## 새 아침마다 소나무 일부에 송진 옹이가 맺힌다.
-func new_day(day: int) -> void:
+		if grow and branches[i] < MAX_BRANCHES:
+			branches[i] += 1
+		if felled_day[i] >= 0 and day - felled_day[i] >= REGROW_DAYS and not cutting.has(i):
+			_regrow(i)
 	for i in knots.keys():
 		var node: Node = knots[i]
 		node.queue_free()
 	knots.clear()
 	var day_rng := RandomNumberGenerator.new()
-	day_rng.seed = day * 7919 + 17
+	day_rng.seed = day * 7919 + 17 + world.world_seed
 	for i in kinds.size():
-		if kinds[i] == Kind.PINE and day_rng.randf() < 0.18:
+		if kinds[i] == Kind.PINE and standing(i) and day_rng.randf() < 0.16:
 			var knot := MeshInstance3D.new()
 			var s := SphereMesh.new()
 			s.radius = 0.11
@@ -402,36 +585,85 @@ func new_day(day: int) -> void:
 			knots[i] = knot
 
 
-func describe(i: int) -> String:
-	var label: String = KIND_NAMES[kinds[i]]
-	if knots.has(i):
-		return label + " · 송진 옹이"
-	if branches[i] > 0:
-		return "%s · 가지 %d/%d" % [label, branches[i], MAX_BRANCHES]
-	return label + " · 가지가 자라는 중"
+func _regrow(i: int) -> void:
+	felled_day[i] = -1
+	branches[i] = MAX_BRANCHES
+	if stumps.has(i):
+		stumps[i].queue_free()
+		stumps.erase(i)
+	_set_visible(i, true)
+	_set_solid(i, true)
 
 
-func actions(i: int) -> Array[String]:
-	var out: Array[String] = ["좌클릭  가지 꺾기"]
-	if knots.has(i):
-		out.append("E  송진 받기 (리듬)")
-	elif kinds[i] == Kind.PINE:
-		out.append("E  흔들어 솔방울 받기" if shaken_day[i] != world.state.day_number() else "오늘은 솔방울이 다 떨어졌어요")
+## 저장한 상태로 되돌린다: 벤 나무는 그루터기만, 덜 꺾인 가지 수.
+func apply_saved(felled: Dictionary, branch_left: Dictionary) -> void:
+	for key in felled:
+		var i := int(key)
+		if i < 0 or i >= kinds.size():
+			continue
+		felled_day[i] = int(felled[key])
+		_set_visible(i, false)
+		_set_solid(i, false)
+		_make_stump(i)
+	for key in branch_left:
+		var i := int(key)
+		if i >= 0 and i < kinds.size():
+			branches[i] = clampi(int(branch_left[key]), 0, MAX_BRANCHES)
+
+
+func saved_felled() -> Dictionary:
+	var out := {}
+	for i in kinds.size():
+		if felled_day[i] >= 0:
+			out[str(i)] = felled_day[i]
 	return out
 
 
-## 좌클릭. 꺾은 재료의 보상 사전을 돌려준다.
-func harvest(i: int) -> Dictionary:
-	if branches[i] <= 0:
-		return {}
-	branches[i] -= 1
-	match kinds[i]:
-		Kind.PINE:
-			return {"branch": 1, "resin": 1} if rng.randf() < 0.12 else {"branch": 1}
-		Kind.MAPLE:
-			return {"branch": 1, "berry": 1} if rng.randf() < 0.3 else {"branch": 1}
-		_:
-			return {"branch": 2} if rng.randf() < 0.5 else {"branch": 1}
+## 베는 중이거나 쓰러져 누운(아직 자르지 않은) 나무
+func saved_cutting() -> Dictionary:
+	var out := {}
+	for i in cutting:
+		var node: Node = cutting[i]
+		if not is_instance_valid(node) or node.phase >= 5:
+			continue
+		out[str(i)] = {"hits": node.hp_max - node.hp, "down": node.phase > 0, "split": node.split_hits}
+	return out
+
+
+## 저장이나 LAN 호스트가 알려 준 대로 베던 나무를 되살린다. 쓰러진 나무는 바로 누운 모습이 된다.
+func apply_cutting(d: Dictionary) -> void:
+	restoring = true
+	for key in d:
+		var i := int(key)
+		var info: Variant = d[key]
+		if i < 0 or i >= kinds.size() or felled_day[i] >= 0 or not info is Dictionary:
+			continue
+		var from := positions[i] + Vector3(1, 0, 0)
+		var down := bool(info.get("down", false))
+		var hits := clampi(int(info.get("hits", 0)), 0, 20)
+		var k := 0
+		while k < 20 and (hits > 0 or down):
+			chop(i, from)
+			hits -= 1
+			k += 1
+			if cutting.has(i) and cutting[i].phase > 0:
+				break
+		if down and cutting.has(i):
+			var node: Node = cutting[i]
+			for step in 3000:
+				if node.phase >= 4:
+					break
+				node._process(1.0 / 60.0)
+			node.split_hits = clampi(int(info.get("split", 0)), 0, node.split_need - 1)
+	restoring = false
+
+
+func saved_branches() -> Dictionary:
+	var out := {}
+	for i in kinds.size():
+		if branches[i] < MAX_BRANCHES:
+			out[str(i)] = branches[i]
+	return out
 
 
 func has_knot(i: int) -> bool:
@@ -446,7 +678,7 @@ func take_knot(i: int) -> void:
 
 
 func can_shake(i: int) -> bool:
-	return kinds[i] == Kind.PINE and not knots.has(i) and shaken_day[i] != world.state.day_number()
+	return kinds[i] == Kind.PINE and standing(i) and not knots.has(i) and shaken_day[i] != world.state.day_number()
 
 
 func mark_shaken(i: int) -> void:

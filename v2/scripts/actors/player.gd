@@ -1,57 +1,70 @@
 extends CharacterBody3D
-## 1인칭 이동과 손에 든 도구. 오른손에는 불씨를 담은 등불, 왼손에는 손도끼(또는 잠자리채, 낚싯대).
+## 1인칭 이동, 양손(hands.gd), 왼쪽 허리에 찬 불씨 등불.
+## 도구 칸: 1 맨손(자동) 2 도끼 3 곡괭이 4 창 5 횃불 6 화승총. 맨손 칸에서는 1.6처럼 대상에 맞는 도구를 저절로 꺼내 쓴다.
 
-const WALK := 4.2
+const WALK := 4.3
 const RUN := 7.0
 const WADE := 2.6
+const SWIM := 2.3
 const JUMP := 5.2
 const GRAVITY := 16.0
-const REACH := 4.0
-const HIT_COOLDOWN := 0.42
+const REACH := 3.3
 const EYE := 1.62
+const SLOTS := ["hand", "axe", "pickaxe", "spear", "torch", "gun"]
+const SLOT_LABELS := ["맨손", "돌도끼", "돌곡괭이", "돌창", "횃불", "화승총"]
+const BELT := Vector3(-0.3, 0.95, -0.26)
 
 var world: Node
 var head: Node3D
 var camera: Camera3D
 var ray: RayCast3D
 var view: Node3D
+var hands: Node3D
+var collider: CollisionShape3D
+var belt: Node3D
 var lantern_rig: Node3D
 var lantern: OmniLight3D
 var lantern_core: MeshInstance3D
 var core_mat: StandardMaterial3D
 var glass_mat: StandardMaterial3D
 var lantern_flame: GPUParticles3D
-var tool_rig: Node3D
-var tools := {}
-var tool := "hatchet"
+var held := "hand"
 var cooldown := 0.0
 var busy := false
+var vehicle: Node = null
+var vehicle_yaw := 0.0
 var t := 0.0
 var bob := 0.0
 var step_phase := 0.0
-var swing_t := 0.0
 var sway := Vector2.ZERO
 var land_dip := 0.0
 var was_on_floor := true
 var mouse_sensitivity := 0.0025
 var base_fov := 75.0
+var shake := 0.0
+var pendulum := Vector2.ZERO
+var pendulum_v := Vector2.ZERO
+var last_velocity := Vector3.ZERO
+var swimming := false
+var focus_target: Variant = null
 
 
 func _ready() -> void:
-	var col := CollisionShape3D.new()
+	add_to_group("player")
+	collider = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35
 	cap.height = 1.75
-	col.shape = cap
-	col.position.y = 0.875
-	add_child(col)
+	collider.shape = cap
+	collider.position.y = 0.875
+	add_child(collider)
 	head = Node3D.new()
 	head.position.y = EYE
 	add_child(head)
 	camera = Camera3D.new()
 	camera.fov = base_fov
-	camera.near = 0.05
-	camera.far = 260
+	camera.near = 0.04
+	camera.far = 900.0
 	head.add_child(camera)
 	ray = RayCast3D.new()
 	ray.target_position = Vector3(0, 0, -REACH)
@@ -59,8 +72,10 @@ func _ready() -> void:
 	camera.add_child(ray)
 	view = Node3D.new()
 	camera.add_child(view)
+	hands = Node3D.new()
+	hands.set_script(load("res://scripts/actors/hands.gd"))
+	view.add_child(hands)
 	_build_lantern()
-	_build_tools()
 
 
 func _no_shadow(n: Node) -> void:
@@ -80,26 +95,42 @@ func _piece(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot: Vector
 	return m
 
 
+## 허리띠 고리에 매단 등불. 걸을 때 흔들리고, 내려다보면 보인다.
 func _build_lantern() -> void:
+	belt = Node3D.new()
+	belt.position = BELT
+	add_child(belt)
+	var strap := BoxMesh.new()
+	strap.size = Vector3(0.02, 0.1, 0.02)
+	var leather := StandardMaterial3D.new()
+	leather.albedo_color = Color(0.32, 0.22, 0.14)
+	leather.roughness = 0.9
+	_piece(belt, strap, leather, Vector3(0, -0.05, 0))
 	lantern_rig = Node3D.new()
-	lantern_rig.position = Vector3(0.34, -0.36, -0.62)
-	view.add_child(lantern_rig)
+	lantern_rig.position = Vector3(0, -0.2, 0)
+	belt.add_child(lantern_rig)
 	var iron := StandardMaterial3D.new()
 	iron.albedo_color = Color(0.16, 0.14, 0.13)
 	iron.metallic = 0.7
 	iron.roughness = 0.45
+	# 위에서 내려다봐도 유리 속 불씨가 보이도록 뚜껑은 작게, 윗테는 고리로 둔다.
 	var cap := CylinderMesh.new()
-	cap.top_radius = 0.02
-	cap.bottom_radius = 0.075
-	cap.height = 0.06
+	cap.top_radius = 0.012
+	cap.bottom_radius = 0.034
+	cap.height = 0.05
 	cap.radial_segments = 8
-	_piece(lantern_rig, cap, iron, Vector3(0, 0.115, 0))
+	_piece(lantern_rig, cap, iron, Vector3(0, 0.1, 0))
+	var rim := TorusMesh.new()
+	rim.inner_radius = 0.056
+	rim.outer_radius = 0.07
+	rim.rings = 16
+	rim.ring_segments = 4
+	_piece(lantern_rig, rim, iron, Vector3(0, 0.078, 0))
 	var plate := CylinderMesh.new()
 	plate.top_radius = 0.07
 	plate.bottom_radius = 0.075
 	plate.height = 0.02
 	plate.radial_segments = 8
-	_piece(lantern_rig, plate, iron, Vector3(0, 0.08, 0))
 	_piece(lantern_rig, plate, iron, Vector3(0, -0.08, 0))
 	var post := CylinderMesh.new()
 	post.top_radius = 0.006
@@ -109,12 +140,12 @@ func _build_lantern() -> void:
 		var a := float(i) / 4.0 * TAU + PI / 4.0
 		_piece(lantern_rig, post, iron, Vector3(cos(a) * 0.065, 0, sin(a) * 0.065))
 	var ring := TorusMesh.new()
-	ring.inner_radius = 0.035
-	ring.outer_radius = 0.045
-	_piece(lantern_rig, ring, iron, Vector3(0, 0.17, 0), Vector3(PI * 0.5, 0, 0))
+	ring.inner_radius = 0.025
+	ring.outer_radius = 0.034
+	_piece(lantern_rig, ring, iron, Vector3(0, 0.16, 0), Vector3(PI * 0.5, 0, 0))
 	glass_mat = StandardMaterial3D.new()
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_mat.albedo_color = Color(1.0, 0.75, 0.45, 0.22)
+	glass_mat.albedo_color = Color(1.0, 0.75, 0.45, 0.3)
 	glass_mat.emission_enabled = true
 	glass_mat.emission = Color(1.0, 0.55, 0.2)
 	glass_mat.roughness = 0.1
@@ -128,8 +159,8 @@ func _build_lantern() -> void:
 	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	core_mat.albedo_color = Color(1.0, 0.7, 0.3)
 	var core := SphereMesh.new()
-	core.radius = 0.022
-	core.height = 0.05
+	core.radius = 0.026
+	core.height = 0.056
 	lantern_core = _piece(lantern_rig, core, core_mat, Vector3(0, -0.02, 0))
 	lantern_flame = Fx.flame(0.08)
 	lantern_flame.amount = 16
@@ -140,173 +171,198 @@ func _build_lantern() -> void:
 	lantern.light_color = Color(1.0, 0.66, 0.32)
 	lantern.shadow_enabled = true
 	lantern.shadow_bias = 0.08
-	lantern.omni_attenuation = 1.2
-	lantern.position = Vector3(0, 0.0, 0.0)
+	lantern.omni_attenuation = 1.1
+	lantern.position = Vector3(0.06, 0.12, -0.08)
 	lantern_rig.add_child(lantern)
-	_no_shadow(lantern_rig)
+	_no_shadow(belt)
 
 
-func _build_tools() -> void:
-	tool_rig = Node3D.new()
-	tool_rig.position = Vector3(-0.36, -0.34, -0.55)
-	view.add_child(tool_rig)
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.45, 0.3, 0.18)
-	wood.roughness = 0.8
-	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color(0.55, 0.56, 0.58)
-	steel.metallic = 0.8
-	steel.roughness = 0.35
-	var handle := CylinderMesh.new()
-	handle.top_radius = 0.016
-	handle.bottom_radius = 0.02
-	handle.height = 0.42
-	var hatchet := Node3D.new()
-	_piece(hatchet, handle, wood, Vector3(0, 0, 0))
-	var blade := BoxMesh.new()
-	blade.size = Vector3(0.025, 0.09, 0.13)
-	_piece(hatchet, blade, steel, Vector3(0, 0.17, -0.06))
-	hatchet.rotation = Vector3(0.35, 0, 0.25)
-	tool_rig.add_child(hatchet)
-	tools["hatchet"] = hatchet
-	var net := Node3D.new()
-	var long_handle := CylinderMesh.new()
-	long_handle.top_radius = 0.012
-	long_handle.bottom_radius = 0.016
-	long_handle.height = 0.7
-	_piece(net, long_handle, wood, Vector3(0, 0.12, 0))
-	var hoop := TorusMesh.new()
-	hoop.inner_radius = 0.12
-	hoop.outer_radius = 0.135
-	_piece(net, hoop, wood, Vector3(0, 0.6, 0), Vector3(0, 0, PI * 0.5))
-	var mesh_mat := StandardMaterial3D.new()
-	mesh_mat.albedo_color = Color(0.95, 0.92, 0.85, 0.45)
-	mesh_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mesh_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var bag := SphereMesh.new()
-	bag.radius = 0.12
-	bag.height = 0.3
-	_piece(net, bag, mesh_mat, Vector3(-0.08, 0.6, 0), Vector3(0, 0, PI * 0.5))
-	net.rotation = Vector3(0.5, 0, 0.3)
-	net.visible = false
-	tool_rig.add_child(net)
-	tools["net"] = net
-	var rod := Node3D.new()
-	var pole := CylinderMesh.new()
-	pole.top_radius = 0.006
-	pole.bottom_radius = 0.018
-	pole.height = 1.3
-	_piece(rod, pole, wood, Vector3(0, 0.55, 0))
-	var reel := CylinderMesh.new()
-	reel.top_radius = 0.035
-	reel.bottom_radius = 0.035
-	reel.height = 0.03
-	_piece(rod, reel, steel, Vector3(0.03, 0.05, 0), Vector3(0, 0, PI * 0.5))
-	var tip := Node3D.new()
-	tip.name = "Tip"
-	tip.position = Vector3(0, 1.2, 0)
-	rod.add_child(tip)
-	rod.rotation = Vector3(-0.9, 0, 0.2)
-	rod.visible = false
-	tool_rig.add_child(rod)
-	tools["rod"] = rod
-	_no_shadow(tool_rig)
+# ── 도구 칸 ──────────────────────────────────────────
+
+func owns(slot: String) -> bool:
+	var s: SurvivalState = world.state
+	match slot:
+		"hand":
+			return true
+		"spear":
+			return s.count("spear") > 0
+		"torch":
+			return s.count("torch") > 0 or s.torch_time > 0.0
+	return s.has_tool(slot)
 
 
-func set_tool(tool_name: String) -> void:
-	tool = tool_name
-	for k in tools:
-		tools[k].visible = k == tool_name
+func select(slot: String) -> void:
+	if not owns(slot) or vehicle != null:
+		if slot != "hand" and world.state != null:
+			world.state.note("%s이(가) 없습니다. 제작 창({craft})에서 만들어 보세요" % SLOT_LABELS[SLOTS.find(slot)])
+		return
+	if held == slot:
+		return
+	held = slot
+	hands.set_held(slot)
+	if world.sound != null:
+		world.sound.play("equip", -8.0, 0.08)
+	if slot == "torch" and world.state.torch_time <= 0.0:
+		world.light_torch()
+	hands.torch_lit = world.state.torch_time > 0.0
 
 
-func rod_tip() -> Vector3:
-	return tools["rod"].get_node("Tip").global_position
+func cycle(dir: int) -> void:
+	var i := SLOTS.find(held)
+	for k in SLOTS.size():
+		i = posmod(i + dir, SLOTS.size())
+		if owns(SLOTS[i]):
+			select(SLOTS[i])
+			return
 
 
-func swing() -> void:
-	swing_t = 1.0
+## 나무를 도끼로 벨 수 있는지(도끼를 들었거나, 맨손 칸에서 도끼를 가졌을 때)
+func held_auto_axe() -> bool:
+	return held == "axe" or (held == "hand" and world.state.has_tool("axe"))
 
+
+func held_auto(tool: String) -> bool:
+	return held == tool or (held == "hand" and world.state.has_tool(tool))
+
+
+# ── 입력 ─────────────────────────────────────────────
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not busy:
-		rotate_y(-event.relative.x * mouse_sensitivity)
-		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * mouse_sensitivity, -1.45, 1.45)
+		_look(event.relative.x * mouse_sensitivity, event.relative.y * mouse_sensitivity)
 		sway += Vector2(event.relative.x, event.relative.y) * 0.0006
 
 
+func _look(dx: float, dy: float) -> void:
+	if Settings.invert_y:
+		dy = -dy
+	rotate_y(-dx)
+	camera.rotation.x = clampf(camera.rotation.x - dy, -1.45, 1.45)
+
+
 func in_water() -> bool:
-	return global_position.y < world.terrain.WATER_Y - 0.15
+	return global_position.y < TerrainField.WATER_Y - 0.15 and world.terrain.is_water(global_position.x, global_position.z)
 
 
 func deep_water() -> bool:
-	return global_position.y < world.terrain.WATER_Y - 1.0
+	return global_position.y < TerrainField.WATER_Y - 1.05 and world.terrain.is_water(global_position.x, global_position.z)
 
 
 func _physics_process(delta: float) -> void:
 	t += delta
 	cooldown = maxf(0.0, cooldown - delta)
 	var state: SurvivalState = world.state
-	var input := Vector2.ZERO
 	var can_move: bool = not state.dead and world.playing and not busy and not world.menu_open()
+	# 타이틀과 사망 화면에서는 손을 내린다.
+	view.visible = world.playing and not state.dead
+	if can_move and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or (can_move and Input.get_connected_joypads().size() > 0):
+		var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+		if look.length() > 0.0:
+			_look(look.x * 2.6 * Settings.pad_sensitivity * delta, look.y * 2.0 * Settings.pad_sensitivity * delta)
+	if vehicle != null:
+		_ride(delta)
+		_update_lantern(state, delta)
+		return
+	var input := Vector2.ZERO
 	if can_move:
-		if Input.is_physical_key_pressed(KEY_W): input.y -= 1
-		if Input.is_physical_key_pressed(KEY_S): input.y += 1
-		if Input.is_physical_key_pressed(KEY_A): input.x -= 1
-		if Input.is_physical_key_pressed(KEY_D): input.x += 1
-	input = input.normalized()
+		input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var wading := in_water()
-	var running := input.length() > 0 and Input.is_physical_key_pressed(KEY_SHIFT) and not wading
+	swimming = deep_water()
+	var running := input.length() > 0.1 and Input.is_action_pressed("run") and not wading and can_move
 	state.running = running
-	state.drenched = deep_water()
+	state.drenched = swimming
 	var dir := transform.basis * Vector3(input.x, 0, input.y)
-	var speed := WADE if wading else (RUN if running else WALK)
-	var accel := 12.0 if is_on_floor() else 3.0
+	var speed := SWIM if swimming else (WADE if wading else (RUN if running else WALK))
+	var accel := 12.0 if is_on_floor() or swimming else 3.0
 	velocity.x = move_toward(velocity.x, dir.x * speed, accel * speed * delta)
 	velocity.z = move_toward(velocity.z, dir.z * speed, accel * speed * delta)
-	if is_on_floor():
-		if can_move and Input.is_physical_key_pressed(KEY_SPACE):
+	if swimming:
+		var float_y := TerrainField.WATER_Y - 1.3
+		velocity.y = move_toward(velocity.y, clampf((float_y - global_position.y) * 3.0, -2.0, 2.0), 10.0 * delta)
+		if can_move and Input.is_action_pressed("jump"):
+			velocity.y = 1.5
+	elif is_on_floor():
+		if can_move and Input.is_action_just_pressed("jump"):
 			velocity.y = JUMP
+			if world.sound != null:
+				world.sound.play("jump", -12.0, 0.1)
 	else:
 		velocity.y -= GRAVITY * delta
+	last_velocity = velocity
 	move_and_slide()
 	var floor_y: float = world.terrain.height_at(global_position.x, global_position.z)
 	if global_position.y < floor_y - 0.5:
 		global_position.y = floor_y + 0.1
-	if not world.terrain.inside(global_position.x, global_position.z, 4.0):
-		global_position.x = clampf(global_position.x, -TerrainField.HALF + 4.0, TerrainField.HALF - 4.0)
-		global_position.z = clampf(global_position.z, -TerrainField.HALF + 4.0, TerrainField.HALF - 4.0)
+	if not world.terrain.inside(global_position.x, global_position.z, 24.0):
+		global_position.x = clampf(global_position.x, -TerrainField.HALF + 24.0, TerrainField.HALF - 24.0)
+		global_position.z = clampf(global_position.z, -TerrainField.HALF + 24.0, TerrainField.HALF - 24.0)
 	if is_on_floor() and not was_on_floor:
 		land_dip = 0.08
 		if world.sound != null:
-			world.sound.play("step", -6.0, 0.1)
+			world.sound.play(surface_step(), -4.0, 0.1)
 	was_on_floor = is_on_floor()
 	_animate(delta, Vector2(velocity.x, velocity.z).length(), running, wading)
-	_update_lantern(state)
+	hands.look_down = clampf((-camera.rotation.x - 0.55) / 0.45, 0.0, 1.0)
+	_update_lantern(state, delta)
+
+
+## 발밑 바닥에 맞는 발소리
+func surface_step() -> String:
+	var p := global_position
+	if in_water():
+		return "step_water"
+	var terrain: TerrainField = world.terrain
+	if terrain.desert_at(p.x, p.z) > 0.5:
+		return "step_sand"
+	if terrain.high_at(p.x, p.z) > 0.5 or terrain.normal_at(p.x, p.z).y < 0.8:
+		return "step_stone"
+	if terrain.forest_at(p.x, p.z) > 0.45:
+		return "step_leaves"
+	return "step_grass"
 
 
 func _animate(delta: float, speed: float, running: bool, wading: bool) -> void:
-	var moving := speed > 0.5 and is_on_floor()
+	var moving := speed > 0.5 and (is_on_floor() or swimming)
 	if moving:
 		var before := step_phase
-		step_phase += delta * speed * 1.45
+		step_phase += delta * speed * (1.45 if not swimming else 0.8)
 		if floor(before / PI) != floor(step_phase / PI) and world.sound != null:
-			world.sound.play("splash" if wading else "step", -14.0 if wading else -9.0, 0.15)
+			if swimming:
+				world.sound.play("swim", -10.0, 0.15)
+			else:
+				world.sound.play(surface_step(), -9.0 if not running else -6.0, 0.15)
 	bob = lerpf(bob, 1.0 if moving else 0.0, minf(1.0, delta * 8.0))
 	land_dip = maxf(0.0, land_dip - delta * 0.4)
 	var amp := 0.045 if running else 0.03
+	if swimming:
+		amp = 0.02
 	head.position = Vector3(cos(step_phase * 0.5) * amp * 0.6 * bob, EYE + absf(sin(step_phase)) * amp * bob - land_dip, 0)
-	camera.fov = lerpf(camera.fov, base_fov + (6.0 if running else 0.0), minf(1.0, delta * 6.0))
+	var zoom := 0.0
+	if hands.aiming and held == "gun":
+		zoom = -22.0
+	camera.fov = lerpf(camera.fov, base_fov + (6.0 if running else 0.0) + zoom, minf(1.0, delta * 8.0))
 	sway = sway.lerp(Vector2.ZERO, minf(1.0, delta * 6.0))
-	view.position = Vector3(-sway.x * 0.6, sway.y * 0.6 + sin(step_phase) * 0.012 * bob, 0)
+	view.position = Vector3(-sway.x * 0.6, sway.y * 0.6, 0)
 	view.rotation = Vector3(0, 0, sway.x * 0.8)
-	lantern_rig.rotation = Vector3(sin(step_phase * 0.5) * 0.06 * bob, 0, sin(step_phase) * 0.05 * bob - sway.x * 1.5)
-	swing_t = maxf(0.0, swing_t - delta * 4.0)
-	var s := sin(swing_t * PI)
-	tool_rig.rotation = Vector3(-s * 1.3, s * 0.3, s * 0.4)
-	tool_rig.position = Vector3(-0.36 + s * 0.12, -0.34 + s * 0.05, -0.55 - s * 0.15)
+	hands.step = step_phase
+	hands.bob = bob
+	# 카메라 흔들림(나무가 쓰러질 때, 총을 쏠 때)
+	shake = maxf(0.0, shake - delta * 2.2)
+	camera.h_offset = (sin(t * 47.0) + sin(t * 31.0) * 0.6) * 0.03 * shake * shake
+	camera.v_offset = (sin(t * 53.0) + sin(t * 23.0) * 0.5) * 0.03 * shake * shake
 
 
-func _update_lantern(state: SurvivalState) -> void:
+func _update_lantern(state: SurvivalState, delta: float) -> void:
+	# 진자: 몸이 가속하면 반대로 기울었다가 되돌아온다.
+	var local_acc := (transform.basis.inverse() * (velocity - last_velocity)) / maxf(delta, 0.001)
+	pendulum_v += Vector2(local_acc.z * 0.02, -local_acc.x * 0.02) * delta
+	pendulum_v += -pendulum * 30.0 * delta
+	pendulum_v *= exp(-2.2 * delta)
+	pendulum += pendulum_v * delta
+	pendulum = pendulum.limit_length(0.6)
+	var walk_swing := sin(step_phase) * 0.12 * bob
+	lantern_rig.rotation = Vector3(pendulum.x + walk_swing * 0.4, 0, pendulum.y + walk_swing)
+	lantern_rig.position = Vector3(0, -0.2, 0)
 	var e := minf(1.0, state.ember / SurvivalState.BASE_EMBER_MAX)
 	var flicker := 1.0 + 0.06 * sin(t * 9.0) + 0.04 * sin(t * 21.0) + 0.03 * sin(t * 3.3)
 	if state.ember_out():
@@ -318,16 +374,65 @@ func _update_lantern(state: SurvivalState) -> void:
 		lantern_flame.emitting = false
 	else:
 		lantern.light_color = Color(1.0, 0.52 + 0.18 * e, 0.26 + 0.1 * e)
-		lantern.light_energy = (0.7 + 1.7 * e) * flicker
+		lantern.light_energy = (0.8 + 1.8 * e) * flicker
 		core_mat.albedo_color = Color(1.0, 0.5 + 0.35 * e, 0.2 + 0.2 * e) * (1.2 + e)
 		glass_mat.emission_energy_multiplier = (0.3 + 1.2 * e) * flicker
 		lantern_flame.emitting = true
 		lantern_flame.amount_ratio = 0.3 + 0.7 * e
 	lantern.omni_range = state.light_radius()
 	lantern_core.scale = Vector3.ONE * (0.6 + 0.8 * e)
+	hands.torch_lit = state.torch_time > 0.0
+	if held == "torch" and state.torch_time <= 0.0:
+		if state.count("torch") > 0:
+			world.light_torch()
+		else:
+			select("hand")
 
 
-## 조준한 대상(나무, 동물, 모닥불, 봉화대, 제단, 균열)을 돌려준다.
+# ── 탈것 ─────────────────────────────────────────────
+
+func enter_vehicle(v: Node) -> void:
+	vehicle = v
+	vehicle_yaw = v.global_rotation.y
+	# 앉으면 탈것의 앞을 보게 한다(그 뒤로는 마우스로 둘러볼 수 있다).
+	rotation.y = v.global_rotation.y
+	camera.rotation.x = -0.12
+	collider.disabled = true
+	velocity = Vector3.ZERO
+	hands.driving = true
+	held = "hand"
+	hands.set_held("hand")
+
+
+func exit_vehicle(at: Vector3) -> void:
+	vehicle = null
+	collider.disabled = false
+	belt.position = BELT
+	hands.driving = false
+	global_position = at
+	velocity = Vector3.ZERO
+
+
+func _ride(delta: float) -> void:
+	var yaw: float = vehicle.global_rotation.y
+	rotate_y(wrapf(yaw - vehicle_yaw, -PI, PI))
+	vehicle_yaw = yaw
+	global_position = vehicle.seat_position()
+	head.position = Vector3(0, EYE * 0.72, 0)
+	# 앉으면 허리띠도 함께 내려가 등불이 무릎 옆에 온다.
+	belt.position = BELT - Vector3(0, EYE * 0.28, 0)
+	camera.fov = lerpf(camera.fov, base_fov + clampf(vehicle.speed() * 0.25, 0.0, 12.0), minf(1.0, delta * 3.0))
+	shake = maxf(shake, vehicle.rumble())
+	shake = maxf(0.0, shake - delta * 2.2)
+	camera.h_offset = sin(t * 47.0) * 0.02 * shake
+	camera.v_offset = sin(t * 53.0) * 0.02 * shake
+	hands.step = 0.0
+	hands.bob = 0.0
+
+
+# ── 조준 ─────────────────────────────────────────────
+
+## 조준한 물체(나무, 동물, 모닥불, 봉화대, 제단, 작업대, 탈것). 없으면 null.
 func target() -> Node:
 	ray.force_raycast_update()
 	if not ray.is_colliding():
@@ -346,6 +451,14 @@ func target_distance() -> float:
 	return camera.global_position.distance_to(ray.get_collision_point())
 
 
+func aim_origin() -> Vector3:
+	return camera.global_position
+
+
+func aim_dir() -> Vector3:
+	return -camera.global_transform.basis.z
+
+
 ## 시선이 닿는 수면 위의 점. 낚시할 수 있는 곳이 없으면 null.
 func water_point() -> Variant:
 	var origin := camera.global_position
@@ -353,12 +466,11 @@ func water_point() -> Variant:
 	if dir.y > -0.02:
 		dir.y = -0.02
 		dir = dir.normalized()
-	var water_y: float = world.terrain.WATER_Y
-	var k := (water_y - origin.y) / dir.y
-	if k <= 0.0 or k > 11.0:
+	var k := (TerrainField.WATER_Y - origin.y) / dir.y
+	if k <= 0.0 or k > 12.0:
 		return null
 	var p := origin + dir * k
-	if world.terrain.height_at(p.x, p.z) > water_y - 0.4:
+	if not world.terrain.is_water(p.x, p.z) or world.terrain.height_at(p.x, p.z) > TerrainField.WATER_Y - 0.4:
 		return null
 	if ray.is_colliding() and target_distance() < k:
 		return null
@@ -372,3 +484,10 @@ func fire_spot() -> Vector3:
 	var p := global_position + fwd.normalized() * 1.6
 	p.y = world.terrain.height_at(p.x, p.z)
 	return p
+
+
+## 낚싯대 끝(미니게임 줄 그리기용). 오른손 앞쪽.
+func rod_tip() -> Vector3:
+	if hands != null and hands.fishing:
+		return hands.rod_tip()
+	return camera.global_transform * Vector3(0.25, 0.35, -1.6)

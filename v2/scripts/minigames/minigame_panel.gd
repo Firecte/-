@@ -97,21 +97,27 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## 창은 화면 아래에 붙인다. 위쪽에는 카메라가 바라보는 실제 대상(물가, 나무, 불, 균열)이 보인다.
 func panel_rect() -> Rect2:
 	if compact:
-		var w := 560.0
-		return Rect2((size.x - w) * 0.5, size.y - 330.0, w, 196.0)
-	var w2 := minf(860.0, size.x - 80.0)
-	var h := minf(520.0, size.y - 220.0)
-	return Rect2((size.x - w2) * 0.5, (size.y - h) * 0.5 - 40.0, w2, h)
+		var w := minf(600.0, size.x - 40.0)
+		return Rect2((size.x - w) * 0.5, size.y - 216.0, w, 198.0)
+	var w2 := minf(880.0, size.x - 40.0)
+	var h := minf(430.0, size.y - 200.0)
+	return Rect2((size.x - w2) * 0.5, size.y - h - 18.0, w2, h)
+
+
+## 카메라가 대상을 화면 위쪽에 두도록 아래로 숙이는 각도
+func focus_lift() -> float:
+	return 0.17 if compact else 0.4
 
 
 func _draw() -> void:
 	var r := panel_rect()
-	UiKit.panel(self, r, Color(0.04, 0.07, 0.09, 0.9), Color(1.0, 0.62, 0.28, 0.5), 18)
+	UiKit.panel(self, r, Color(0.04, 0.07, 0.09, 0.8), Color(1.0, 0.62, 0.28, 0.45), 18)
 	UiKit.text(self, title, r.position + Vector2(24, 40), 28, UiKit.TEXT, UiKit.title_font())
 	UiKit.text(self, help, r.position + Vector2(24, 68), 15, UiKit.DIM)
-	UiKit.text(self, "Esc 그만두기", r.position + Vector2(r.size.x - 110, 36), 14, UiKit.DIM)
+	UiKit.text(self, Controls.key_label("pause") + " 그만두기", r.position + Vector2(r.size.x - 110, 36), 14, UiKit.DIM)
 	var inner := Rect2(r.position + Vector2(24, 84), r.size - Vector2(48, 104))
 	draw_game(inner)
 	if finished:

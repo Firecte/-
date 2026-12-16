@@ -1,7 +1,11 @@
 extends SceneTree
 ## 화면 확인용 장면 캡처 (헤드리스가 아닌 실제 렌더링):
 ##   xvfb-run -a godot --path v2 --fixed-fps 60 --resolution 1280x720 --script res://tests/capture.gd -- <출력 폴더> [장면 이름...]
-## 소프트웨어 렌더링은 느리므로 --fixed-fps로 한 프레임을 1/60초로 고정해야 미니게임 장면이 제때 찍힌다.
+## 소프트웨어 렌더링은 느리므로 --fixed-fps로 한 프레임을 1/60초로 고정해야 움직이는 장면이 제때 찍힌다.
+## 장면 이름: title camp lantern chop forest lake desert hills car boat plane animals birds night rain sand
+##           fishing rhythm kiln catch dig gun craft bag map settings death ending
+
+const SEED := 20261216
 
 var out_dir := "user://shots"
 var only: Array = []
@@ -14,142 +18,368 @@ func _initialize() -> void:
 		out_dir = args[0]
 		only = args.slice(1)
 	DirAccess.make_dir_recursive_absolute(out_dir)
+	World.next_mode = ""
+	World.test_seed = SEED
+	# 내 저장·기록·설정은 건드리지 않는다.
+	SaveGame.path = "user://capture_save.json"
+	Records.path = "user://capture_records.json"
+	Settings.path = "user://capture_settings.cfg"
+	SaveGame.erase()
 	world = load("res://scenes/main.tscn").instantiate()
 	world.set_meta("skip_save", true)
 	root.add_child(world)
-	await frames(8)
+	while not world.built:
+		await process_frame
+	await frames(10)
 	if wants("title"):
 		await frames(30)
 		await shot("00_title")
+	world.menu.hide_all()
 	world.start_game(false)
-	world.state.inventory["branch"] = 6
-	world.state.inventory["resin"] = 2
-	world.state.inventory["tallow"] = 1
-	world.state.inventory["stone"] = 4
-	world.state.inventory["cooked"] = 1
-	if wants("day"):
-		await view(Vector3(0, 0, 6), 0.0, -0.08, 240.0, 85.0)
-		await shot("01_day_clearing")
+	Settings.show_tutorial = true
+	var s: SurvivalState = world.state
+	var plan: Dictionary = world.plan
+	var fire: Vector3 = plan["fire"]
+	if wants("camp"):
+		await look(Vector3(-1.0, 0, 9.0), fire + Vector3(0, 0.6, 0), 200.0)
+		await shot("01_camp_morning")
+	if wants("lantern"):
+		await look(Vector3(6.0, 0, 10.0), Vector3(6.0, 0, 18.0), SurvivalState.DAY_SECONDS + 120.0, 70.0)
+		world.player.camera.rotation.x = -0.95
+		await frames(12)
+		await shot("02_belt_lantern_night")
+	if wants("chop"):
+		await chop_scene()
 	if wants("forest"):
-		await view(Vector3(30, 0, 30), 2.4, -0.05, 300.0, 80.0)
-		await shot("02_day_forest")
-	if wants("pond"):
-		# 호수 북서쪽 언덕에서 해 질 녘 호수를 내려다본다.
-		var hill := TerrainField.POND + Vector2(-0.8, 0.6).normalized() * 17.0
-		var look := (TerrainField.POND - hill).normalized()
-		await view(Vector3(hill.x, 0, hill.y), atan2(-look.x, -look.y), -0.14, SurvivalState.DAY_SECONDS - 50.0, 70.0)
-		await shot("03_dusk_pond")
-	if wants("night"):
-		# 시작 모닥불(2.5, -2)을 바라본다.
-		await view(Vector3(-0.5, 0, 4.5), -0.43, -0.16, SurvivalState.DAY_SECONDS + 150.0, 90.0)
-		await shot("04_night_campfire")
-	if wants("weak"):
-		var spot := Vector3(40, 0, -30)
-		await view(spot, 1.0, -0.06, SurvivalState.DAY_SECONDS + 200.0, 12.0)
-		var fwd := Vector3(-sin(1.0), 0, -cos(1.0))
-		var side := Vector3(-fwd.z, 0, fwd.x)
+		var p := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) > 0.7, 80.0, 220.0)
+		await look(p, p + Vector3(30, 2, -10), 420.0)
+		await shot("06_deep_forest")
+	if wants("lake"):
+		var lake: Dictionary = world.terrain.lake_of_kind("big")
+		var c: Vector2 = lake["c"]
+		var shore := shore_of(lake, Vector2(1, 0.4))
+		# 가운데 섬에 가리지 않게 호수 건너편을 비스듬히 본다(섬은 화면 옆에 보인다).
+		var across := (c - Vector2(shore.x, shore.z)).normalized().rotated(0.55)
+		var far := Vector2(shore.x, shore.z) + across * float(lake["r"]) * 1.6
+		await look(shore, Vector3(far.x, TerrainField.WATER_Y + 2.0, far.y), 560.0)
+		await shot("07_big_lake")
+	if wants("desert"):
+		var beacon: Vector3 = plan["beacons"][1]
+		var from := find_spot(func(v: Vector3) -> bool: return world.terrain.desert_at(v.x, v.z) > 0.8, 18.0, 40.0, beacon)
+		await look(from, beacon + Vector3(0, 3.0, 0), 300.0)
+		await shot("08_desert_ruins")
+	if wants("hills"):
+		# 언덕 봉화대 뒤에 서서 야영지 쪽 아래 풍경을 내려다본다.
+		var hill: Vector3 = plan["beacons"][0]
+		var out := Vector3(-hill.x, 0, -hill.z).normalized()
+		var from2 := hill - out * 4.0
+		for dist: float in [9.0, 7.0, 5.0]:
+			var f := hill - out * dist
+			if world.terrain.height_at(f.x, f.z) > hill.y - 1.2:
+				from2 = f
+				break
+		await look(from2, hill + out * 160.0 + Vector3(0, -16, 0), 650.0)
+		await shot("09_hills_view")
+	if wants("car"):
+		var car := vehicle("car")
+		car.repaired = true
+		car._refresh_look()
+		var cp: Vector3 = car.global_position
+		await look(cp + car.global_transform.basis.x * 5.0 + car.global_transform.basis.z * 3.0, cp + Vector3(0, 0.6, 0), 300.0)
+		await shot("10_car")
+		world.player.global_position = cp + car.global_transform.basis.x * 2.0
+		world.use_vehicle(car)
+		await frames(5)
+		Input.action_press("move_forward")
+		await frames(80)
+		await shot("11_car_driving")
+		Input.action_release("move_forward")
+		world.exit_vehicle(true)
+		await frames(5)
+	if wants("boat"):
+		var boat := vehicle("boat")
+		boat.repaired = true
+		boat._refresh_look()
+		var dock: Dictionary = plan["boat"]
+		var shore2: Vector3 = dock["shore"]
+		var bp: Vector3 = boat.global_position
+		await look(shore2 + (shore2 - bp).normalized() * 4.0 + Vector3(2, 0, 0), bp + Vector3(0, 0.4, 0), 330.0)
+		await shot("12_boat_dock")
+		world.player.global_position = bp + Vector3(0, 0.5, 0)
+		world.use_vehicle(boat)
+		await frames(5)
+		Input.action_press("move_forward")
+		await frames(90)
+		await shot("12_boat_ride")
+		Input.action_release("move_forward")
+		world.exit_vehicle(true)
+		await frames(5)
+	if wants("plane"):
+		var plane := vehicle("plane")
+		plane.repaired = true
+		plane._refresh_look()
+		var pp: Vector3 = plane.global_position
+		await look(pp + plane.global_transform.basis.x * 7.0 + plane.global_transform.basis.z * 6.0, pp + Vector3(0, 1.0, 0), 360.0)
+		await shot("13_plane")
+		world.player.global_position = pp + plane.global_transform.basis.x * 2.0
+		world.use_vehicle(plane)
+		await frames(5)
+		plane.flying = true
+		plane.speed_v = 26.0
+		plane.global_position = Vector3(pp.x, world.terrain.height_at(pp.x, pp.z) + 55.0, pp.z)
+		world.chunks.build_near_now(plane.global_position, 260.0)
+		world.player.camera.rotation.x = -0.25
+		await frames(40)
+		await shot("14_plane_flight")
+		plane.flying = false
+		world.exit_vehicle(true)
+		await frames(5)
+	if wants("animals"):
+		var base := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) > 0.2 and world.terrain.forest_at(v.x, v.z) < 0.5 and world.terrain.normal_at(v.x, v.z).y > 0.95, 40.0, 120.0)
+		for a in world.animals.get_children():
+			a.queue_free()
+		await look(base, base + Vector3(0, 0.5, -8), 330.0)
+		var fwd := Vector3(0, 0, -1)
+		var kinds := ["rabbit", "deer", "boar"]
 		for i in 3:
-			var w := Node3D.new()
-			w.set_script(load("res://scripts/actors/frost_wraith.gd"))
-			w.world = world
-			world.wraiths.add_child(w)
-			var p: Vector3 = world.player.global_position + fwd * (5.0 + i * 1.5) + side * (float(i) - 1.0) * 2.2
-			p.y = world.terrain.height_at(p.x, p.z)
-			w.global_position = p
-			w.fade = 1.0
-		await frames(10)
-		await shot("05_night_weak_wraiths")
+			var at: Vector3 = base + fwd * (5.5 + i * 1.2) + Vector3((float(i) - 1.0) * 2.4, 0, 0)
+			at.y = world.terrain.height_at(at.x, at.z)
+			var an: Node = world.spawner.spawn_animal(kinds[i], at)
+			an.rotation.y = 0.9 * (float(i) - 1.0) + PI * 0.5
+			an.set_physics_process(false)
+		await frames(20)
+		await shot("15_animals")
+		for a in world.animals.get_children():
+			a.queue_free()
+	if wants("birds"):
+		var lake2: Dictionary = world.terrain.lake_of_kind("mid")
+		var shore3 := shore_of(lake2, Vector2(-1, 0.3))
+		var c2: Vector2 = lake2["c"]
+		var at2 := Vector3(c2.x, TerrainField.WATER_Y, c2.y).lerp(shore3, 0.75)
+		at2.y = TerrainField.WATER_Y
+		world.spawner._spawn_flock("duck", at2, 5)
+		var crows := shore3 + (shore3 - Vector3(c2.x, 0, c2.y)).normalized() * 12.0
+		world.spawner._spawn_flock("crow", Vector3(crows.x, world.terrain.height_at(crows.x, crows.z), crows.z), 6)
+		await look(shore3 + (shore3 - Vector3(c2.x, 0, c2.y)).normalized() * 6.0, at2 + Vector3(0, 0.5, 0), 380.0)
+		for f in world.birds.get_children():
+			if f.kind == "crow":
+				f.take_off(world.player_position())
+		await frames(60)
+		await shot("16_birds")
+	if wants("night"):
+		await look(Vector3(-2.0, 0, 9.0), fire + Vector3(0, 0.8, 0), SurvivalState.DAY_SECONDS + 200.0, 60.0)
 		for w in world.wraiths.get_children():
 			w.queue_free()
-	if wants("beacon"):
-		var b: Node3D = world.beacons.get_child(0)
-		b.ignite()
-		var bp: Vector3 = b.global_position
-		var from := bp + Vector3(9, 0, 9)
-		var yaw := atan2(from.x - bp.x, from.z - bp.z)
-		await view(from, yaw, 0.05, SurvivalState.DAY_SECONDS + 260.0, 70.0)
-		await shot("06_night_beacon")
-	if wants("altar"):
-		await view(Vector3(-2.5, 0, -1.5), 0.9, -0.25, 400.0, 80.0)
-		await shot("07_altar")
-	if wants("animals"):
-		var a: Node3D = world.animals.get_child(0)
-		var d: Node3D = null
-		for x in world.animals.get_children():
-			if x.kind == "deer":
-				d = x
-				break
-		var base := Vector3(60, 0, 60)
-		a.global_position = Vector3(base.x - 1.0, world.terrain.height_at(base.x - 1, base.z - 4), base.z - 4)
-		d.global_position = Vector3(base.x + 1.6, world.terrain.height_at(base.x + 1.6, base.z - 6), base.z - 6)
-		a.set_physics_process(false)
-		d.set_physics_process(false)
-		await view(base, 0.0, -0.12, 300.0, 80.0)
-		await shot("08_animals")
-		a.set_physics_process(true)
-		d.set_physics_process(true)
-	if wants("moths"):
-		var patch: Node3D = world.moth_patches.get_child(0)
-		var pp: Vector3 = patch.global_position
-		await view(pp + Vector3(0, 0, 4), 0.0, -0.2, SurvivalState.DAY_SECONDS + 100.0, 80.0)
-		for i in 3:
-			patch.spawn_timer = 0.0
-			await frames(3)
+		var fw: Node = world.spawner.spawn_wraith("frost", fire + Vector3(-9, 0, -6))
+		var aw: Node = world.spawner.spawn_wraith("ash", fire + Vector3(7, 0, -9))
+		fw.fade = 1.0
+		aw.fade = 1.0
+		await frames(30)
+		await shot("17_night_wraiths")
+		for w in world.wraiths.get_children():
+			w.queue_free()
+	if wants("rain"):
+		world.weather.forced = {"storm": 1.0}
+		world.weather.rain = 1.0
+		world.weather.storm = 1.0
+		var p2 := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) > 0.3, 30.0, 90.0)
+		await look(p2, p2 + Vector3(10, 1, -20), SurvivalState.DAY_SECONDS + 80.0, 70.0)
+		await frames(30)
+		await shot("18_storm")
+		world.weather.forced = {}
+		world.weather.rain = 0.0
+		world.weather.storm = 0.0
+	if wants("sand"):
+		world.weather.forced = {"gale": 1.0}
+		var dc: Vector2 = world.terrain.desert_c
+		var p3 := Vector3(dc.x, 0, dc.y)
+		await look(p3, p3 + Vector3(20, 2, -10), 420.0)
+		world.weather.sand = 1.0
 		await frames(40)
-		await shot("09_moths")
+		await shot("19_sandstorm")
+		world.weather.forced = {}
+		world.weather.sand = 0.0
+		await frames(5)
 	for kind in ["fishing", "rhythm", "kiln", "catch", "dig"]:
-		if not wants(kind):
+		if wants(kind):
+			await minigame(kind)
+	if wants("gun"):
+		s.tools["gun"] = true
+		s.add("powder", 4)
+		s.add("bullet", 4)
+		world.interact.gun_loaded = true
+		await look(Vector3(-1.0, 0, 12.0), Vector3(6.0, 6.0, -30.0), 260.0)
+		world.player.select("gun")
+		world.player.hands.aiming = true
+		await frames(30)
+		await shot("25_gun_aim")
+		world.player.hands.aiming = false
+		world.player.select("hand")
+	for name in ["craft", "bag", "map", "settings"]:
+		if not wants(name):
 			continue
-		world.state.inventory["branch"] = 6
-		if kind == "fishing":
-			var shore := find_shore()
-			var to_pond := (TerrainField.POND - Vector2(shore.x, shore.z)).normalized()
-			await view(shore, atan2(-to_pond.x, -to_pond.y), -0.3, 250.0, 80.0)
-		else:
-			await view(Vector3(0, 0, 6), 0.0, -0.08, 250.0, 80.0)
-		world.open_minigame(kind, null)
-		var p: Control = world.active_minigame
-		if kind == "rhythm":
+		match name:
+			"craft":
+				s.add("branch", 3)
+				s.add("rock", 3)
+				s.add("fiber", 2)
+				world.menu.show_craft(false)
+			"bag":
+				world.menu.show_inventory()
+			"map":
+				world.fog.fill(Color(1, 1, 1))
+				world.fog_dirty = true
+				world.menu.show_map()
+			"settings":
+				world.menu.show_settings("pause")
+		await frames(8)
+		await shot("3%d_%s" % [["craft", "bag", "map", "settings"].find(name), name])
+		world.menu.resume()
+		await frames(3)
+	if wants("death"):
+		s.die("불씨가 완전히 꺼졌습니다")
+		await frames(10)
+		await shot("40_death")
+		world.respawn()
+		await frames(5)
+	if wants("ending"):
+		s.beacons_lit = 3
+		world._on_ending()
+		await frames(10)
+		await shot("41_ending")
+	quit()
+
+
+# ── 나무 베기 ────────────────────────────────────────
+
+func chop_scene() -> void:
+	var s: SurvivalState = world.state
+	var forest: Node = world.forest
+	var best := -1
+	var bd := 1e9
+	for i in forest.positions.size():
+		if not forest.standing(i) or forest.kinds[i] != 1:
+			continue
+		var d: float = forest.positions[i].distance_to(Vector3(0, 0, 0))
+		var n: Vector3 = world.terrain.normal_at(forest.positions[i].x, forest.positions[i].z)
+		if d < bd and d > 30.0 and n.y > 0.97:
+			bd = d
+			best = i
+	var tp: Vector3 = forest.positions[best]
+	s.tools["axe"] = true
+	world.player.select("axe")
+	await look(tp + Vector3(1.7, 0, 0.9), tp + Vector3(0, 0.9, 0), 300.0)
+	for k in 2:
+		world.player.cooldown = 0.0
+		world.interact.refresh()
+		world.interact.primary()
+		await frames(18)
+	await frames(6)
+	await shot("03_chop_notch")
+	for k in 8:
+		if not forest.cutting.has(best) or forest.cutting[best].phase != 0:
+			break
+		world.player.cooldown = 0.0
+		world.interact.refresh()
+		world.interact.primary()
+		await frames(18)
+	var node: Node = forest.cutting[best]
+	var side := Vector3(-node.fall_dir.z, 0, node.fall_dir.x)
+	var watch: Vector3 = tp + side * 11.0 + node.fall_dir * 3.0
+	await look(watch, tp + node.fall_dir * 3.0 + Vector3(0, 2.4, 0), 300.0, 80.0, 4)
+	while node.phase < 2 or node.theta < 0.55:
+		await frames(1)
+	await shot("04_chop_falling")
+	while node.phase < 4:
+		await frames(4)
+	await frames(30)
+	world.player.select("hand")
+	var mid: Vector3 = tp + node.fall_dir * node.height() * 0.62
+	await look(mid + side * 5.5 - node.fall_dir * 1.0, mid + Vector3(0, -0.9, 0), 300.0, 80.0, 8)
+	await shot("05_chop_fallen_drops")
+
+
+# ── 미니게임 ─────────────────────────────────────────
+
+func minigame(kind: String) -> void:
+	var s: SurvivalState = world.state
+	s.inventory["branch"] = 8
+	for id in ["rod", "net", "knife", "basket", "shovel"]:
+		s.tools[id] = true
+	var target: Node = null
+	var fire: Vector3 = world.plan["fire"]
+	match kind:
+		"fishing":
+			var lake: Dictionary = world.terrain.lake_of_kind("pond")
+			var c: Vector2 = lake["c"]
+			var shore := shore_of(lake, Vector2(-0.8, 0.6))
+			await look(shore, Vector3(c.x, TerrainField.WATER_Y, c.y), 250.0)
+			world.player.camera.rotation.x = -0.35
+			await frames(4)
+		"rhythm", "catch":
+			var forest: Node = world.forest
+			var want := 0 if kind == "catch" else -1
+			var best := -1
+			var bd := 1e9
+			for i in forest.positions.size():
+				if not forest.standing(i) or (want >= 0 and forest.kinds[i] != want):
+					continue
+				var d: float = forest.positions[i].distance_to(Vector3(0, 0, 10))
+				if d < bd and d > 12.0:
+					bd = d
+					best = i
+			var tp: Vector3 = forest.positions[best]
+			await look(tp + Vector3(2.2, 0, 1.4), tp + Vector3(0, 1.4, 0), 260.0)
+			world.interact.refresh()
+			target = world.interact.aim.get("node", null)
+			if target == null:
+				target = find_tree_body(best)
+		"kiln":
+			await look(fire + Vector3(0.4, 0, 3.0), fire, 260.0)
+			for f in world.fires.get_children():
+				target = f
+				break
+		"dig":
+			var site: Node3D = world.dig_sites.get_child(0)
+			await look(site.global_position + Vector3(0.5, 0, 2.6), site.global_position, 260.0)
+			target = site
+	world.open_minigame(kind, target)
+	var p: Control = world.active_minigame
+	if p == null:
+		print("minigame did not open: ", kind)
+		return
+	match kind:
+		"rhythm":
 			await frames(150)
-		elif kind == "kiln":
+		"kiln":
 			await frames(30)
 			p.model.temp = 0.66
 			p.model.in_zone = 4.6
 			p.model.scorch = 0.12
 			p.pump = 1.0
 			await frames(2)
-		elif kind == "catch":
+		"catch":
 			await frames(150)
-		elif kind == "dig":
+		"dig":
 			for i in [6, 12, 13, 18]:
 				p.model.dig(i)
 				p.reveal[i] = 0.0
 			await frames(20)
-		elif kind == "fishing":
-			await frames(60)
-		await shot("10_" + kind)
-		world.close_minigame({})
-		await frames(3)
-	if wants("shop"):
-		world.open_shop()
-		await frames(5)
-		await shot("11_shop")
-		world.menu.resume()
-	if wants("bag"):
-		world.menu.show_inventory()
-		await frames(5)
-		await shot("12_bag")
-		world.menu.resume()
-	if wants("ash"):
-		world.state.ash_timer = 28.0
-		await view(Vector3(50, 0, 50), 0.5, -0.1, SurvivalState.DAY_SECONDS + 300.0, 0.0)
-		await shot("13_ash")
-	if wants("death"):
-		world.state.die("불씨가 완전히 꺼졌습니다")
-		await frames(10)
-		await shot("14_death")
-	quit()
+		"fishing":
+			await frames(70)
+	await shot("2%d_%s" % [["fishing", "rhythm", "kiln", "catch", "dig"].find(kind), kind])
+	world.close_minigame({})
+	await frames(4)
 
+
+func find_tree_body(i: int) -> Node:
+	for b in get_nodes_in_group("tree_body"):
+		if b.index == i:
+			return b
+	return null
+
+
+# ── 도움 함수 ────────────────────────────────────────
 
 func wants(name: String) -> bool:
 	return only.is_empty() or only.has(name)
@@ -160,29 +390,56 @@ func frames(n: int) -> void:
 		await process_frame
 
 
-func view(pos: Vector3, yaw: float, pitch: float, clock: float, ember: float) -> void:
+func vehicle(kind: String) -> Node:
+	for v in world.vehicles.get_children():
+		if v.kind == kind:
+			return v
+	return null
+
+
+## pos에 서서 target을 바라본다. 주변 지형과 풀을 미리 만들어 둔다.
+func look(pos: Vector3, target: Vector3, clock: float, ember: float = 80.0, wait := 24) -> void:
 	var p: CharacterBody3D = world.player
-	p.global_position = Vector3(pos.x, world.terrain.height_at(pos.x, pos.z) + 0.1, pos.z)
+	var y: float = world.terrain.height_at(pos.x, pos.z)
+	if world.terrain.is_water(pos.x, pos.z):
+		y = maxf(y, TerrainField.WATER_Y)
+	p.global_position = Vector3(pos.x, y + 0.1, pos.z)
 	p.velocity = Vector3.ZERO
-	p.rotation.y = yaw
-	p.camera.rotation.x = pitch
+	world.chunks.focus = p.global_position
+	world.chunks.build_near_now(p.global_position, 220.0)
+	world.scatter.show_now(p.global_position)
 	world.state.clock = clock
 	world.state.ember = ember
 	world.state.dead = false
-	await frames(24)
+	await frames(2)
+	var eye: Vector3 = p.camera.global_position
+	var to := target - eye
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.camera.rotation.x = atan2(to.y, Vector2(to.x, to.z).length())
+	await frames(wait)
 
 
-## 호수 가장자리에서 물을 내려다볼 수 있는 곳.
-func find_shore() -> Vector3:
-	var c := TerrainField.POND
-	var dir := Vector2(-0.8, 0.6).normalized()
-	for i in 200:
-		var d := float(i) * 0.25
-		var q := c + dir * d
-		if world.terrain.height_at(q.x, q.y) > TerrainField.WATER_Y + 0.5:
-			var spot := q + dir * 1.5
+## 조건을 만족하는 땅 한 점 (center 둘레 min_r~max_r)
+func find_spot(accept: Callable, min_r: float, max_r: float, center := Vector3.ZERO) -> Vector3:
+	var r := RandomNumberGenerator.new()
+	r.seed = 77
+	var p: Vector3 = world.terrain.random_land(r, Vector2(center.x, center.z), min_r, max_r, accept, 400)
+	if p == Vector3.INF:
+		return center + Vector3(min_r, 0, 0)
+	return p
+
+
+## 호수 가장자리의 마른 땅 (dir 쪽)
+func shore_of(lake: Dictionary, dir: Vector2) -> Vector3:
+	var c: Vector2 = lake["c"]
+	var d := dir.normalized()
+	var start: float = float(lake["r"]) * 0.5
+	for i in 400:
+		var q := c + d * (start + float(i) * 0.5)
+		if world.terrain.height_at(q.x, q.y) > TerrainField.WATER_Y + 0.4:
+			var spot := q + d * 2.0
 			return Vector3(spot.x, 0, spot.y)
-	return Vector3(c.x + 8.0, 0, c.y)
+	return Vector3(c.x + float(lake["r"]) + 6.0, 0, c.y)
 
 
 func shot(name: String) -> void:

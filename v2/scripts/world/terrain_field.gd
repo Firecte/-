@@ -1,41 +1,264 @@
 class_name TerrainField
 extends RefCounted
-## 블록이 아닌 매끈한 높이 지형. 1.x의 복셀 대신 각진 저폴리 숲과 호수를 만든다.
+## 2.1 지형. 1km × 1km 땅에 숲, 풀밭, 호수와 섬, 사막과 오아시스, 바위 언덕이 있다.
+## 시드마다 호수와 사막, 언덕의 자리가 달라진다. 높이는 2m 격자에 한 번 계산해 두고
+## 걷기·배치·렌더링·충돌이 모두 같은 격자를 쓴다. (격자 계산은 여러 스레드로 나눈다)
 
-const SIZE := 256
-const HALF := SIZE / 2
-const WATER_Y := -3.8
+const SIZE := 1024
+const HALF := 512
 const STEP := 2
-## 출발지 가까이에 낚시를 배울 작은 못을 판다.
-const POND := Vector2(17.0, -15.0)
+const N := SIZE / STEP + 1
+const WATER_Y := -3.8
+const START_CLEAR := 22.0
+const CHUNK := 64
+const CHUNKS := SIZE / CHUNK
 
+var seed_value := 4589
+var rng := RandomNumberGenerator.new()
 var noise := FastNoiseLite.new()
 var detail := FastNoiseLite.new()
+var ridge := FastNoiseLite.new()
+var dunes := FastNoiseLite.new()
+var wobble := FastNoiseLite.new()
+var woods := FastNoiseLite.new()
+## 호수: {"c": Vector2, "r": float, "depth": float, "kind": String, "island": Vector2, "island_r": float}
+var lakes: Array[Dictionary] = []
+var desert_c := Vector2.ZERO
+var desert_r := 190.0
+var high_c := Vector2.ZERO
+var high_r := 170.0
+var heights := PackedFloat32Array()
+var desert_map := PackedFloat32Array()
+var high_map := PackedFloat32Array()
+var wood_map := PackedFloat32Array()
+var grid_ready := false
+var _rows: Array = []
+var _mutex := Mutex.new()
 
 
-func _init(seed_value: int = 4589) -> void:
-	noise.seed = seed_value
+func _init(seed_in: int = 4589) -> void:
+	seed_value = seed_in
+	rng.seed = seed_in
+	noise.seed = seed_in
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.012
-	noise.fractal_octaves = 3
-	detail.seed = seed_value + 17
+	noise.frequency = 0.0075
+	noise.fractal_octaves = 4
+	detail.seed = seed_in + 17
 	detail.frequency = 0.08
+	ridge.seed = seed_in + 31
+	ridge.frequency = 0.011
+	ridge.fractal_octaves = 3
+	dunes.seed = seed_in + 47
+	dunes.frequency = 0.022
+	dunes.fractal_octaves = 2
+	wobble.seed = seed_in + 59
+	wobble.frequency = 0.012
+	woods.seed = seed_in + 73
+	woods.frequency = 0.014
+	woods.fractal_octaves = 2
+	_plan_layout()
 
 
+# ── 배치 계획 ────────────────────────────────────────
+
+func _polar(a: float, r: float) -> Vector2:
+	return Vector2(cos(a), sin(a)) * r
+
+
+func _plan_layout() -> void:
+	var a0 := rng.randf() * TAU
+	desert_c = _polar(a0, rng.randf_range(300.0, 335.0))
+	desert_r = rng.randf_range(175.0, 200.0)
+	high_c = _polar(a0 + PI + rng.randf_range(-0.5, 0.5), rng.randf_range(290.0, 330.0))
+	high_r = rng.randf_range(160.0, 185.0)
+	# 출발지 옆 작은 못: 처음 낚시를 배우는 곳 (제단 반대쪽)
+	_add_lake(_polar(rng.randf_range(-0.9, 0.3), 27.0), 10.5, 2.6, "pond")
+	# 섬이 있는 큰 호수: 세 번째 봉화대가 섬에 선다
+	var big_a := a0 + PI * 0.5 * (1.0 if rng.randf() < 0.5 else -1.0) + rng.randf_range(-0.3, 0.3)
+	var big := _add_lake(_polar(big_a, rng.randf_range(205.0, 235.0)), rng.randf_range(64.0, 74.0), 6.5, "big")
+	var ia := rng.randf() * TAU
+	big["island"] = big["c"] + _polar(ia, big["r"] * 0.32)
+	big["island_r"] = 13.0
+	# 수상비행기가 떠 있는 호수
+	var mid_a := big_a + PI * rng.randf_range(0.7, 1.0)
+	for k in 20:
+		var c := _polar(mid_a + rng.randf_range(-0.4, 0.4), rng.randf_range(150.0, 230.0))
+		if _lake_room(c, 46.0) and c.distance_to(desert_c) > desert_r + 50.0:
+			_add_lake(c, rng.randf_range(40.0, 46.0), 4.5, "mid")
+			break
+	# 사막 오아시스
+	_add_lake(desert_c + _polar(rng.randf() * TAU, 30.0), 16.0, 2.4, "oasis")
+	# 작은 못 몇 개
+	var extra := 0
+	for k in 60:
+		if extra >= 3:
+			break
+		var c := _polar(rng.randf() * TAU, rng.randf_range(90.0, 420.0))
+		var r := rng.randf_range(12.0, 20.0)
+		if not _lake_room(c, r) or c.distance_to(desert_c) < desert_r + 20.0 or c.distance_to(high_c) < high_r * 0.6:
+			continue
+		_add_lake(c, r, 2.8, "pond")
+		extra += 1
+
+
+func _add_lake(c: Vector2, r: float, depth: float, kind: String) -> Dictionary:
+	var lake := {"c": c, "r": r, "depth": depth, "kind": kind, "island": Vector2.ZERO, "island_r": 0.0, "id": lakes.size()}
+	lakes.append(lake)
+	return lake
+
+
+func _lake_room(c: Vector2, r: float) -> bool:
+	if c.length() < START_CLEAR + r + 18.0 or maxf(absf(c.x), absf(c.y)) > HALF - 70.0 - r:
+		return false
+	for l in lakes:
+		if c.distance_to(l["c"]) < r + float(l["r"]) + 45.0:
+			return false
+	return true
+
+
+func lake_of_kind(kind: String) -> Dictionary:
+	for l in lakes:
+		if l["kind"] == kind:
+			return l
+	return {}
+
+
+# ── 높이 ─────────────────────────────────────────────
+
+## 해석적 높이와 생물군 무게. x=높이, y=사막, z=바위 언덕, w=숲.
+func sample(x: float, z: float) -> Vector4:
+	var p := Vector2(x, z)
+	var w := wobble.get_noise_2d(x, z)
+	var desert := 1.0 - smoothstep(desert_r * 0.68, desert_r * 1.04, p.distance_to(desert_c) + w * 46.0)
+	var high := 1.0 - smoothstep(high_r * 0.5, high_r, p.distance_to(high_c) + w * 40.0)
+	var h := noise.get_noise_2d(x, z) * 13.0 + detail.get_noise_2d(x, z) * 0.7 + 2.0
+	if high > 0.0:
+		var r := 1.0 - absf(ridge.get_noise_2d(x, z))
+		h += high * (r * r * r * 46.0 + 4.0)
+	if desert > 0.0:
+		var dn := 1.0 - absf(dunes.get_noise_2d(x * 1.15, z * 0.5))
+		var sand := 2.5 + dn * dn * 5.5 + noise.get_noise_2d(x, z) * 3.0
+		h = lerpf(h, sand, desert)
+	# 호수 밖의 땅은 물 위에 둔다 (물이 없는 웅덩이가 생기지 않게)
+	h = maxf(h, WATER_Y + 0.9 + 0.3 * detail.get_noise_2d(x * 0.5, z * 0.5))
+	# 출발지 빈터
+	var d0 := p.length()
+	h = lerpf(1.0, h, smoothstep(8.0, START_CLEAR + 12.0, d0))
+	for lake in lakes:
+		var c: Vector2 = lake["c"]
+		var r: float = lake["r"]
+		var dl := p.distance_to(c)
+		if dl > r * 2.3 + 10.0:
+			continue
+		var ang := atan2(z - c.y, x - c.x)
+		var rr := r * (1.0 + 0.16 * wobble.get_noise_2d(cos(ang) * 60.0 + float(lake["id"]) * 211.0, sin(ang) * 60.0))
+		var dn := dl / rr
+		var shore := 1.0 - smoothstep(0.86, 2.0, dn)
+		h = lerpf(h, minf(h, WATER_Y + 1.0), shore)
+		var bowl := 1.0 - smoothstep(0.22, 1.0, dn)
+		h = lerpf(h, minf(h, WATER_Y - float(lake["depth"])), bowl)
+		if float(lake["island_r"]) > 0.0:
+			var di := p.distance_to(lake["island"])
+			var ir: float = lake["island_r"]
+			var top := WATER_Y + 1.6 + 2.6 * (1.0 - smoothstep(0.0, ir, di))
+			h = lerpf(h, maxf(h, top), 1.0 - smoothstep(ir * 0.85, ir * 1.45, di))
+	var edge := maxf(absf(x), absf(z))
+	h += smoothstep(HALF - 52.0, HALF - 4.0, edge) * 48.0
+	var forest := smoothstep(-0.28, 0.3, woods.get_noise_2d(x, z)) * (1.0 - desert) * (1.0 - high * 0.55)
+	return Vector4(h, desert, high, forest)
+
+
+func height_raw(x: float, z: float) -> float:
+	return sample(x, z).x
+
+
+## 격자를 여러 스레드로 나눠 계산한다. 끝나면 height_at이 격자를 쓴다.
+func build_grid() -> void:
+	_rows.resize(N)
+	var task := WorkerThreadPool.add_group_task(_grid_row, N, -1, true, "terrain grid")
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	heights = PackedFloat32Array()
+	desert_map = PackedFloat32Array()
+	high_map = PackedFloat32Array()
+	wood_map = PackedFloat32Array()
+	for zi in N:
+		var row: Array = _rows[zi]
+		heights.append_array(row[0])
+		desert_map.append_array(row[1])
+		high_map.append_array(row[2])
+		wood_map.append_array(row[3])
+	_rows.clear()
+	grid_ready = true
+
+
+func _grid_row(zi: int) -> void:
+	var hs := PackedFloat32Array()
+	var ds := PackedFloat32Array()
+	var gs := PackedFloat32Array()
+	var ws := PackedFloat32Array()
+	hs.resize(N)
+	ds.resize(N)
+	gs.resize(N)
+	ws.resize(N)
+	var z := float(zi * STEP - HALF)
+	for xi in N:
+		var s := sample(float(xi * STEP - HALF), z)
+		hs[xi] = s.x
+		ds[xi] = s.y
+		gs[xi] = s.z
+		ws[xi] = s.w
+	_mutex.lock()
+	_rows[zi] = [hs, ds, gs, ws]
+	_mutex.unlock()
+
+
+func _grid_index(x: float, z: float) -> Vector3:
+	var gx := clampf((x + HALF) / STEP, 0.0, N - 1.001)
+	var gz := clampf((z + HALF) / STEP, 0.0, N - 1.001)
+	var ix := int(gx)
+	var iz := int(gz)
+	return Vector3(iz * N + ix, gx - ix, gz - iz)
+
+
+## 렌더링 메시와 같은 대각선으로 나눈 삼각형 위의 높이.
 func height_at(x: float, z: float) -> float:
-	var h := noise.get_noise_2d(x, z) * 16.0 + detail.get_noise_2d(x, z) * 0.8
-	# 출발지 주변은 평평한 빈터로 만든다.
-	var calm := smoothstep(6.0, 22.0, Vector2(x, z).length())
-	h = lerpf(1.0, h, calm)
-	# 호수: 둘레 땅을 물가 높이로 완만하게 낮춘 뒤 가운데를 그릇처럼 판다.
-	# 비탈을 35° 안팎으로 두어 물에 빠져도 걸어 나올 수 있다. (낮추기만 하고 높이지는 않는다)
-	var d := Vector2(x, z).distance_to(POND)
-	var shore := 1.0 - smoothstep(9.0, 24.0, d)
-	h = lerpf(h, minf(h, WATER_Y + 1.2), shore)
-	var bowl := 1.0 - smoothstep(2.5, 11.0, d)
-	h = lerpf(h, minf(h, WATER_Y - 2.6), bowl)
-	var rim := smoothstep(HALF - 24.0, HALF - 2.0, maxf(absf(x), absf(z)))
-	return h + rim * 18.0
+	if not grid_ready:
+		return height_raw(x, z)
+	var g := _grid_index(x, z)
+	var i := int(g.x)
+	var fx := g.y
+	var fz := g.z
+	if fx + fz <= 1.0:
+		var h00 := heights[i]
+		return h00 + (heights[i + 1] - h00) * fx + (heights[i + N] - h00) * fz
+	var h11 := heights[i + N + 1]
+	return h11 + (heights[i + N] - h11) * (1.0 - fx) + (heights[i + 1] - h11) * (1.0 - fz)
+
+
+func _bilinear(arr: PackedFloat32Array, x: float, z: float) -> float:
+	var g := _grid_index(x, z)
+	var i := int(g.x)
+	var top := lerpf(arr[i], arr[i + 1], g.y)
+	var bottom := lerpf(arr[i + N], arr[i + N + 1], g.y)
+	return lerpf(top, bottom, g.z)
+
+
+func desert_at(x: float, z: float) -> float:
+	return _bilinear(desert_map, x, z) if grid_ready else sample(x, z).y
+
+
+func high_at(x: float, z: float) -> float:
+	return _bilinear(high_map, x, z) if grid_ready else sample(x, z).z
+
+
+func forest_at(x: float, z: float) -> float:
+	return _bilinear(wood_map, x, z) if grid_ready else sample(x, z).w
+
+
+func normal_at(x: float, z: float) -> Vector3:
+	var hx := height_at(x + 1.0, z) - height_at(x - 1.0, z)
+	var hz := height_at(x, z + 1.0) - height_at(x, z - 1.0)
+	return Vector3(-hx, 2.0, -hz).normalized()
 
 
 func inside(x: float, z: float, margin: float = 6.0) -> bool:
@@ -46,86 +269,187 @@ func is_water(x: float, z: float) -> bool:
 	return height_at(x, z) < WATER_Y
 
 
-func build_mesh() -> ArrayMesh:
-	var n := SIZE / STEP + 1
-	var heights := PackedFloat32Array()
-	heights.resize(n * n)
-	for zi in n:
-		for xi in n:
-			heights[zi * n + xi] = height_at(xi * STEP - HALF, zi * STEP - HALF)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for zi in n - 1:
-		for xi in n - 1:
-			var x0 := float(xi * STEP - HALF)
-			var z0 := float(zi * STEP - HALF)
-			var a := Vector3(x0, heights[zi * n + xi], z0)
-			var b := Vector3(x0 + STEP, heights[zi * n + xi + 1], z0)
-			var c := Vector3(x0, heights[(zi + 1) * n + xi], z0 + STEP)
-			var d := Vector3(x0 + STEP, heights[(zi + 1) * n + xi + 1], z0 + STEP)
-			_tri(st, a, b, c)
-			_tri(st, b, d, c)
-	return st.commit()
+func lake_at(x: float, z: float) -> Dictionary:
+	var p := Vector2(x, z)
+	for l in lakes:
+		if p.distance_to(l["c"]) < float(l["r"]) * 1.5:
+			return l
+	return {}
 
 
-func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+## 이름이 붙은 장소. 지도와 알림에 쓴다.
+func region_name(x: float, z: float) -> String:
+	if is_water(x, z):
+		return "호수"
+	if desert_at(x, z) > 0.5:
+		return "붉은 모래 사막"
+	if high_at(x, z) > 0.5:
+		return "바위 언덕"
+	if Vector2(x, z).length() < 40.0:
+		return "불씨 야영지"
+	if forest_at(x, z) > 0.45:
+		return "깊은 숲"
+	return "풀밭"
+
+
+# ── 색 ───────────────────────────────────────────────
+
+func ground_color(h: float, up: float, desert: float, high: float, forest: float, salt: float) -> Color:
+	var jitter := fmod(absf(sin(salt * 12.9898) * 43758.5), 1.0)
+	var moss := Color(0.25, 0.35, 0.19)
+	var meadow := Color(0.43, 0.45, 0.23)
+	var dry := Color(0.5, 0.46, 0.28)
+	var c := meadow.lerp(dry, clampf(jitter * 0.6 - 0.15, 0.0, 1.0))
+	c = c.lerp(moss, clampf(forest * 1.3, 0.0, 1.0))
+	c = c.lerp(Color(0.21, 0.28, 0.17), clampf(forest - 0.6, 0.0, 1.0) * 1.2)
+	var sand := Color(0.78, 0.6, 0.38).lerp(Color(0.86, 0.7, 0.46), jitter)
+	c = c.lerp(sand, smoothstep(0.25, 0.75, desert))
+	var stone := Color(0.47, 0.45, 0.42).lerp(Color(0.38, 0.37, 0.36), jitter)
+	c = c.lerp(stone, smoothstep(0.3, 0.9, high) * clampf((h - 4.0) / 10.0, 0.0, 1.0))
+	if h > 26.0:
+		c = c.lerp(Color(0.86, 0.88, 0.9), smoothstep(26.0, 34.0, h) * clampf(up * 1.4 - 0.4, 0.0, 1.0))
+	if h < WATER_Y + 0.8:
+		c = c.lerp(Color(0.56, 0.5, 0.37), clampf((WATER_Y + 0.8 - h) / 0.8, 0.0, 1.0))
+	if h < WATER_Y - 0.4:
+		c = c.lerp(Color(0.33, 0.33, 0.27), clampf((WATER_Y - 0.4 - h) / 2.0, 0.0, 1.0))
+	c = c.lerp(stone, clampf((0.8 - up) * 4.0, 0.0, 1.0) * (1.0 - desert * 0.7))
+	return c.lightened(jitter * 0.035)
+
+
+# ── 메시와 충돌 ──────────────────────────────────────
+
+## 한 덩어리(64m)의 평면 음영 메시 배열. cells는 한 변의 칸 수(32면 2m, 8이면 8m 간격).
+## skirt가 참이면 가장자리에 아래로 내린 띠를 둘러 고운 덩어리와 만나는 틈을 가린다.
+func chunk_arrays(cx: int, cz: int, cells: int, skirt: bool = false) -> Array:
+	var per := CHUNK / STEP
+	var stride := per / cells
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var total := cells * cells * 6 + (cells * 4 * 6 if skirt else 0)
+	verts.resize(total)
+	norms.resize(total)
+	cols.resize(total)
+	var k := 0
+	var x_base := cx * per
+	var z_base := cz * per
+	for j in cells:
+		for i in cells:
+			var xi := x_base + i * stride
+			var zi := z_base + j * stride
+			var a := _vert(xi, zi)
+			var b := _vert(xi + stride, zi)
+			var c := _vert(xi, zi + stride)
+			var d := _vert(xi + stride, zi + stride)
+			k = _tri(verts, norms, cols, k, a, b, c, xi, zi)
+			k = _tri(verts, norms, cols, k, b, d, c, xi + stride, zi + stride)
+	if skirt:
+		var drop := Vector3(0, -4.0, 0)
+		for s in cells:
+			var edges := [
+				[_vert(x_base + s * stride, z_base), _vert(x_base + (s + 1) * stride, z_base)],
+				[_vert(x_base + per, z_base + s * stride), _vert(x_base + per, z_base + (s + 1) * stride)],
+				[_vert(x_base + (s + 1) * stride, z_base + per), _vert(x_base + s * stride, z_base + per)],
+				[_vert(x_base, z_base + (s + 1) * stride), _vert(x_base, z_base + s * stride)],
+			]
+			for e in edges:
+				var p0: Vector3 = e[0]
+				var p1: Vector3 = e[1]
+				var col := ground_color(p0.y, 1.0, 0.0, 0.0, 0.5, p0.x)
+				var quad := [p0, p1, p1 + drop, p0, p1 + drop, p0 + drop]
+				for q in 6:
+					verts[k] = quad[q]
+					norms[k] = Vector3.UP
+					cols[k] = col
+					k += 1
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_COLOR] = cols
+	return arr
+
+
+func _vert(xi: int, zi: int) -> Vector3:
+	return Vector3(xi * STEP - HALF, heights[zi * N + xi], zi * STEP - HALF)
+
+
+func _tri(verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, k: int,
+		a: Vector3, b: Vector3, c: Vector3, xi: int, zi: int) -> int:
 	var n := (c - a).cross(b - a).normalized()
 	if n.y < 0.0:
 		n = -n
-	var col := _ground_color((a.y + b.y + c.y) / 3.0, n.y, a.x * 0.37 + a.z * 0.71)
-	st.set_color(col)
-	st.set_normal(n)
-	st.add_vertex(a)
-	st.set_color(col)
-	st.set_normal(n)
-	st.add_vertex(b)
-	st.set_color(col)
-	st.set_normal(n)
-	st.add_vertex(c)
-
-
-func _ground_color(h: float, up: float, salt: float) -> Color:
-	var moss := Color(0.26, 0.36, 0.2)
-	var meadow := Color(0.4, 0.42, 0.22)
-	var ash := Color(0.36, 0.3, 0.26)
-	var rock := Color(0.44, 0.42, 0.4)
-	var sand := Color(0.52, 0.46, 0.34)
-	var jitter := fmod(absf(sin(salt * 12.9898) * 43758.5), 1.0)
-	var c := moss.lerp(meadow, jitter * 0.5)
-	c = c.lerp(ash, clampf((h - 7.0) / 9.0, 0.0, 1.0))
-	if h < WATER_Y + 0.9:
-		c = c.lerp(sand, clampf((WATER_Y + 0.9 - h) / 0.9, 0.0, 1.0))
-	c = c.lerp(rock, clampf((0.82 - up) * 4.0, 0.0, 1.0))
-	return c.lightened(jitter * 0.04)
+	var idx := mini(zi, N - 1) * N + mini(xi, N - 1)
+	var col := ground_color((a.y + b.y + c.y) / 3.0, n.y, desert_map[idx], high_map[idx], wood_map[idx], a.x * 0.37 + a.z * 0.71)
+	verts[k] = a
+	verts[k + 1] = b
+	verts[k + 2] = c
+	for q in 3:
+		norms[k + q] = n
+		cols[k + q] = col
+	return k + 3
 
 
 func build_shape() -> HeightMapShape3D:
 	var shape := HeightMapShape3D.new()
-	var n := SIZE + 1
-	shape.map_width = n
-	shape.map_depth = n
-	var data := PackedFloat32Array()
-	data.resize(n * n)
-	for zi in n:
-		for xi in n:
-			data[zi * n + xi] = height_at(xi - HALF, zi - HALF)
-	shape.map_data = data
+	shape.map_width = N
+	shape.map_depth = N
+	shape.map_data = heights
 	return shape
 
 
-## 산마루. 봉화대를 세울 곳으로 구역마다 가장 높은 지점을 찾는다.
-func high_points(count: int, min_radius: float, max_radius: float) -> Array[Vector3]:
-	var out: Array[Vector3] = []
-	for k in count:
-		var best := Vector3(0, -1000, 0)
-		var a0 := float(k) / count * TAU
-		for s in 220:
-			var a := a0 + (float(s % 20) / 20.0) * (TAU / count) * 0.8
-			var r := lerpf(min_radius, max_radius, float(s / 20) / 11.0)
-			var x := cos(a) * r
-			var z := sin(a) * r
-			var h := height_at(x, z)
-			if h > best.y:
-				best = Vector3(x, h, z)
-		out.append(best)
-	return out
+## 지도 그림: 1칸 = 2m. 높이에 따라 언덕 그늘을 넣는다.
+func map_image(px: int = 512) -> Image:
+	var img := Image.create(px, px, false, Image.FORMAT_RGB8)
+	var scale := float(SIZE) / px
+	for y in px:
+		for x in px:
+			var wx := -HALF + (x + 0.5) * scale
+			var wz := -HALF + (y + 0.5) * scale
+			var h := height_at(wx, wz)
+			var col: Color
+			if h < WATER_Y:
+				var deep := clampf((WATER_Y - h) / 6.0, 0.0, 1.0)
+				col = Color(0.36, 0.6, 0.66).lerp(Color(0.12, 0.3, 0.42), deep)
+			else:
+				var hx := height_at(wx + 2.0, wz) - height_at(wx - 2.0, wz)
+				var hz := height_at(wx, wz + 2.0) - height_at(wx, wz - 2.0)
+				var shade := clampf(1.0 - (hx + hz) * 0.12, 0.6, 1.25)
+				col = ground_color(h, 1.0, desert_at(wx, wz), high_at(wx, wz), forest_at(wx, wz), wx * 0.37 + wz * 0.71)
+				col = Color(col.r * shade, col.g * shade, col.b * shade)
+			img.set_pixel(x, y, col)
+	return img
+
+
+# ── 배치 도우미 ──────────────────────────────────────
+
+## 조건에 맞는 마른 땅. 실패하면 Vector3.INF
+func random_land(r: RandomNumberGenerator, center: Vector2, min_r: float, max_r: float, accept: Callable = Callable(), tries: int = 60) -> Vector3:
+	for k in tries:
+		var p := center + _polar(r.randf() * TAU, r.randf_range(min_r, max_r))
+		if not inside(p.x, p.y, 40.0):
+			continue
+		var h := height_at(p.x, p.y)
+		if h < WATER_Y + 0.5:
+			continue
+		var v := Vector3(p.x, h, p.y)
+		if accept.is_valid() and not accept.call(v):
+			continue
+		return v
+	return Vector3.INF
+
+
+## 고리 안에서 가장 높은 곳. 사막과 물은 피한다.
+func highest_in_ring(min_r: float, max_r: float, avoid_desert: bool = true) -> Vector3:
+	var best := Vector3(0, -1000, 0)
+	for s in 900:
+		var a := float(s) / 900.0 * TAU * 7.0
+		var r := lerpf(min_r, max_r, fmod(float(s) * 0.6180339, 1.0))
+		var x := cos(a) * r
+		var z := sin(a) * r
+		if avoid_desert and desert_at(x, z) > 0.2:
+			continue
+		var h := height_at(x, z)
+		if h > best.y and normal_at(x, z).y > 0.8:
+			best = Vector3(x, h, z)
+	return best

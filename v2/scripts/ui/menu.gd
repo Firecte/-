@@ -1,18 +1,36 @@
 extends Control
-## 타이틀, 일시정지, 설정, 가방, 불지기 제단(상점), 사망 화면.
+## 메뉴 화면: 타이틀(이어하기·새로 시작 확인·LAN·기록), 일시정지, 설정(화면·소리·조작·게임),
+## 가방, 제작, 지도, 불지기 제단(상점), 사망, 엔딩.
 
 var world: Node
 var screens := {}
 var current := ""
-var theme_built: Theme
 var shop_list: VBoxContainer
 var shop_stones: Label
 var shop_msg: Label
 var bag_grid: GridContainer
 var bag_info: Label
+var craft_list: VBoxContainer
+var craft_msg: Label
+var craft_head: Label
+var craft_bench := false
 var death_reason: Label
 var death_stats: Label
+var ending_stats: Label
 var continue_button: Button
+var records_label: Label
+var title_help: Label
+var pause_net: Label
+var pause_host: Button
+var confirm_text: Label
+var confirm_yes: Callable
+var confirm_back := "title"
+var lan_status: Label
+var lan_ip: LineEdit
+var map_view: Control
+var settings_back := "pause"
+var bind_buttons := {}
+var waiting_bind := ""
 var t := 0.0
 
 
@@ -23,17 +41,90 @@ class IconView extends Control:
 		UiKit.icon(self, id, size * 0.5, minf(size.x, size.y) * 0.9)
 
 
+## 지도: 지형 그림 위에 안개(가 보지 않은 곳)를 덮고 표시를 그린다.
+class MapView extends Control:
+	var world: Node
+	var fog_tex: ImageTexture
+	var t := 0.0
+
+	func refresh() -> void:
+		var fog: Image = world.fog
+		var img := Image.create(fog.get_width(), fog.get_height(), false, Image.FORMAT_RGBA8)
+		for y in fog.get_height():
+			for x in fog.get_width():
+				var v := fog.get_pixel(x, y).r
+				img.set_pixel(x, y, Color(0.03, 0.04, 0.05, 1.0 - v))
+		fog_tex = ImageTexture.create_from_image(img)
+
+	func _process(delta: float) -> void:
+		t += delta
+		if visible:
+			queue_redraw()
+
+	func _to_map(p: Vector3, r: Rect2) -> Vector2:
+		return r.position + Vector2((p.x + TerrainField.HALF) / TerrainField.SIZE, (p.z + TerrainField.HALF) / TerrainField.SIZE) * r.size
+
+	func _draw() -> void:
+		if world == null or not world.built:
+			return
+		var side := minf(size.x, size.y)
+		var r := Rect2((size.x - side) * 0.5, (size.y - side) * 0.5, side, side)
+		draw_texture_rect(world.map_image(), r, false)
+		if fog_tex != null:
+			draw_texture_rect(fog_tex, r, false)
+		draw_rect(r, Color(1.0, 0.62, 0.28, 0.5), false, 2.0)
+		# 야영지, 작업대, 모닥불
+		UiKit.flame(self, _to_map(Vector3.ZERO, r), 9.0, UiKit.EMBER, t)
+		for f in world.fires.get_children():
+			if f.lit():
+				draw_circle(_to_map(f.global_position, r), 3.5, UiKit.EMBER_HOT)
+		# 봉화대(늘 보인다: 목표)
+		for b in world.beacons.get_children():
+			var p := _to_map(b.global_position, r)
+			var col := UiKit.EMBER if b.lit else Color(0.85, 0.9, 1.0)
+			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -10), p + Vector2(7, 6), p + Vector2(-7, 6)]), col)
+			UiKit.text_center(self, Landmarks.BEACON_NAMES[b.index], p.x, p.y + 22, 12, col)
+		# 탈것(가 본 곳만)
+		for v in world.vehicles.get_children():
+			var vp: Vector3 = v.global_position
+			if _seen(vp):
+				var mp := _to_map(vp, r)
+				draw_rect(Rect2(mp - Vector2(5, 4), Vector2(10, 8)), Color(0.6, 0.85, 0.7) if v.repaired else Color(0.6, 0.6, 0.6))
+				UiKit.text_center(self, v.NAMES[v.kind], mp.x, mp.y + 18, 11, Color(0.75, 0.9, 0.8))
+		# 나
+		var me: Vector3 = world.player_position()
+		var mp2 := _to_map(me, r)
+		var yaw: float = world.player.rotation.y
+		var fwd := Vector2(-sin(yaw), -cos(yaw))
+		var right := Vector2(-fwd.y, fwd.x)
+		draw_colored_polygon(PackedVector2Array([mp2 + fwd * 11, mp2 - fwd * 6 + right * 6, mp2 - fwd * 3, mp2 - fwd * 6 - right * 6]), Color(1, 1, 1))
+		draw_arc(mp2, 14 + sin(t * 3.0) * 2.0, 0, TAU, 24, Color(1, 1, 1, 0.4), 1.5)
+
+	func _seen(p: Vector3) -> bool:
+		var fog: Image = world.fog
+		var x := int((p.x + TerrainField.HALF) / TerrainField.SIZE * fog.get_width())
+		var y := int((p.z + TerrainField.HALF) / TerrainField.SIZE * fog.get_height())
+		if x < 0 or y < 0 or x >= fog.get_width() or y >= fog.get_height():
+			return false
+		return fog.get_pixel(x, y).r > 0.3
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = _build_theme()
 	_build_title()
+	_build_confirm()
+	_build_lan()
 	_build_pause()
 	_build_settings()
 	_build_shop()
 	_build_bag()
+	_build_craft()
+	_build_map()
 	_build_death()
+	_build_ending()
 	hide_all()
 
 
@@ -62,7 +153,7 @@ func _box(fill: Color, edge: Color, radius: int = 12, pad: int = 14) -> StyleBox
 func _build_theme() -> Theme:
 	var th := Theme.new()
 	th.default_font = UiKit.body_font()
-	th.default_font_size = 19
+	th.default_font_size = 18
 	th.set_stylebox("normal", "Button", _box(Color(0.1, 0.13, 0.15, 0.92), Color(1.0, 0.62, 0.28, 0.35)))
 	th.set_stylebox("hover", "Button", _box(Color(0.22, 0.15, 0.1, 0.96), Color(1.0, 0.66, 0.3, 0.9)))
 	th.set_stylebox("pressed", "Button", _box(Color(0.35, 0.18, 0.08, 1.0), Color(1.0, 0.75, 0.4, 1.0)))
@@ -74,6 +165,9 @@ func _build_theme() -> Theme:
 	th.set_color("font_disabled_color", "Button", Color(0.55, 0.55, 0.55))
 	th.set_color("font_color", "Label", UiKit.TEXT)
 	th.set_stylebox("panel", "PanelContainer", _box(Color(0.05, 0.08, 0.1, 0.93), Color(1.0, 0.62, 0.28, 0.45), 18, 26))
+	th.set_stylebox("normal", "LineEdit", _box(Color(0.08, 0.1, 0.12, 1.0), Color(1.0, 0.62, 0.28, 0.4), 8, 10))
+	th.set_stylebox("normal", "OptionButton", _box(Color(0.1, 0.13, 0.15, 0.92), Color(1.0, 0.62, 0.28, 0.35)))
+	th.set_stylebox("hover", "OptionButton", _box(Color(0.22, 0.15, 0.1, 0.96), Color(1.0, 0.66, 0.3, 0.9)))
 	var track := _box(Color(0.2, 0.2, 0.22), Color(0, 0, 0, 0), 6, 0)
 	track.content_margin_top = 4
 	track.content_margin_bottom = 4
@@ -94,14 +188,13 @@ func _screen(name_id: String, width: float) -> VBoxContainer:
 	panel.custom_minimum_size = Vector2(width, 0)
 	root.add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
 	screens[name_id] = root
 	return box
 
 
-## wrap이 참이면 너비에 맞춰 줄을 바꾼다. 가로 줄(HBox) 안의 짧은 글은 wrap을 끄지 않으면
-## 최소 너비가 0이 되어 한 글자씩 세로로 쪼개진다.
+## wrap이 참이면 너비에 맞춰 줄을 바꾼다. 가로 줄 안의 짧은 글은 wrap을 끈다.
 func _label(parent: Node, text: String, size_px: int, col: Color = UiKit.TEXT, title_font: bool = false, wrap: bool = true) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -117,7 +210,7 @@ func _label(parent: Node, text: String, size_px: int, col: Color = UiKit.TEXT, t
 func _button(parent: Node, text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(0, 48)
+	b.custom_minimum_size = Vector2(0, 44)
 	b.pressed.connect(func():
 		if world != null and world.sound != null:
 			world.sound.play("ui", -6.0)
@@ -126,7 +219,54 @@ func _button(parent: Node, text: String, action: Callable) -> Button:
 	return b
 
 
-# ── 화면 만들기 ──────────────────────────────────────
+func _row(parent: Node, title: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+	var l := _label(row, title, 16, UiKit.TEXT, false, false)
+	l.custom_minimum_size = Vector2(150, 0)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return row
+
+
+func _slider(parent: Node, title: String, min_v: float, max_v: float, step: float, value: float, on_change: Callable, fmt: String = "%s") -> void:
+	var row := _row(parent, title)
+	var s := HSlider.new()
+	s.min_value = min_v
+	s.max_value = max_v
+	s.step = step
+	s.value = value
+	s.custom_minimum_size = Vector2(240, 26)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(s)
+	var v := _label(row, fmt % str(snappedf(value, step)), 15, UiKit.DIM, false, false)
+	v.custom_minimum_size = Vector2(58, 0)
+	s.value_changed.connect(func(x):
+		v.text = fmt % str(snappedf(x, step))
+		on_change.call(x))
+
+
+func _toggle(parent: Node, title: String, value: bool, on_change: Callable) -> void:
+	var row := _row(parent, title)
+	var c := CheckButton.new()
+	c.button_pressed = value
+	c.toggled.connect(func(on): on_change.call(on))
+	row.add_child(c)
+
+
+func _choice(parent: Node, title: String, labels: Array, index: int, on_change: Callable) -> void:
+	var row := _row(parent, title)
+	var o := OptionButton.new()
+	for l in labels:
+		o.add_item(str(l))
+	o.selected = index
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.item_selected.connect(func(i): on_change.call(i))
+	row.add_child(o)
+
+
+# ── 타이틀 ───────────────────────────────────────────
 
 func _build_title() -> void:
 	var root := Control.new()
@@ -135,35 +275,42 @@ func _build_title() -> void:
 	add_child(root)
 	screens["title"] = root
 	var col := VBoxContainer.new()
-	col.position = Vector2(96, 150)
+	col.position = Vector2(96, 110)
 	col.custom_minimum_size = Vector2(560, 0)
 	col.add_theme_constant_override("separation", 10)
 	root.add_child(col)
-	_label(col, "E M B E R   G R O V E   2", 18, UiKit.EMBER)
+	_label(col, "E M B E R   G R O V E   2 . 1", 18, UiKit.EMBER)
 	_label(col, "불씨의 숲", 88, UiKit.TEXT, true)
-	_label(col, "숲의 마지막 불씨를 등불에 담았습니다.\n꺼지지 않게 지키면, 숲에 다시 불이 돌아옵니다.", 21, UiKit.TEXT)
+	_label(col, "숲의 마지막 불씨를 허리 등불에 담았습니다.\n맨손으로 시작해 도구를 만들고, 세 봉화대에 불을 옮기세요.", 20, UiKit.TEXT)
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 18)
+	spacer.custom_minimum_size = Vector2(0, 10)
 	col.add_child(spacer)
 	var buttons := VBoxContainer.new()
 	buttons.custom_minimum_size = Vector2(320, 0)
 	buttons.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	buttons.add_theme_constant_override("separation", 10)
+	buttons.add_theme_constant_override("separation", 8)
 	col.add_child(buttons)
-	continue_button = _button(buttons, "이어하기", func(): world.start_game(true))
-	_button(buttons, "새로 시작", func(): world.new_game())
+	continue_button = _button(buttons, "이어하기", func(): world.continue_game())
+	_button(buttons, "새 숲에서 시작", func(): _ask_new_game())
+	_button(buttons, "함께하기 (LAN)", func(): show_lan())
 	_button(buttons, "설정", func(): show_settings("title"))
 	_button(buttons, "끝내기", func(): get_tree().quit())
-	_label(col, "WASD 이동 · Shift 달리기 · 좌클릭 가지 꺾기·사냥 · Q 불씨에 연료 · E 미니게임", 15, UiKit.DIM)
+	records_label = _label(col, "", 14, UiKit.DIM)
+	title_help = _label(col, "", 14, UiKit.DIM)
+
+
+func _ask_new_game() -> void:
+	if SaveGame.exists():
+		confirm("지금 저장된 숲이 사라지고, 처음 보는 새 숲이 만들어집니다.\n정말 새로 시작할까요?", func(): world.new_game(), "title")
+	else:
+		world.new_game()
 
 
 func _draw() -> void:
 	if current != "title":
 		return
-	# 타이틀 뒤로 어둠이 왼쪽에서 번지고, 불씨가 천천히 떠오른다.
 	var w := size.x
 	var h := size.y
-	# 겹치는 띠 대신 꼭짓점 색을 보간하는 사각형 몇 개로 매끈하게 어둡힌다.
 	var stops := [[0.0, 0.86], [0.3, 0.66], [0.55, 0.28], [0.8, 0.0]]
 	for i in stops.size() - 1:
 		var x0: float = stops[i][0] * w
@@ -181,89 +328,199 @@ func _draw() -> void:
 		draw_circle(Vector2(px + sin(t + k) * 12.0, py), r, Color(1.0, 0.7, 0.3, 0.8))
 
 
+# ── 확인 창 ──────────────────────────────────────────
+
+func _build_confirm() -> void:
+	var box := _screen("confirm", 520)
+	_label(box, "확인", 34, UiKit.TEXT, true)
+	confirm_text = _label(box, "", 18)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	var yes := _button(row, "네, 새로 시작", func():
+		hide_all()
+		confirm_yes.call())
+	yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var no := _button(row, "아니요", func(): _back_from_confirm())
+	no.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+func confirm(text: String, yes: Callable, back: String) -> void:
+	confirm_text.text = text
+	confirm_yes = yes
+	confirm_back = back
+	_show("confirm")
+
+
+func _back_from_confirm() -> void:
+	if confirm_back == "title":
+		show_title(SaveGame.exists())
+	else:
+		show_pause()
+
+
+# ── LAN ──────────────────────────────────────────────
+
+func _build_lan() -> void:
+	var box := _screen("lan", 560)
+	_label(box, "함께하기 (LAN)", 34, UiKit.TEXT, true)
+	_label(box, "같은 공유기(와이파이)에 있는 PC끼리 한 숲에서 함께 놀아요. 한 사람이 숲을 열고, 다른 사람은 그 PC의 주소로 들어갑니다.", 15, UiKit.DIM)
+	_button(box, "내 숲 열기 (지금 저장된 숲, 없으면 새 숲)", func(): world.net.host_from_title())
+	var row := _row(box, "들어갈 주소")
+	lan_ip = LineEdit.new()
+	lan_ip.text = "192.168.0.2"
+	lan_ip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lan_ip)
+	_button(box, "이 주소로 들어가기", func(): world.net.join(lan_ip.text.strip_edges()))
+	lan_status = _label(box, "", 15, UiKit.WARM)
+	_button(box, "돌아가기", func(): show_title(SaveGame.exists()))
+
+
+func show_lan() -> void:
+	lan_status.text = "내 PC 주소: " + ", ".join(world.net.local_addresses())
+	_show("lan")
+
+
+func lan_message(text: String) -> void:
+	if lan_status != null:
+		lan_status.text = text
+
+
+# ── 일시정지 ─────────────────────────────────────────
+
 func _build_pause() -> void:
 	var box := _screen("pause", 420)
-	_label(box, "잠시 쉬기", 40, UiKit.TEXT, true)
+	_label(box, "잠시 쉬기", 38, UiKit.TEXT, true)
 	_button(box, "계속하기", func(): resume())
-	_button(box, "가방 보기", func(): show_inventory())
+	_button(box, "가방", func(): show_inventory())
+	_button(box, "제작", func(): show_craft(world.near_bench()))
+	_button(box, "지도", func(): show_map())
 	_button(box, "설정", func(): show_settings("pause"))
+	pause_host = _button(box, "LAN에 열기 (동료 초대)", func():
+		if world.net.start_host():
+			_refresh_pause_net())
+	pause_net = _label(box, "", 14, UiKit.WARM)
 	_button(box, "저장하고 타이틀로", func():
-		world.autosave()
 		get_tree().paused = false
-		get_tree().reload_current_scene())
+		world.to_title())
 	_button(box, "저장하고 끝내기", func():
 		world.autosave()
 		get_tree().quit())
 
 
-func _slider(parent: Node, title: String, min_v: float, max_v: float, step: float, value: float, on_change: Callable) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
-	parent.add_child(row)
-	var l := _label(row, title, 18)
-	l.custom_minimum_size = Vector2(130, 0)
-	var s := HSlider.new()
-	s.min_value = min_v
-	s.max_value = max_v
-	s.step = step
-	s.value = value
-	s.custom_minimum_size = Vector2(260, 28)
-	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(s)
-	var v := _label(row, str(value), 16, UiKit.DIM)
-	v.custom_minimum_size = Vector2(54, 0)
-	s.value_changed.connect(func(x):
-		v.text = str(snappedf(x, step))
-		on_change.call(x))
+# ── 설정 ─────────────────────────────────────────────
 
-
-var settings_back := "pause"
+func _section(parent: Node, title: String) -> void:
+	var l := _label(parent, title, 20, UiKit.EMBER, true)
+	l.custom_minimum_size = Vector2(0, 30)
 
 
 func _build_settings() -> void:
-	var box := _screen("settings", 560)
-	_label(box, "설정", 40, UiKit.TEXT, true)
-	_slider(box, "마우스 감도", 0.2, 3.0, 0.1, Settings.sensitivity, func(x):
-		Settings.sensitivity = x
+	var box := _screen("settings", 720)
+	_label(box, "설정", 36, UiKit.TEXT, true)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 470)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+	_section(list, "화면")
+	_choice(list, "창 모드", Settings.WINDOW_LABELS, Settings.WINDOW_MODES.find(Settings.window_mode), func(i):
+		Settings.window_mode = Settings.WINDOW_MODES[i]
 		_apply())
-	_slider(box, "전체 음량", 0.0, 1.0, 0.05, Settings.volume, func(x):
-		Settings.volume = x
+	_slider(list, "3D 해상도", 50, 100, 5, Settings.render_scale * 100.0, func(x):
+		Settings.render_scale = x / 100.0
+		_apply(), "%s%%")
+	_toggle(list, "수직 동기화", Settings.vsync, func(on):
+		Settings.vsync = on
 		_apply())
-	_slider(box, "시야각", 60.0, 100.0, 1.0, Settings.fov, func(x):
+	var fps_labels := ["제한 없음", "30", "60", "120", "144"]
+	_choice(list, "프레임 제한", fps_labels, Settings.FPS_CAPS.find(Settings.max_fps), func(i):
+		Settings.max_fps = Settings.FPS_CAPS[i]
+		_apply())
+	_choice(list, "그래픽 품질", ["높음", "낮음 (빠름)"], 0 if Settings.quality == "high" else 1, func(i):
+		Settings.quality = "high" if i == 0 else "low"
+		_apply())
+	_slider(list, "시야각", 60.0, 100.0, 1.0, Settings.fov, func(x):
 		Settings.fov = x
 		_apply())
-	var q := HBoxContainer.new()
-	q.add_theme_constant_override("separation", 10)
-	box.add_child(q)
-	var ql := _label(q, "그래픽", 18)
-	ql.custom_minimum_size = Vector2(130, 0)
-	var high := _button(q, "높음", func():
-		Settings.quality = "high"
+	_section(list, "소리")
+	_slider(list, "전체", 0.0, 1.0, 0.05, Settings.volume, func(x):
+		Settings.volume = x
 		_apply())
-	var low := _button(q, "낮음 (빠름)", func():
-		Settings.quality = "low"
+	_slider(list, "음악", 0.0, 1.0, 0.05, Settings.music, func(x):
+		Settings.music = x
 		_apply())
-	high.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	low.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_button(box, "돌아가기", func():
-		Settings.save_settings()
-		if settings_back == "title":
-			show_title(SaveGame.exists())
-		else:
-			show_pause())
+	_slider(list, "효과음", 0.0, 1.0, 0.05, Settings.sfx, func(x):
+		Settings.sfx = x
+		_apply())
+	_slider(list, "주변 소리", 0.0, 1.0, 0.05, Settings.ambience, func(x):
+		Settings.ambience = x
+		_apply())
+	_section(list, "조작")
+	_slider(list, "마우스 감도", 0.2, 3.0, 0.1, Settings.sensitivity, func(x):
+		Settings.sensitivity = x
+		_apply())
+	_slider(list, "게임패드 감도", 0.3, 3.0, 0.1, Settings.pad_sensitivity, func(x):
+		Settings.pad_sensitivity = x
+		_apply())
+	_toggle(list, "위아래 반전", Settings.invert_y, func(on):
+		Settings.invert_y = on
+		_apply())
+	_label(list, "키를 바꾸려면 오른쪽 단추를 누르고 새 키(또는 마우스 단추)를 누르세요. 게임패드는 늘 함께 쓸 수 있어요.", 13, UiKit.DIM)
+	for action in Controls.REBINDABLE:
+		var row := _row(list, Controls.label_of(action))
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(200, 36)
+		b.text = Controls.key_label(action)
+		b.pressed.connect(func():
+			waiting_bind = action
+			b.text = "새 키를 누르세요…")
+		row.add_child(b)
+		bind_buttons[action] = b
+	_button(list, "키를 처음대로", func():
+		Controls.reset()
+		_refresh_binds())
+	_label(list, "게임패드: 왼쪽 막대 이동 · 오른쪽 막대 보기 · RT 쓰기 · LT 겨누기 · A 점프 · X 줍기 · Y 등불 · B 먹기 · LB/RB 도구 · 십자 위 모닥불 · 아래 제작 · 오른쪽 지도", 13, UiKit.DIM)
+	_section(list, "게임")
+	_toggle(list, "할 일 안내 보이기", Settings.show_tutorial, func(on):
+		Settings.show_tutorial = on
+		_apply())
+	_toggle(list, "조준 도움말 보이기", Settings.show_hints, func(on):
+		Settings.show_hints = on
+		_apply())
+	_button(box, "돌아가기", func(): _leave_settings())
+
+
+func _refresh_binds() -> void:
+	for action in bind_buttons:
+		bind_buttons[action].text = Controls.key_label(action)
+
+
+func _leave_settings() -> void:
+	waiting_bind = ""
+	Settings.save_settings()
+	if settings_back == "title":
+		show_title(SaveGame.exists())
+	else:
+		show_pause()
 
 
 func _apply() -> void:
+	Settings.save_settings()
 	if world != null:
 		world.apply_settings()
 
+
+# ── 제단(상점) ───────────────────────────────────────
 
 func _build_shop() -> void:
 	var box := _screen("shop", 720)
 	var head := HBoxContainer.new()
 	box.add_child(head)
-	var title := _label(head, "불지기 제단", 38, UiKit.TEXT, true, false)
+	var title := _label(head, "불지기 제단", 36, UiKit.TEXT, true, false)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var gem := IconView.new()
 	gem.id = "stone"
@@ -282,7 +539,7 @@ func _build_shop() -> void:
 	shop_list.add_theme_constant_override("separation", 8)
 	scroll.add_child(shop_list)
 	shop_msg = _label(box, "", 17, UiKit.WARM)
-	_button(box, "닫기  (Esc)", func(): resume())
+	_button(box, "닫기", func(): resume())
 
 
 func _refresh_shop() -> void:
@@ -304,7 +561,7 @@ func _refresh_shop() -> void:
 		if not e.get("repeat", false):
 			name_text += "   " + "●".repeat(lv) + "○".repeat(max_lv - lv)
 		_label(info, name_text, 19, UiKit.TEXT)
-		_label(info, e["desc"], 15, UiKit.DIM)
+		_label(info, Controls.fmt(e["desc"]), 15, UiKit.DIM)
 		var price := Shop.price(s, id)
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(150, 52)
@@ -323,16 +580,22 @@ func _refresh_shop() -> void:
 		row.add_child(b)
 
 
+# ── 가방 ─────────────────────────────────────────────
+
 func _build_bag() -> void:
-	var box := _screen("bag", 760)
-	_label(box, "가방", 38, UiKit.TEXT, true)
+	var box := _screen("bag", 860)
+	_label(box, "가방", 36, UiKit.TEXT, true)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 400)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
 	bag_grid = GridContainer.new()
-	bag_grid.columns = 2
-	bag_grid.add_theme_constant_override("h_separation", 18)
-	bag_grid.add_theme_constant_override("v_separation", 6)
-	box.add_child(bag_grid)
-	bag_info = _label(box, "", 16, UiKit.DIM)
-	_button(box, "닫기  (Tab)", func(): resume())
+	bag_grid.columns = 3
+	bag_grid.add_theme_constant_override("h_separation", 16)
+	bag_grid.add_theme_constant_override("v_separation", 4)
+	scroll.add_child(bag_grid)
+	bag_info = _label(box, "", 15, UiKit.DIM)
+	_button(box, "닫기", func(): resume())
 
 
 func _refresh_bag() -> void:
@@ -340,45 +603,142 @@ func _refresh_bag() -> void:
 	for c in bag_grid.get_children():
 		c.queue_free()
 	for id in Items.DATA:
-		var row := HBoxContainer.new()
-		row.custom_minimum_size = Vector2(340, 40)
-		row.add_theme_constant_override("separation", 10)
-		var ic := IconView.new()
-		ic.id = id
-		ic.custom_minimum_size = Vector2(34, 34)
-		row.add_child(ic)
-		var d: Dictionary = Items.DATA[id]
-		var text := "%s  × %d" % [d["name"], s.count(id)]
-		var l := _label(row, text, 17, UiKit.TEXT if s.count(id) > 0 else UiKit.DIM, false, false)
-		l.custom_minimum_size = Vector2(170, 0)
-		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var extra := ""
-		if d["kind"] == "fuel":
-			extra = "불씨 +%d" % int(d["fuel"])
-		elif d["kind"] == "food":
-			extra = "생명 +%d" % int(d["life"])
-		elif d["kind"] == "currency":
-			extra = "제단에서 강화"
-		var x := _label(row, extra, 14, UiKit.EMBER if d["kind"] == "fuel" else (UiKit.GOOD if d["kind"] == "food" else UiKit.WARM), false, false)
-		x.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		bag_grid.add_child(row)
+		if s.count(id) <= 0:
+			continue
+		_bag_row(id, Items.label(id), s.count(id))
+	for id in Items.TOOLS:
+		if s.has_tool(id):
+			_bag_row(id, Items.label(id), -1)
+	if bag_grid.get_child_count() == 0:
+		_label(bag_grid, "가방이 비어 있어요. 떨어진 가지와 돌을 주워 보세요.", 16, UiKit.DIM)
 	var ups: Array[String] = []
 	for e in Shop.CATALOG:
 		if not e.get("repeat", false) and Shop.level(s, e["id"]) > 0:
 			ups.append("%s %d단계" % [e["name"], Shop.level(s, e["id"])])
-	bag_info.text = "연료 비축 %d  ·  사냥 %d  ·  물고기 %d  ·  불티나비 %d  ·  미니게임 %d\n강화: %s" % [
-		int(s.fuel_reserve()), s.stats["hunted"], s.stats["fish"], s.stats["moths"], s.stats["minigames"],
+	bag_info.text = "연료 비축 %d  ·  벤 나무 %d  ·  사냥 %d  ·  새 %d  ·  물고기 %d  ·  만든 것 %d\n강화: %s" % [
+		int(s.fuel_reserve()), int(s.stats.get("felled", 0)), s.stats["hunted"], int(s.stats.get("birds", 0)), s.stats["fish"], int(s.stats.get("crafted", 0)),
 		", ".join(ups) if not ups.is_empty() else "없음 (불지기 제단에서 불씨석으로 강화)"]
 
+
+func _bag_row(id: String, label: String, n: int) -> void:
+	var row := HBoxContainer.new()
+	row.custom_minimum_size = Vector2(260, 38)
+	row.add_theme_constant_override("separation", 8)
+	var ic := IconView.new()
+	ic.id = id
+	ic.custom_minimum_size = Vector2(32, 32)
+	row.add_child(ic)
+	var text := "%s  × %d" % [label, n] if n >= 0 else "%s (도구)" % label
+	var l := _label(row, text, 16, UiKit.TEXT, false, false)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if n >= 0:
+		var d: Dictionary = Items.DATA[id]
+		var extra := ""
+		if float(d.get("fuel", 0)) > 0.0:
+			extra = "불씨 +%d" % int(d["fuel"])
+		elif d["kind"] == "food":
+			extra = "생명 +%d" % int(d["life"])
+		if extra != "":
+			var x := _label(row, extra, 13, UiKit.EMBER if d["kind"] != "food" else UiKit.GOOD, false, false)
+			x.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bag_grid.add_child(row)
+
+
+# ── 제작 ─────────────────────────────────────────────
+
+func _build_craft() -> void:
+	var box := _screen("craft", 820)
+	craft_head = _label(box, "제작", 36, UiKit.TEXT, true)
+	_label(box, "모은 재료로 도구와 무기를 만듭니다. 화승총·화약·탄환은 야영지 작업대 곁에서만 만들 수 있어요.", 15, UiKit.DIM)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 410)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	craft_list = VBoxContainer.new()
+	craft_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	craft_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(craft_list)
+	craft_msg = _label(box, "", 16, UiKit.WARM)
+	_button(box, "닫기", func(): resume())
+
+
+func _refresh_craft() -> void:
+	var s: SurvivalState = world.state
+	craft_bench = world.near_bench()
+	craft_head.text = "제작 · 작업대 곁" if craft_bench else "제작"
+	for c in craft_list.get_children():
+		c.queue_free()
+	for r in Crafting.RECIPES:
+		var id: String = r["id"]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		craft_list.add_child(row)
+		var ic := IconView.new()
+		ic.id = id if not r.has("upgrade") else "feather"
+		if r.has("gives"):
+			ic.id = (r["gives"] as Dictionary).keys()[0]
+		ic.custom_minimum_size = Vector2(40, 40)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(ic)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+		var title: String = r["name"]
+		if r.get("bench", false):
+			title += "  · 작업대"
+		_label(info, title, 18, UiKit.TEXT, false, false)
+		var cost: Array[String] = []
+		for k in r["needs"]:
+			var have := s.count(k)
+			var need: int = r["needs"][k]
+			cost.append("%s %d/%d" % [Items.label(k), mini(have, need), need])
+		_label(info, "  ".join(cost) + "   —  " + Controls.fmt(str(r.get("desc", ""))), 14, UiKit.DIM)
+		var why := Crafting.why_not(s, id, craft_bench)
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(130, 46)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.text = "만들기" if why == "" else ("있음" if why == "이미 가지고 있습니다" else "부족")
+		b.disabled = why != ""
+		b.tooltip_text = why
+		b.pressed.connect(func():
+			var msg: String = world.craft(id)
+			craft_msg.text = msg if msg != "" else "%s을(를) 만들었습니다" % r["name"]
+			world.sound.play("fail" if msg != "" else "ui", -8.0)
+			_refresh_craft())
+		row.add_child(b)
+
+
+# ── 지도 ─────────────────────────────────────────────
+
+func _build_map() -> void:
+	var box := _screen("map", 760)
+	_label(box, "지도", 32, UiKit.TEXT, true)
+	map_view = MapView.new()
+	map_view.custom_minimum_size = Vector2(0, 520)
+	box.add_child(map_view)
+	_label(box, "가 본 곳만 밝게 보여요. 삼각형은 봉화대, 불꽃은 야영지, 네모는 탈것입니다.", 14, UiKit.DIM)
+	_button(box, "닫기", func(): resume())
+
+
+# ── 사망, 엔딩 ───────────────────────────────────────
 
 func _build_death() -> void:
 	var box := _screen("death", 560)
 	_label(box, "불씨가 꺼졌습니다", 44, UiKit.LIFE, true)
 	death_reason = _label(box, "", 20, UiKit.TEXT)
 	death_stats = _label(box, "", 16, UiKit.DIM)
-	_label(box, "소지품을 모두 잃었습니다. 강화와 밝힌 봉화대는 남아 있습니다.", 16, UiKit.WARM)
+	_label(box, "소지품을 잃었습니다. 만든 도구와 강화, 밝힌 봉화대는 남아 있어요.", 16, UiKit.WARM)
 	_button(box, "새 불씨로 다시 시작  (Enter)", func(): world.respawn())
-	_button(box, "타이틀로", func(): get_tree().reload_current_scene())
+	_button(box, "타이틀로", func(): world.to_title())
+
+
+func _build_ending() -> void:
+	var box := _screen("ending", 640)
+	_label(box, "숲에 불이 돌아왔습니다", 44, UiKit.EMBER_HOT, true)
+	_label(box, "세 봉화대가 서로를 비추며 밤을 밀어냅니다. 서리귀는 흩어지고, 숲은 다시 따뜻해졌어요.", 18, UiKit.TEXT)
+	ending_stats = _label(box, "", 16, UiKit.DIM)
+	_button(box, "이 숲을 계속 돌아다니기", func(): resume())
+	_button(box, "새 숲에서 처음부터", func(): world.new_game())
 
 
 # ── 전환 ─────────────────────────────────────────────
@@ -407,16 +767,32 @@ func showing_shop() -> bool:
 
 func show_title(has_save: bool) -> void:
 	continue_button.visible = has_save
+	records_label.text = "  ·  ".join(Records.lines())
+	title_help.text = Controls.fmt("{move_forward}{move_left}{move_back}{move_right} 이동 · {attack} 쓰기 · {use} 줍기·살피기 · {feed} 등불에 연료 · {craft} 제작 · {map} 지도 · 1~6 도구 · {fullscreen} 전체 화면")
 	_show("title")
 
 
 func show_pause() -> void:
-	get_tree().paused = true
+	# LAN에서는 동료가 계속 움직이므로 세계를 멈추지 않는다.
+	get_tree().paused = not world.net.is_online()
+	_refresh_pause_net()
 	_show("pause")
+
+
+func _refresh_pause_net() -> void:
+	var net: Node = world.net
+	pause_host.visible = not net.is_online()
+	if net.is_host():
+		pause_net.text = "LAN에 열림 · 동료 %d명 · 내 주소 %s" % [net.mate_count(), ", ".join(net.local_addresses())]
+	elif net.is_client():
+		pause_net.text = "동료의 숲에 들어와 있어요 (저장은 호스트 PC에만 남아요)"
+	else:
+		pause_net.text = ""
 
 
 func show_settings(back: String) -> void:
 	settings_back = back
+	_refresh_binds()
 	_show("settings")
 
 
@@ -433,46 +809,103 @@ func show_inventory() -> void:
 	_show("bag")
 
 
+func show_craft(_at_bench: bool) -> void:
+	get_tree().paused = true
+	craft_msg.text = ""
+	_refresh_craft()
+	_show("craft")
+
+
+func show_map() -> void:
+	get_tree().paused = true
+	map_view.world = world
+	map_view.refresh()
+	_show("map")
+
+
 func show_death() -> void:
 	var s: SurvivalState = world.state
+	Records.note_death()
 	death_reason.text = s.death_reason
 	death_stats.text = "%d일차  ·  밝힌 봉화대 %d / %d  ·  사냥 %d  ·  물고기 %d" % [
 		s.day_number(), s.beacons_lit, SurvivalState.BEACON_COUNT, s.stats["hunted"], s.stats["fish"]]
 	_show("death")
 
 
+func show_ending() -> void:
+	var s: SurvivalState = world.state
+	ending_stats.text = "%d일차에 해냈어요  ·  벤 나무 %d  ·  사냥 %d  ·  새 %d  ·  물고기 %d  ·  쫓아낸 그림자 %d" % [
+		s.day_number(), int(s.stats.get("felled", 0)), s.stats["hunted"], int(s.stats.get("birds", 0)), s.stats["fish"], int(s.stats.get("banished", 0))]
+	_show("ending")
+
+
 func resume() -> void:
 	get_tree().paused = false
+	waiting_bind = ""
 	_show("")
 	if world.playing and not world.state.dead:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func _input(event: InputEvent) -> void:
+	# 키 바꾸기 기다리는 중: 다음 키나 마우스 단추를 그 동작에 묶는다.
+	if waiting_bind == "" or current != "settings":
+		return
+	var ok := false
+	if event is InputEventKey and event.pressed and not event.echo:
+		if (event as InputEventKey).keycode == KEY_ESCAPE:
+			waiting_bind = ""
+			_refresh_binds()
+			get_viewport().set_input_as_handled()
+			return
+		ok = true
+	elif event is InputEventMouseButton and event.pressed:
+		ok = true
+	if ok:
+		Controls.rebind(waiting_bind, event)
+		waiting_bind = ""
+		_refresh_binds()
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
-		return
+		if not (event is InputEventJoypadButton and event.pressed):
+			return
 	match current:
-		"pause", "shop":
-			if event.keycode == KEY_ESCAPE:
-				resume()
+		"pause", "shop", "confirm", "lan":
+			if event.is_action_pressed("pause"):
+				if current == "confirm":
+					_back_from_confirm()
+				elif current == "lan":
+					show_title(SaveGame.exists())
+				else:
+					resume()
 				get_viewport().set_input_as_handled()
 		"bag":
-			if event.keycode == KEY_ESCAPE or event.keycode == KEY_TAB:
+			if event.is_action_pressed("pause") or event.is_action_pressed("inventory"):
+				resume()
+				get_viewport().set_input_as_handled()
+		"craft":
+			if event.is_action_pressed("pause") or event.is_action_pressed("craft"):
+				resume()
+				get_viewport().set_input_as_handled()
+		"map":
+			if event.is_action_pressed("pause") or event.is_action_pressed("map"):
 				resume()
 				get_viewport().set_input_as_handled()
 		"settings":
-			if event.keycode == KEY_ESCAPE:
-				Settings.save_settings()
-				if settings_back == "title":
-					show_title(SaveGame.exists())
-				else:
-					show_pause()
+			if event.is_action_pressed("pause"):
+				_leave_settings()
 				get_viewport().set_input_as_handled()
 		"death":
-			if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
+			if event is InputEventKey and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
 				world.respawn()
 				get_viewport().set_input_as_handled()
 		"title":
-			if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-				world.start_game(SaveGame.exists())
+			if event is InputEventKey and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
+				if SaveGame.exists():
+					world.continue_game()
+				else:
+					world.new_game()
 				get_viewport().set_input_as_handled()

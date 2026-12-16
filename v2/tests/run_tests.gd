@@ -15,6 +15,11 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	# 내 저장·기록·설정 파일은 건드리지 않는다.
+	SaveGame.path = "user://test_save.json"
+	Records.path = "user://test_records.json"
+	Settings.path = "user://test_settings.cfg"
+	_clean_files()
 	ember_rules()
 	fuel_rules()
 	food_rules()
@@ -23,6 +28,12 @@ func _initialize() -> void:
 	day_rules()
 	upgrade_rules()
 	save_rules()
+	start_rules()
+	crafting_rules()
+	controls_rules()
+	weather_rules()
+	tutorial_rules()
+	records_rules()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -32,8 +43,18 @@ func _initialize() -> void:
 	wraith_rules()
 	if not OS.get_cmdline_user_args().has("core"):
 		await smoke_scene()
+		await continue_after_death()
+		await new_game_confirm()
+	_clean_files()
 	print("%d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
+
+
+func _clean_files() -> void:
+	SaveGame.erase()
+	for f in [Records.path, Settings.path]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 
 
 func run(s: SurvivalState, seconds: float, dt: float = 0.1) -> void:
@@ -414,46 +435,386 @@ func wraith_rules() -> void:
 	check(script.chill_at(1.0) > script.chill_at(3.0) and script.chill_at(10.0) == 0.0, "chill fades with distance")
 
 
+# ── 2.1: 맨손 시작과 제작 ─────────────────────────────
+
+func start_rules() -> void:
+	var s := SurvivalState.new()
+	check(s.count("branch") == 2 and s.count("berry") == 2, "start with two branches and two berries")
+	var bare := true
+	for id in Items.TOOLS:
+		bare = bare and not s.has_tool(id)
+	check(bare, "start bare-handed")
+	check(Items.label("berry") == "산딸기", "berries are called 산딸기")
+	s.add("rock", 5)
+	s.die("test")
+	s.respawn()
+	check(s.count("rock") == 0 and s.count("branch") == 2, "death drops the bag and gives a fresh start kit")
+	var t := fresh()
+	t.tools["axe"] = true
+	t.die("test")
+	t.respawn()
+	check(t.has_tool("axe"), "crafted tools survive death")
+
+
+func crafting_rules() -> void:
+	var s := fresh()
+	check(Crafting.make(s, "axe", false) != "" and not s.has_tool("axe"), "no axe without materials")
+	s.add("branch", 2)
+	s.add("rock", 2)
+	s.add("fiber", 2)
+	check(Crafting.make(s, "axe", false) == "" and s.has_tool("axe"), "craft a stone axe")
+	check(s.count("branch") == 0 and s.count("rock") == 0 and s.count("fiber") == 0, "crafting spends materials")
+	s.add("branch", 2)
+	s.add("rock", 2)
+	s.add("fiber", 2)
+	check(Crafting.why_not(s, "axe", false) == "이미 가지고 있습니다", "a tool is made only once")
+	s.add("scrap", 5)
+	s.add("log", 2)
+	s.add("resin", 2)
+	check(Crafting.make(s, "gun", false) != "" and not s.has_tool("gun"), "the gun needs the workbench")
+	check(Crafting.make(s, "gun", true) == "" and s.has_tool("gun"), "craft the gun at the workbench")
+	s.add("rock", 1)
+	s.add("fiber", 1)
+	check(Crafting.make(s, "spear", false) == "" and s.count("spear") == 1, "spears stack in the bag")
+	s.add("charcoal", 1)
+	s.add("sulfur", 1)
+	check(Crafting.make(s, "powder", true) == "" and s.count("powder") == 3, "grind gunpowder")
+	var known := true
+	for r in Crafting.RECIPES:
+		for k in r["needs"]:
+			known = known and Items.DATA.has(k)
+	check(known, "every recipe uses known materials")
+
+
+func controls_rules() -> void:
+	Settings.binds = {}
+	Controls.setup()
+	check(Controls.fmt("연료 ({feed})") == "연료 (Q)", "hints name the current key")
+	check(Controls.hint("attack", "베기").begins_with("좌클릭"), "mouse buttons have Korean names")
+	var g := InputEventKey.new()
+	g.physical_keycode = KEY_G
+	Controls.rebind("feed", g)
+	check(Controls.fmt("{feed}") == "G", "rebinding changes the hint")
+	var q := InputEventKey.new()
+	q.physical_keycode = KEY_E
+	Controls.rebind("feed", q)
+	check(Controls.current_code("use") == "key:%d" % KEY_G, "a taken key swaps with the old one")
+	Controls.reset()
+	check(Controls.fmt("{feed}/{use}") == "Q/E", "reset restores the default keys")
+
+
+func weather_rules() -> void:
+	var script: GDScript = load("res://scripts/world/weather.gd")
+	var a: Array = script.plan_day(42, 3)
+	var b: Array = script.plan_day(42, 3)
+	check(str(a) == str(b), "weather follows the seed")
+	var some_rain := false
+	for d in 20:
+		for e in script.plan_day(7, d):
+			some_rain = some_rain or e.kind in ["rain", "storm"]
+	check(some_rain, "rain comes within twenty days")
+	var dry := SurvivalState.new()
+	var wet := SurvivalState.new()
+	wet.rain = 1.0
+	var under := SurvivalState.new()
+	under.rain = 1.0
+	under.sheltered = true
+	check(wet.decay_rate() > dry.decay_rate() and is_equal_approx(under.decay_rate(), dry.decay_rate()), "rain soaks the ember unless sheltered")
+	var car := SurvivalState.new()
+	car.vehicle = "car"
+	check(car.decay_rate() > dry.decay_rate(), "engines burn the ember")
+	var f := CampfireState.new()
+	var g := CampfireState.new()
+	f.tick(60.0, 0.0)
+	g.tick(60.0, 1.0)
+	check(g.fuel < f.fuel, "rain eats campfire fuel")
+
+
+func tutorial_rules() -> void:
+	var t := Tutorial.new()
+	check(t.current()["id"] == "sticks", "the first task is picking up sticks")
+	for i in 3:
+		t.event(null, "gather_stick")
+	check(t.current()["id"] == "feed", "three sticks finish the first task")
+	t.event(null, "feed")
+	check(t.current()["id"] == "stuff", "feeding the lantern comes next")
+	var copy := Tutorial.new()
+	copy.load_dict(t.to_dict())
+	check(copy.current()["id"] == "stuff", "tutorial progress is saved")
+
+
+func records_rules() -> void:
+	var s := SurvivalState.new()
+	Records.note_day(5)
+	check(int(Records.read()["best_day"]) == 4, "the longest survival is remembered")
+	Records.note_day(3)
+	check(int(Records.read()["best_day"]) == 4, "shorter runs keep the record")
+	s.clock = SurvivalState.PERIOD * 2.0 + 10.0
+	Records.finish(s)
+	check(int(Records.read()["endings"]) == 1 and int(Records.read()["fastest_end"]) == 3, "an ending is recorded with its day")
+
+
 # ── 장면 ─────────────────────────────────────────────
 
-func smoke_scene() -> void:
-	var scene: PackedScene = load("res://scenes/main.tscn")
-	var world: Node = scene.instantiate()
+func frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func make_world(mode: String, seed_value: int) -> Node:
+	World.next_mode = mode
+	World.next_seed = seed_value
+	var world: Node = load("res://scenes/main.tscn").instantiate()
 	world.set_meta("skip_save", true)
 	root.add_child(world)
-	for i in 10:
+	var guard := 0
+	while not world.built and guard < 2000:
+		guard += 1
 		await process_frame
-	check(world.player != null, "main scene loads")
-	check(world.fire_sources().size() >= 1, "starting campfire burns")
-	check(world.animals.get_child_count() == world.RABBITS + world.DEER, "animals spawned")
-	check(world.forest.tree_count() > 200, "forest planted")
-	check(world.beacons.get_child_count() == SurvivalState.BEACON_COUNT, "beacons placed")
-	check(world.dig_sites.get_child_count() > 0 and world.moth_patches.get_child_count() > 0, "minigame spots placed")
-	world.start_game(false)
-	var before: int = world.fires.get_child_count()
-	world.state.ember = 60.0
-	world.state.inventory["branch"] = 3
-	world.plant_campfire()
-	check(world.fires.get_child_count() == before + 1, "F plants a campfire in the world")
+	return world
+
+
+## 바라보게 하기
+func face(world: Node, p: Vector3) -> void:
+	var pl: Node = world.player
+	var to: Vector3 = p - pl.camera.global_position
+	pl.rotation.y = atan2(-to.x, -to.z)
+	pl.camera.rotation.x = atan2(to.y, Vector2(to.x, to.z).length())
+
+
+func stand(world: Node, at: Vector3) -> void:
+	world.player.global_position = Vector3(at.x, world.terrain.height_at(at.x, at.z) + 0.05, at.z)
+	world.player.velocity = Vector3.ZERO
+
+
+func smoke_scene() -> void:
+	var world: Node = await make_world("new", 4242)
+	check(world.built and world.player != null and world.playing, "a new 1 km forest is built")
+	check(world.forest.tree_count() > 3000, "the forest is large")
+	var kinds := {}
+	for l in world.terrain.lakes:
+		kinds[l["kind"]] = true
+	check(kinds.has("big") and kinds.has("pond"), "lakes are placed")
+	check(world.terrain.desert_at(world.terrain.desert_c.x, world.terrain.desert_c.y) > 0.8, "a desert is placed")
+	check(world.beacons.get_child_count() == SurvivalState.BEACON_COUNT, "three beacons are placed")
+	check(world.vehicles.get_child_count() == 3, "car, boat and plane wait for repair")
+	check(world.fire_sources().size() >= 1, "the starting campfire burns")
+	for k in 600:
+		if world.animals.get_child_count() > 0:
+			break
+		await frames(1)
+	check(world.animals.get_child_count() > 0, "animals roam near the player")
+	var s: SurvivalState = world.state
+	# 맨손으로 가지 꺾기, 도끼로 베기
+	var forest: Node = world.forest
+	var best := -1
+	var bd := 1e9
+	for i in forest.positions.size():
+		var d: float = forest.positions[i].distance_to(Vector3.ZERO)
+		if forest.standing(i) and forest.kinds[i] != 2 and d > 8.0 and d < bd and world.terrain.normal_at(forest.positions[i].x, forest.positions[i].z).y > 0.95:
+			bd = d
+			best = i
+	var tp: Vector3 = forest.positions[best]
+	stand(world, tp + Vector3(1.6, 0, 0.7))
+	await frames(25)
+	face(world, tp + Vector3(0, 1.2, 0))
+	await frames(2)
+	world.interact.refresh()
+	check(world.interact.aim.get("type", "") == "node", "aim at a tree")
+	var b0 := s.count("branch")
+	world.interact.primary()
+	check(s.count("branch") == b0 + 1, "bare hands snap a branch")
+	s.tools["axe"] = true
+	var hits := 0
+	while (not forest.cutting.has(best) or forest.cutting[best].phase == 0) and hits < 12:
+		world.player.cooldown = 0.0
+		face(world, tp + Vector3(0, 1.0, 0))
+		world.interact.refresh()
+		world.interact.primary()
+		hits += 1
+		await frames(2)
+	check(hits >= 2 and not forest.standing(best), "the axe takes several chops")
+	var tree: Node = forest.cutting.get(best)
+	check(tree != null and tree.phase != 0, "the cut tree starts to fall")
+	for k in 900:
+		if tree.phase == 4:
+			break
+		tree._process(1.0 / 60.0)
+	check(tree.phase == 4, "the tree settles on the ground")
+	check(absf(tree.theta - tree.land_theta) < 0.05, "the trunk lies at its landing angle")
+	check(is_instance_valid(tree.log_body), "the fallen trunk can be aimed at")
+	var before_logs := s.count("log")
+	for k in 6:
+		if not is_instance_valid(tree) or tree.phase == 5:
+			break
+		world.player.cooldown = 0.0
+		world.interact._split(tree.log_body)
+	await frames(10)
+	var drops: int = world.pickups.get_child_count()
+	check(drops >= 2, "the split trunk drops logs")
+	for p in world.pickups.get_children():
+		p.age = 1.0
+		world.collect_pickup(p)
+	await frames(40)
+	check(s.count("log") > before_logs, "logs are picked up")
+	check(forest.stumps.has(best), "a stump stays behind")
+	# 다른 나무는 같은 시드라도 다르게 쓰러진다
+	var fall_dirs := {}
+	for i in [best + 1, best + 2, best + 3]:
+		var probe := Node3D.new()
+		probe.set_script(load("res://scripts/world/felled_tree.gd"))
+		probe.setup(forest, i, forest.kinds[i], forest.scales[i], forest.yaws[i], forest.leafs[i], forest.meshes[forest.kinds[i]], 3)
+		fall_dirs[str(probe.fall_dir.snapped(Vector3.ONE * 0.01))] = true
+		probe.free()
+	check(fall_dirs.size() == 3, "each tree falls its own way")
+	# 제작과 작업대
+	s.add("scrap", 6)
+	s.add("log", 2)
+	s.add("resin", 2)
+	stand(world, world.plan["bench"] + Vector3(1.5, 0, 0))
+	await frames(3)
+	check(world.near_bench(), "the workbench is at the camp")
+	check(world.craft("gun") == "" and s.has_tool("gun"), "craft a gun at the bench")
+	# 총
+	s.add("powder", 2)
+	s.add("bullet", 2)
+	world.player.select("gun")
+	world.interact.gun_loaded = true
+	world.player.cooldown = 0.0
+	world.interact.primary()
+	check(not world.interact.gun_loaded and s.stats["shots"] == 1, "the gun fires once")
+	world.interact.start_reload()
+	for k in 400:
+		if world.interact.gun_loaded:
+			break
+		await frames(1)
+	check(world.interact.gun_loaded and s.count("powder") == 1 and s.count("bullet") == 1, "reloading spends powder and a bullet")
+	# 창 던지기
+	world.player.select("hand")
+	s.add("spear", 1)
+	world.player.select("spear")
+	world.player.cooldown = 0.0
+	world.interact.secondary(true)
+	await frames(30)
+	world.interact.secondary(false)
+	await frames(5)
+	check(s.count("spear") == 0, "a thrown spear leaves the hand")
+	# 탈것
+	var car: Node = null
+	for v in world.vehicles.get_children():
+		if v.kind == "car":
+			car = v
+	var need: Dictionary = car.missing()
+	for id in need:
+		s.add(id, int(need[id]))
+	stand(world, car.global_position + car.global_transform.basis.x * 2.5)
+	world.use_vehicle(car)
+	check(car.repaired, "the car is repaired with scrap, logs and hide")
+	world.use_vehicle(car)
+	await frames(2)
+	check(world.player.vehicle == car and s.vehicle == "car", "get in the car")
+	var start: Vector3 = car.global_position
+	Input.action_press("move_forward")
+	await frames(90)
+	Input.action_release("move_forward")
+	check(car.global_position.distance_to(start) > 1.0, "the car drives")
+	world.exit_vehicle(true)
+	await frames(3)
+	check(world.player.vehicle == null and s.vehicle == "", "get out of the car")
+	# 밤과 서리귀
+	s.clock = SurvivalState.DAY_SECONDS + 30.0
+	world.spawner.wraith_timer = 0.0
+	await frames(8)
+	check(world.wraiths.get_child_count() >= 1, "wraiths come at night")
+	# 저장 왕복 (베다 만 나무도 홈이 그대로 남아야 한다)
+	var half := -1
+	for i in forest.positions.size():
+		if i != best and forest.standing(i) and forest.kinds[i] == 0 and not forest.cutting.has(i):
+			half = i
+			break
+	forest.chop(half, forest.positions[half] + Vector3(1, 0, 0))
+	forest.chop(half, forest.positions[half] + Vector3(1, 0, 0))
+	var half_hp: int = forest.cutting[half].hp
+	var snap: Dictionary = SaveGame.snapshot(world)
+	var parsed: Variant = JSON.parse_string(JSON.stringify(snap))
+	check(parsed is Dictionary and int(parsed["version"]) == SaveGame.VERSION, "the save is plain JSON")
+	check((parsed["felled"] as Dictionary).has(str(best)), "felled trees are saved")
+	check((parsed["cutting"] as Dictionary).has(str(half)), "half-chopped trees are saved")
+	var world2: Node = await make_world("new", 4242)
+	SaveGame.apply(world2, parsed)
+	await frames(3)
+	check(not world2.forest.standing(best) and world2.state.has_tool("gun"), "a save restores the felled tree and tools")
+	check(world2.forest.cutting.has(half) and world2.forest.cutting[half].hp == half_hp and world2.forest.cutting[half].phase == 0,
+		"a save restores the notch of a half-chopped tree")
+	var car2: Node = null
+	for v in world2.vehicles.get_children():
+		if v.kind == "car":
+			car2 = v
+	check(car2.repaired, "a save keeps repaired vehicles")
+	world2.queue_free()
+	await frames(2)
+	# 미니게임 창은 아래에 붙고 위쪽은 비워 둔다 (2.0 버그: HUD를 가림)
 	for kind in ["fishing", "rhythm", "kiln", "catch", "dig"]:
-		world.state.inventory["branch"] = 5
+		s.inventory["branch"] = 8
 		world.open_minigame(kind, null)
-		await process_frame
-		check(world.active_minigame != null, "minigame opens: " + kind)
+		await frames(2)
+		var panel: Control = world.active_minigame
+		check(panel != null, "minigame opens: " + kind)
+		if panel != null:
+			var r: Rect2 = panel.panel_rect()
+			check(r.position.y >= 64.0 and r.end.y <= panel.size.y + 1.0, "minigame panel leaves the top HUD free: " + kind)
 		world.close_minigame({})
-		await process_frame
+		await frames(2)
 		check(world.active_minigame == null, "minigame closes: " + kind)
-	world.open_shop()
-	await process_frame
-	check(world.menu.showing_shop(), "shop opens")
+	for show in ["show_inventory", "show_map", "show_shop", "show_lan"]:
+		world.menu.call(show)
+		await frames(2)
+		check(world.menu.is_open(), "menu opens: " + show)
+		world.menu.resume()
+	world.menu.show_craft(true)
+	await frames(2)
+	check(world.menu.is_open(), "craft menu opens")
 	world.menu.resume()
-	world.state.clock = SurvivalState.DAY_SECONDS + 5.0
-	world.wraith_timer = 0.0
-	for i in 5:
-		await process_frame
-	check(world.wraiths.get_child_count() >= 1, "wraith appears at night")
-	world.state.die("test")
+	s.die("test")
+	await frames(3)
+	check(world.death_shown, "the death screen shows")
 	world.respawn()
-	check(not world.state.dead, "respawn")
+	check(not s.dead, "respawn")
 	world.queue_free()
-	await process_frame
+	await frames(2)
+
+
+## 2.0 버그: 죽은 채 저장된 판을 이어하면 사망 화면이 뜨지 않아 아무것도 할 수 없었다.
+func continue_after_death() -> void:
+	var world: Node = await make_world("new", 777)
+	world.remove_meta("skip_save")
+	world.state.die("test")
+	await frames(3)
+	world.autosave()
+	check(SaveGame.exists(), "a game is saved")
+	world.set_meta("skip_save", true)
+	world.queue_free()
+	await frames(2)
+	var again: Node = await make_world("continue", 0)
+	await frames(5)
+	check(again.state.dead and again.death_shown and again.menu.is_open(), "continuing a dead save shows the death screen")
+	again.respawn()
+	await frames(2)
+	check(not again.state.dead and not again.menu.is_open(), "respawn from a continued save")
+	again.queue_free()
+	await frames(2)
+
+
+## 2.0 버그: '새로 시작'이 묻지 않고 저장을 지웠다.
+func new_game_confirm() -> void:
+	check(SaveGame.exists(), "a save exists before the new game test")
+	var world: Node = await make_world("", 0)
+	await frames(3)
+	world.menu._ask_new_game()
+	await frames(2)
+	check(SaveGame.exists() and world.menu.current == "confirm", "new game asks before erasing the save")
+	world.menu._back_from_confirm()
+	await frames(2)
+	check(SaveGame.exists() and world.menu.current == "title", "cancel keeps the save")
+	world.queue_free()
+	await frames(2)

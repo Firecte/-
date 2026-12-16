@@ -1,96 +1,161 @@
 class_name SaveGame
 extends RefCounted
-## 진행 저장. 불씨, 소지품, 강화, 시간, 위치, 모닥불, 봉화대를 JSON 한 파일에 담는다.
-## 쓰기 도중 꺼져도 이전 기록이 남도록 임시 파일에 쓴 뒤 바꿔 끼운다.
+## 한 판의 저장. 내 PC의 user:// 폴더(EmberGrove2)에 JSON으로 남긴다.
+## 2.1(버전 2)은 숲의 시드, 벤 나무, 캔 채집물, 떨어진 물건, 탈것, 지도 안개, 안내 단계까지 담는다.
+## 쓰는 도중 꺼져도 망가지지 않게 임시 파일에 쓴 뒤 바꿔 끼운다.
 
-const PATH := "user://ember_grove_2.json"
-const VERSION := 1
+const PATH := "user://ember_grove_2_1.json"
+const VERSION := 2
+const MAX_PICKUPS := 240
+
+## 실제로 읽고 쓰는 경로. 검사와 캡처는 다른 파일로 바꿔 내 저장을 건드리지 않는다.
+static var path := PATH
 
 
 static func exists() -> bool:
-	return FileAccess.file_exists(PATH)
+	return FileAccess.file_exists(path)
 
 
 static func erase() -> void:
 	if exists():
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## 저장된 숲의 시드. 없거나 읽을 수 없으면 0.
+static func peek_seed() -> int:
+	var d := read()
+	if d.is_empty():
+		return 0
+	return int(d.get("seed", 0))
 
 
 static func snapshot(world: Node) -> Dictionary:
 	var fires := []
 	for f in world.fires.get_children():
-		if f.is_queued_for_deletion():
-			continue
-		var p: Vector3 = f.global_position
-		fires.append({"x": p.x, "z": p.z, "fuel": f.state.fuel})
-	var lit := []
+		fires.append({"x": f.global_position.x, "z": f.global_position.z, "fuel": f.state.fuel})
+	var beacons := []
 	for b in world.beacons.get_children():
-		if b.lit:
-			lit.append(b.index)
-	var pp: Vector3 = world.player.global_position
+		beacons.append(b.lit)
+	var pickups := []
+	for p in world.pickups.get_children():
+		if p.taken or pickups.size() >= MAX_PICKUPS:
+			continue
+		pickups.append({"id": p.id, "n": p.amount, "x": p.global_position.x, "y": p.global_position.y, "z": p.global_position.z})
+	var vehicles := []
+	for v in world.vehicles.get_children():
+		vehicles.append(v.to_dict())
+	var p: Vector3 = world.player_position()
 	return {
 		"version": VERSION,
+		"seed": world.world_seed,
 		"state": world.state.to_dict(),
-		"player": {"x": pp.x, "y": pp.y, "z": pp.z, "yaw": world.player.rotation.y},
+		"player": {"x": p.x, "y": p.y, "z": p.z, "yaw": world.player.rotation.y, "held": world.player.held},
 		"fires": fires,
-		"beacons": lit,
+		"beacons": beacons,
+		"felled": world.forest.saved_felled(),
+		"cutting": world.forest.saved_cutting(),
+		"branches": world.forest.saved_branches(),
+		"gathered": world.scatter.saved(),
+		"pickups": pickups,
+		"vehicles": vehicles,
+		"fog": world.fog_bytes(),
+		"tutorial": world.tutorial.to_dict(),
+		"ended": world.ended,
+		"gun_loaded": world.interact.gun_loaded,
 	}
 
 
 static func save_from(world: Node) -> bool:
-	var text := JSON.stringify(snapshot(world))
-	var tmp := PATH + ".tmp"
+	var data := snapshot(world)
+	var tmp := path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(text)
+	f.store_string(JSON.stringify(data))
 	f.close()
 	var dir := DirAccess.open("user://")
 	if dir == null:
 		return false
-	if dir.file_exists(PATH.get_file()):
-		dir.remove(PATH.get_file())
-	return dir.rename(tmp.get_file(), PATH.get_file()) == OK
+	if dir.file_exists(path.get_file()):
+		dir.remove(path.get_file())
+	return dir.rename(tmp.get_file(), path.get_file()) == OK
 
 
 static func read() -> Dictionary:
 	if not exists():
 		return {}
-	var f := FileAccess.open(PATH, FileAccess.READ)
+	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return {}
-	var data: Variant = JSON.parse_string(f.get_as_text())
-	if typeof(data) != TYPE_DICTIONARY or int(data.get("version", 0)) != VERSION:
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	if not parsed is Dictionary:
 		return {}
-	return data
+	var d: Dictionary = parsed
+	if int(d.get("version", 0)) != VERSION:
+		return {}
+	return d
 
 
+## 저장한 판을 지금 숲에 되살린다. 시드가 다르면 false(숲을 다시 만들어야 한다).
 static func load_into(world: Node) -> bool:
-	var data := read()
-	if data.is_empty():
+	var d := read()
+	if d.is_empty() or int(d.get("seed", 0)) != world.world_seed:
 		return false
-	world.state.load_dict(data.get("state", {}))
-	for f in world.fires.get_children():
-		f.queue_free()
-	for f in data.get("fires", []):
-		if typeof(f) == TYPE_DICTIONARY:
-			var x := clampf(float(f.get("x", 0.0)), -TerrainField.HALF, TerrainField.HALF)
-			var z := clampf(float(f.get("z", 0.0)), -TerrainField.HALF, TerrainField.HALF)
-			world.add_campfire(Vector3(x, 0, z), clampf(float(f.get("fuel", 0.0)), 0.0, CampfireState.FUEL_MAX))
-	var lit: Array = data.get("beacons", [])
-	for b in world.beacons.get_children():
-		b.lit = lit.has(b.index) or lit.has(float(b.index))
-		b._refresh()
-	world.state.beacons_lit = 0
-	for b in world.beacons.get_children():
-		if b.lit:
-			world.state.beacons_lit += 1
-	var p: Dictionary = data.get("player", {})
-	var x := clampf(float(p.get("x", 0.0)), -TerrainField.HALF + 4, TerrainField.HALF - 4)
-	var z := clampf(float(p.get("z", 3.0)), -TerrainField.HALF + 4, TerrainField.HALF - 4)
+	return apply(world, d)
+
+
+static func apply(world: Node, d: Dictionary) -> bool:
+	world.state.load_dict(d.get("state", {}))
+	apply_world(world, d)
+	for p in world.pickups.get_children():
+		p.free()
+	for pd in d.get("pickups", []):
+		if pd is Dictionary and Items.DATA.has(str(pd.get("id", ""))):
+			world.spawn_pickup(str(pd.id), clampi(int(pd.get("n", 1)), 1, 99), Vector3(float(pd.get("x", 0)), float(pd.get("y", 0)), float(pd.get("z", 0))), Vector3.ZERO)
+	world.load_fog(str(d.get("fog", "")))
+	world.tutorial.load_dict(d.get("tutorial", {}))
+	world.interact.gun_loaded = bool(d.get("gun_loaded", false))
+	var pd2: Dictionary = d.get("player", {})
+	var x := clampf(float(pd2.get("x", 0)), -TerrainField.HALF + 24.0, TerrainField.HALF - 24.0)
+	var z := clampf(float(pd2.get("z", 3)), -TerrainField.HALF + 24.0, TerrainField.HALF - 24.0)
 	world.player.global_position = Vector3(x, world.terrain.height_at(x, z) + 0.4, z)
-	world.player.rotation.y = float(p.get("yaw", 0.0))
+	world.player.rotation.y = float(pd2.get("yaw", 0))
 	world.last_day = world.state.day_number()
-	world.forest.new_day(world.last_day)
-	world._refresh_dig_sites(world.last_day)
+	world.forest.new_day(world.last_day, false)
+	world.scatter.new_day(world.last_day)
+	world.spawner.refresh_dig_sites(world.last_day)
+	var held := str(pd2.get("held", "hand"))
+	world.player.held = "hand"
+	if held in world.player.SLOTS:
+		world.player.select(held)
 	return true
+
+
+## 숲의 상태(모닥불, 봉화대, 벤 나무, 캔 채집물, 탈것)만 되살린다. LAN 참가자도 이것을 받는다.
+static func apply_world(world: Node, d: Dictionary) -> void:
+	for f in world.fires.get_children():
+		f.free()
+	for fd in d.get("fires", []):
+		if fd is Dictionary:
+			world.add_campfire(Vector3(float(fd.get("x", 0)), 0, float(fd.get("z", 0))), clampf(float(fd.get("fuel", 0)), 0.0, CampfireState.FUEL_MAX))
+	var lit: Array = d.get("beacons", [])
+	var bs: Array = world.beacons.get_children()
+	for i in bs.size():
+		bs[i].lit = i < lit.size() and bool(lit[i])
+		bs[i]._refresh()
+	world.forest.apply_saved(d.get("felled", {}), d.get("branches", {}))
+	var cut: Variant = d.get("cutting", {})
+	if cut is Dictionary:
+		world.forest.apply_cutting(cut)
+	world.scatter.apply_saved(d.get("gathered", {}))
+	var vs: Array = d.get("vehicles", [])
+	for v in world.vehicles.get_children():
+		for vd in vs:
+			if vd is Dictionary and str(vd.get("kind", "")) == v.kind:
+				v.global_position = Vector3(float(vd.get("x", 0)), float(vd.get("y", 0)), float(vd.get("z", 0)))
+				v.rotation.y = float(vd.get("yaw", 0))
+				v.repaired = bool(vd.get("repaired", false))
+				v._refresh_look()
+				break
+	world.ended = bool(d.get("ended", false))
+	world.ending_shown = world.ended

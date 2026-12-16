@@ -84,4 +84,4 @@ func describe() -> String:
 
 
 func actions() -> Array[String]:
-	return ["좌클릭  잠자리채 휘두르기 (달리면 달아나요)"]
+	return [Controls.hint("attack", "잠자리채 휘두르기 (달리면 달아나요)")]

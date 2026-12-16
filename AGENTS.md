@@ -27,4 +27,12 @@
 - `feature/2.0-godot` 브랜치의 `v2/`는 Godot 4.8(GDScript)로 새로 만드는 2.0이다. 1.x 소스(`work/`)는 참고용으로 그대로 둔다. 설계는 [2.0 설계 문서](docs/2.0-DESIGN.ko.md), 실행과 조작은 [v2 안내](v2/README.md)를 본다.
 - 핵심 메타: 등불 속 불씨(0~100)가 계속 줄고, 꺼지면 45초 잿불 유예 뒤 죽는다. 블록 채굴·설치는 넣지 않는다(마인크래프트와의 차별화). 미니게임과 캐릭터는 독자적으로 디자인한다.
 - 규칙은 `scripts/core/`와 미니게임 `*_model.gd`에 두고 노드와 분리한다. 검증은 `godot --headless --path v2 --script res://tests/run_tests.gd`(규칙만은 `-- core`). 화면 변경은 `tests/capture.gd`로 실제 렌더링을 찍어 확인한다.
-- 저장 형식(`user://ember_grove_2.json`)을 바꾸면 `SaveGame.VERSION`과 `SaveGame.load_into`, `SurvivalState.load_dict`의 범위 검사를 함께 고친다.
+- 저장 형식(`user://ember_grove_2_1.json`, 2.0은 `ember_grove_2.json`)을 바꾸면 `SaveGame.VERSION`과 `SaveGame.load_into`, `SurvivalState.load_dict`의 범위 검사를 함께 고친다.
+
+## 2.1 (feature/2.1-godot)
+
+- 2.1 변경 내용과 점검 목록 28개 처리 결과는 [2.1 변경 설계](docs/2.1-DESIGN.ko.md)에 있다. 맨손 시작·양손·허리 등불, 나무 베기(`felled_tree.gd`), 떨어진 물건 줍기(`pickup.gd`), 제작(`core/crafting.gd`), 탈것(`vehicle.gd`), LAN 협동(`scripts/net/`)이 새로 들어갔다.
+- 사용자 데이터 폴더는 `EmberGrove2`(project.godot의 custom_user_dir)다. 검사 코드는 `SaveGame.path`·`Records.path`·`Settings.path`를 검사용 파일로 바꿔 내 저장을 건드리지 않는다. 새 검사도 같은 방식을 쓴다.
+- 새 스크립트를 넣으면 `godot --headless --path v2 --import`로 클래스 목록을 새로 만들고 `tests/check_scripts.gd`로 문법을 확인한다. GDScript는 Variant에서 타입을 추론하지 못하면 문법 오류이므로 `var x: float = ...`처럼 타입을 적는다.
+- LAN 동기화를 바꾸면 `tests/lan_test.sh`(같은 PC 두 프로세스, 포트 31499)를 돌린다. 숲에 영향을 주는 사건은 `world.net.event(...)`로 보내고, 호스트가 적용 후 다른 참가자에게 다시 보낸다. 짐승·새·서리귀와 불씨·가방은 각자 따로다. 서로 다른 PC 사이 연결은 아직 확인하지 않았다.
+- 효과음과 음악은 `tools/make_audio.py`가 합성해 `audio/`에 쓴다. 소리를 추가하면 스크립트와 `scripts/audio/sound_manifest.gd`를 함께 고친다.

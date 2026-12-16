@@ -6,10 +6,13 @@ uniform float sway = 0.05;
 uniform float sway_base = 0.0;
 uniform float roughness = 0.9;
 uniform float translucency = 0.25;
+// MultiMesh가 아닌 한 그루(베는 중이거나 쓰러지는 나무)는 이 값으로 잎 색을 받는다.
+// 껍질 셰이더의 notch(0)·notch_geo(1)와 같은 물체에 쓰이므로 번호를 따로 준다.
+instance uniform vec4 solo_leaf : source_color, instance_index(2) = vec4(0.0);
 varying vec3 leaf;
 
 void vertex() {
-	leaf = INSTANCE_CUSTOM.rgb;
+	leaf = solo_leaf.a > 0.0 ? solo_leaf.rgb : INSTANCE_CUSTOM.rgb;
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float h = max(VERTEX.y - sway_base, 0.0);
 	float t = TIME * 1.25 + origin.x * 0.21 + origin.z * 0.17;

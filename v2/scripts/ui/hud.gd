@@ -1,11 +1,14 @@
 extends Control
-## 화면 표시. 불씨 게이지가 가장 크고 가운데에 있다. 게임의 중심이 불씨이기 때문이다.
+## 화면 표시(2.1에서 정리). 위 왼쪽: 불씨·생명·체온, 위 가운데: 나침반, 위 오른쪽: 날짜·시간·날씨,
+## 아래 가운데: 도구 칸, 가운데: 조준 대상과 할 수 있는 일, 왼쪽: 할 일 안내, 오른쪽: 얻은 물건.
+## 미니게임 중에는 위쪽 상자와 도구 칸을 숨겨 미니게임 창과 겹치지 않는다.
 
 var world: Node
 var notes: Array = []
 var toasts: Array = []
 var t := 0.0
 var shown_ember := 80.0
+var ready_world := false
 
 
 func _ready() -> void:
@@ -13,8 +16,12 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+func world_ready() -> void:
+	ready_world = true
+
+
 func push_note(text: String) -> void:
-	notes.append({"text": text, "until": t + 4.5})
+	notes.append({"text": Controls.fmt(text), "until": t + 5.0})
 	if notes.size() > 4:
 		notes.pop_front()
 
@@ -23,7 +30,15 @@ func push_note(text: String) -> void:
 func toast(rewards: Dictionary) -> void:
 	for id in rewards:
 		var n := int(rewards[id])
-		if n > 0:
+		if n <= 0:
+			continue
+		var merged := false
+		for tt in toasts:
+			if tt.id == id and t - float(tt.born) < 1.5:
+				tt.n += n
+				tt.born = t
+				merged = true
+		if not merged:
 			toasts.append({"id": id, "n": n, "born": t})
 	while toasts.size() > 6:
 		toasts.pop_front()
@@ -37,206 +52,300 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	if world == null or not world.playing or world.state.dead:
+	if world == null or not ready_world or not world.playing or world.state.dead or world.menu_open():
 		return
 	var s: SurvivalState = world.state
 	var view := size
-	_draw_ember(s, view)
-	_draw_vitals(s)
-	_draw_clock(s, view)
-	_draw_bag(s, view)
-	if world.active_minigame == null and not world.menu_open():
+	var mini := world.active_minigame != null
+	if not mini:
+		_draw_vitals(s)
+		_draw_clock(s, view)
+		_draw_compass(view)
+		_draw_hotbar(s, view)
 		_draw_aim(view)
-	_draw_notes(view)
+		_draw_tutorial(view)
+	else:
+		_draw_mini_vitals(s)
+	_draw_warning(s, view, mini)
+	_draw_notes(view, mini)
 	_draw_toasts(view)
 
 
-func _draw_ember(s: SurvivalState, view: Vector2) -> void:
-	var w := 440.0
-	var x := (view.x - w) * 0.5
-	var y := view.y - 104.0
-	UiKit.panel(self, Rect2(x - 20, y - 18, w + 40, 92))
-	var icon_c := Vector2(x + 14, y + 22)
-	if s.ember_out():
-		var pulse := 0.5 + 0.5 * sin(t * 8.0)
-		UiKit.flame(self, icon_c, 26.0, Color(0.55, 0.12, 0.05).lerp(UiKit.LIFE, pulse), t)
-		UiKit.text(self, "잿불  ·  %d초 안에 Q로 연료를 넣으세요" % int(ceil(s.ash_timer)), Vector2(x + 40, y + 10), 20,
-			UiKit.LIFE.lerp(UiKit.TEXT, pulse))
-		UiKit.bar(self, Rect2(x + 40, y + 24, w - 40, 14), s.ash_timer / SurvivalState.ASH_GRACE, Color(0.62, 0.16, 0.08))
-	else:
-		var ratio := shown_ember / s.ember_max()
-		var low := s.ember < 25.0
-		var col := UiKit.EMBER.lerp(UiKit.EMBER_HOT, ratio)
-		if low:
-			col = col.lerp(UiKit.LIFE, 0.5 + 0.5 * sin(t * 5.0))
-		UiKit.flame(self, icon_c, 18.0 + 10.0 * minf(1.0, ratio), col, t)
-		var label := "불씨  %d / %d" % [int(ceil(s.ember)), int(s.ember_max())]
-		UiKit.text(self, label, Vector2(x + 40, y + 10), 20, col)
-		var info := "연료 비축 %d" % int(s.fuel_reserve())
-		if s.near_fire:
-			info = "모닥불 곁에서 불씨가 자라는 중"
-		elif s.drenched:
-			info = "물에 젖어 불씨가 빠르게 꺼집니다!"
-		elif low:
-			info = "불씨가 약해지고 있어요  ·  Q"
-		UiKit.text(self, info, Vector2(x + w - UiKit.text_width(info, 15), y + 10), 15, UiKit.LIFE if s.drenched or low else UiKit.DIM)
-		UiKit.bar(self, Rect2(x + 40, y + 24, w - 40, 14), ratio, col)
-	UiKit.text(self, "Q 연료    F 모닥불    E 사용·미니게임    R 먹기    Tab 가방", Vector2(x + 40, y + 62), 14, UiKit.DIM)
+# ── 불씨·생명·체온 ───────────────────────────────────
+
+## 미니게임 중에는 왼쪽 위에 작은 줄로 불씨와 생명만 보여 준다(창이 가리지 않게).
+func _draw_mini_vitals(s: SurvivalState) -> void:
+	var r := Rect2(14, 14, 236, 40)
+	UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.66), Color(1.0, 0.62, 0.28, 0.22), 10)
+	var ratio := clampf(shown_ember / s.ember_max(), 0.0, 1.0)
+	UiKit.flame(self, r.position + Vector2(20, 22), 13.0, UiKit.EMBER_HOT, t)
+	UiKit.bar(self, Rect2(r.position.x + 36, r.position.y + 10, 110, 9), ratio, UiKit.EMBER if ratio > 0.3 else Color(1.0, 0.35, 0.15))
+	UiKit.bar(self, Rect2(r.position.x + 36, r.position.y + 23, 110, 7), s.life / 100.0, UiKit.LIFE)
+	UiKit.text(self, "불씨 %d" % int(round(shown_ember)), r.position + Vector2(156, 25), 14, UiKit.EMBER_HOT)
 
 
 func _draw_vitals(s: SurvivalState) -> void:
-	UiKit.panel(self, Rect2(16, 16, 268, 96))
-	UiKit.heart(self, Vector2(36, 40), 20.0, UiKit.LIFE)
-	UiKit.text(self, "%d" % int(ceil(s.life)), Vector2(52, 47), 17, UiKit.TEXT)
-	UiKit.bar(self, Rect2(92, 34, 176, 11), s.life / 100.0, UiKit.LIFE)
-	var cold := s.warmth < 30.0
-	UiKit.thermo(self, Vector2(36, 70), 22.0, UiKit.COLD if cold else UiKit.WARM)
-	UiKit.text(self, "%d" % int(s.warmth), Vector2(52, 77), 17, UiKit.TEXT)
-	UiKit.bar(self, Rect2(92, 64, 176, 11), s.warmth / 100.0, UiKit.COLD if cold else UiKit.WARM)
-	var status := ""
-	var col := UiKit.DIM
-	if s.frost_pressure > 0.0:
-		status = "서리귀가 체온을 빼앗고 있어요!"
-		col = UiKit.COLD
-	elif s.near_fire:
-		status = "모닥불 곁 · 몸이 따뜻해집니다"
-		col = UiKit.WARM
-	elif s.drenched:
-		status = "깊은 물 · 불씨가 젖고 있어요"
-		col = UiKit.COLD
-	elif s.is_night():
-		status = "밤 · 불씨가 더 빨리 줄어요"
-	UiKit.text(self, status, Vector2(30, 102), 14, col)
+	var r := Rect2(14, 14, 262, 92)
+	UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.72), Color(1.0, 0.62, 0.28, 0.25), 12)
+	var c := Vector2(58, 60)
+	var ratio := clampf(shown_ember / s.ember_max(), 0.0, 1.0)
+	var ring_col := UiKit.EMBER if ratio > 0.3 else (Color(1.0, 0.35, 0.15) if not s.ember_out() else Color(0.5, 0.15, 0.08))
+	draw_arc(c, 34, 0, TAU, 40, Color(0.15, 0.15, 0.17, 0.9), 7.0, true)
+	if ratio > 0.0:
+		draw_arc(c, 34, -PI * 0.5, -PI * 0.5 + TAU * ratio, 40, ring_col, 7.0, true)
+	if s.ember_out():
+		var pulse := 0.5 + 0.5 * sin(t * 6.0)
+		UiKit.flame(self, c, 18.0, Color(0.6, 0.15, 0.06).lerp(Color(1.0, 0.3, 0.1), pulse), t)
+		UiKit.text_center(self, "%d" % int(ceil(SurvivalState.ASH_GRACE - s.ash_timer)), c.x, c.y + 8, 18, UiKit.TEXT)
+	else:
+		UiKit.flame(self, c, 14.0 + 10.0 * ratio, UiKit.EMBER.lerp(UiKit.EMBER_HOT, ratio), t)
+	UiKit.text(self, "불씨  %d" % int(round(shown_ember)), Vector2(104, 38), 18, UiKit.EMBER_HOT if not s.ember_out() else Color(1.0, 0.45, 0.3), UiKit.title_font())
+	var rate := s.decay_rate()
+	var label := "초당 -%.2f" % rate
+	if s.near_fire:
+		label = "불 곁에서 채워져요"
+	elif s.rain > 0.2 and not s.sheltered:
+		label = "비에 젖어 빨리 줄어요"
+	elif s.sandstorm > 0.2:
+		label = "모래 바람에 깎여요"
+	elif s.vehicle != "":
+		label = "탈것이 불씨를 써요"
+	UiKit.text(self, label, Vector2(104, 56), 12, UiKit.DIM)
+	UiKit.heart(self, Vector2(112, 76), 12.0, UiKit.LIFE)
+	UiKit.bar(self, Rect2(124, 71, 140, 8), s.life / 100.0, UiKit.LIFE)
+	UiKit.thermo(self, Vector2(112, 95), 12.0, UiKit.COLD if s.warmth < 40.0 else UiKit.WARM)
+	UiKit.bar(self, Rect2(124, 89, 140, 8), s.warmth / 100.0, UiKit.COLD if s.warmth < 40.0 else UiKit.WARM)
 
+
+# ── 시간·날씨 ────────────────────────────────────────
 
 func _draw_clock(s: SurvivalState, view: Vector2) -> void:
-	var w := 300.0
-	var x := view.x - w - 16
-	UiKit.panel(self, Rect2(x, 16, w, 96))
+	var w := 210.0
+	var r := Rect2(view.x - w - 14, 14, w, 62)
+	UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.72), Color(1.0, 0.62, 0.28, 0.2), 12)
 	var night := s.is_night()
-	var c := Vector2(x + 28, 44)
+	var ic := r.position + Vector2(28, 31)
 	if night:
-		draw_circle(c, 11.0, Color(0.85, 0.9, 1.0))
-		draw_circle(c + Vector2(5, -3), 10.0, UiKit.PANEL.lightened(0.05))
+		draw_circle(ic, 11, Color(0.85, 0.88, 1.0))
+		draw_circle(ic + Vector2(5, -4), 10, Color(0.04, 0.06, 0.08, 1.0))
 	else:
-		draw_circle(c, 10.0, UiKit.WARM)
-		for i in 8:
-			var a := float(i) / 8.0 * TAU + t * 0.2
-			draw_line(c + Vector2(cos(a), sin(a)) * 13.0, c + Vector2(cos(a), sin(a)) * 17.0, UiKit.WARM, 2.0)
+		draw_circle(ic, 9, Color(1.0, 0.85, 0.45))
+		for k in 8:
+			var a := float(k) / 8.0 * TAU + t * 0.2
+			draw_line(ic + Vector2(cos(a), sin(a)) * 12, ic + Vector2(cos(a), sin(a)) * 16, Color(1.0, 0.85, 0.45), 2.0)
+	UiKit.text(self, "%d일차 %s" % [s.day_number(), "밤" if night else "낮"], r.position + Vector2(50, 27), 17, UiKit.TEXT, UiKit.title_font())
 	var left := s.seconds_to_switch()
-	UiKit.text(self, "%d일차   %s %02d:%02d" % [s.day_number(), "아침까지" if night else "밤까지", left / 60, left % 60],
-		Vector2(x + 52, 51), 18, UiKit.COLD if night else UiKit.WARM)
-	UiKit.icon(self, "stone", Vector2(x + 28, 84), 22.0)
-	UiKit.text(self, "불씨석 %d" % s.count("stone"), Vector2(x + 46, 91), 16, UiKit.TEXT)
-	var beacon_text := "봉화대 %d / %d" % [s.beacons_lit, SurvivalState.BEACON_COUNT]
-	UiKit.text(self, beacon_text, Vector2(x + 150, 91), 16, UiKit.EMBER)
-	_draw_compass(Vector2(view.x * 0.5, 34))
+	var sub := "%s까지 %d:%02d" % ["아침" if night else "밤", left / 60, left % 60]
+	var wl: String = world.weather.label() if world.weather != null else ""
+	if wl != "":
+		sub += " · " + wl
+	UiKit.text(self, sub, r.position + Vector2(50, 47), 12, UiKit.COLD if night else UiKit.DIM)
+	if world.net != null and world.net.is_online():
+		var lan: String = ("LAN 호스트 · 동료 %d명" % world.net.mate_count()) if world.net.is_host() else "LAN 참가 중 · 동료의 숲"
+		UiKit.text(self, lan, Vector2(r.position.x + 8, r.end.y + 18), 12, UiKit.WARM)
 
 
-## 가장 가까운 꺼진 봉화대 방향을 알려 준다.
-func _draw_compass(c: Vector2) -> void:
-	var target: Node3D = null
-	var best := INF
-	var p: Vector3 = world.player_position()
+# ── 나침반: 야영지, 봉화대, 가까운 모닥불, 고친 탈것 ──
+
+func _draw_compass(view: Vector2) -> void:
+	var w := 420.0
+	var c := Vector2(view.x * 0.5, 30)
+	var r := Rect2(c.x - w * 0.5, 14, w, 30)
+	UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.55), Color(1, 1, 1, 0.08), 10)
+	var player: Node3D = world.player
+	var yaw := player.rotation.y
+	var heading := fposmod(-yaw, TAU)
+	var dirs := {"북": 0.0, "동": PI * 0.5, "남": PI, "서": PI * 1.5}
+	for k in dirs:
+		var dx := wrapf(dirs[k] - heading, -PI, PI)
+		if absf(dx) < PI * 0.5:
+			var x := c.x + dx / (PI * 0.5) * w * 0.5
+			UiKit.text_center(self, k, x, c.y + 5, 13, UiKit.TEXT if k == "북" else UiKit.DIM)
+	for k in 24:
+		var a := float(k) / 24.0 * TAU
+		var dx2 := wrapf(a - heading, -PI, PI)
+		if absf(dx2) < PI * 0.5 and k % 6 != 0:
+			var x2 := c.x + dx2 / (PI * 0.5) * w * 0.5
+			draw_line(Vector2(x2, c.y + 8), Vector2(x2, c.y + 12), Color(1, 1, 1, 0.25), 1.0)
+	var pos: Vector3 = player.global_position
+	_marker(c, w, heading, pos, Vector3.ZERO, Color(1.0, 0.7, 0.35), "camp")
 	for b in world.beacons.get_children():
-		if b.lit:
-			continue
-		var d: float = b.global_position.distance_to(p)
-		if d < best:
-			best = d
-			target = b
-	if target == null:
-		UiKit.text_center(self, "세 봉화대가 모두 타오릅니다", c.x, c.y + 6, 16, UiKit.EMBER)
+		_marker(c, w, heading, pos, b.global_position, Color(1.0, 0.55, 0.2) if b.lit else Color(0.75, 0.8, 0.9), "beacon")
+	for v in world.vehicles.get_children():
+		if v.repaired:
+			_marker(c, w, heading, pos, v.global_position, Color(0.6, 0.85, 0.7), "vehicle")
+	if world.net != null and world.net.is_online():
+		for m in world.net.mate_positions():
+			_marker(c, w, heading, pos, m, Color(0.95, 0.85, 0.55), "mate")
+
+
+func _marker(c: Vector2, w: float, heading: float, from: Vector3, to: Vector3, col: Color, kind: String) -> void:
+	var d := Vector2(to.x - from.x, to.z - from.z)
+	var dist := d.length()
+	if dist < 3.0:
 		return
-	var to: Vector3 = target.global_position - p
-	var fwd: Vector3 = -world.player.global_transform.basis.z
-	var ang := atan2(fwd.x * to.z - fwd.z * to.x, fwd.x * to.x + fwd.z * to.z)
-	UiKit.panel(self, Rect2(c.x - 92, c.y - 20, 184, 40), UiKit.PANEL, UiKit.PANEL_EDGE, 20)
-	var dir := Vector2(sin(ang), -cos(ang))
-	var tip := c + Vector2(-60, 0) + dir * 12.0
-	var side := Vector2(-dir.y, dir.x) * 7.0
-	draw_colored_polygon(PackedVector2Array([tip, c + Vector2(-60, 0) - dir * 7.0 + side, c + Vector2(-60, 0) - dir * 7.0 - side]), UiKit.EMBER)
-	UiKit.text(self, "봉화대  %dm" % int(best), Vector2(c.x - 40, c.y + 7), 16, UiKit.TEXT)
+	var a := fposmod(atan2(d.x, -d.y), TAU)
+	var dx := wrapf(a - heading, -PI, PI)
+	var clamped := clampf(dx, -PI * 0.5, PI * 0.5)
+	var x := c.x + clamped / (PI * 0.5) * w * 0.5
+	var y := c.y - 2
+	match kind:
+		"camp":
+			UiKit.flame(self, Vector2(x, y), 9.0, col, t)
+		"beacon":
+			draw_colored_polygon(PackedVector2Array([Vector2(x, y - 9), Vector2(x + 6, y + 5), Vector2(x - 6, y + 5)]), col)
+		"mate":
+			draw_circle(Vector2(x, y - 3), 4.0, col)
+			draw_colored_polygon(PackedVector2Array([Vector2(x - 6, y + 7), Vector2(x + 6, y + 7), Vector2(x, y)]), col)
+		_:
+			draw_rect(Rect2(x - 5, y - 4, 10, 8), col)
+	if absf(dx) < PI * 0.5:
+		UiKit.text_center(self, "%dm" % int(dist), x, c.y + 28, 11, Color(col, 0.85))
 
 
-func _draw_bag(s: SurvivalState, view: Vector2) -> void:
-	var ids: Array[String] = []
-	for id in Items.FUEL_ORDER:
-		if s.count(id) > 0:
-			ids.append(id)
-	for id in ["cooked", "grilled_fish", "berry", "meat", "fish"]:
-		if s.count(id) > 0:
-			ids.append(id)
-	if ids.is_empty():
+# ── 도구 칸 ──────────────────────────────────────────
+
+func _draw_hotbar(s: SurvivalState, view: Vector2) -> void:
+	var player: Node = world.player
+	if player.vehicle != null:
 		return
-	var x := view.x - 132.0
-	var y := 128.0
-	UiKit.panel(self, Rect2(x, y, 116, 14 + ids.size() * 34))
-	for i in ids.size():
-		var cy := y + 24 + i * 34
-		UiKit.icon(self, ids[i], Vector2(x + 22, cy), 24.0)
-		UiKit.text(self, "× %d" % s.count(ids[i]), Vector2(x + 42, cy + 6), 16, UiKit.TEXT)
-		if Items.fuel_value(ids[i]) > 0.0:
-			UiKit.text(self, "+%d" % int(Items.fuel_value(ids[i])), Vector2(x + 84, cy + 5), 12, UiKit.EMBER)
+	var slot := 50.0
+	var gap := 6.0
+	var n: int = player.SLOTS.size()
+	var w := n * slot + (n - 1) * gap
+	var x0 := (view.x - w) * 0.5
+	var y := view.y - slot - 16
+	for i in n:
+		var id: String = player.SLOTS[i]
+		var owned: bool = player.owns(id)
+		var sel: bool = player.held == id
+		var r := Rect2(x0 + i * (slot + gap), y, slot, slot)
+		var fill := Color(0.06, 0.08, 0.1, 0.8 if sel else 0.55)
+		var edge := UiKit.EMBER if sel else Color(1, 1, 1, 0.12)
+		UiKit.panel(self, r, fill, edge, 9)
+		var icon_id := "hand" if id == "hand" else id
+		if owned:
+			UiKit.icon(self, icon_id, r.get_center() + Vector2(0, -2), slot * 0.56)
+		else:
+			UiKit.icon(self, icon_id, r.get_center() + Vector2(0, -2), slot * 0.5)
+			draw_rect(r.grow(-3), Color(0.03, 0.04, 0.05, 0.62))
+		UiKit.text(self, str(i + 1), r.position + Vector2(5, 14), 11, UiKit.DIM)
+		var sub := ""
+		match id:
+			"spear":
+				sub = str(s.count("spear")) if s.count("spear") > 0 else ""
+			"torch":
+				if s.torch_time > 0.0:
+					sub = "%d초" % int(s.torch_time)
+				elif s.count("torch") > 0:
+					sub = str(s.count("torch"))
+			"gun":
+				if s.has_tool("gun"):
+					sub = "장전" if world.interact.gun_loaded else ("장전 중" if world.interact.reload_left > 0.0 else "%d발" % mini(s.count("powder"), s.count("bullet")))
+		if sub != "":
+			UiKit.text(self, sub, r.position + Vector2(slot - UiKit.text_width(sub, 11) - 5, slot - 5), 11, UiKit.WARM)
+	var label: String = player.SLOT_LABELS[player.SLOTS.find(player.held)]
+	if player.held == "hand":
+		label = "맨손 · 가진 도구를 알아서 꺼내 써요"
+	UiKit.text_center(self, label, view.x * 0.5, y - 8, 13, UiKit.DIM)
 
+
+# ── 조준 ─────────────────────────────────────────────
 
 func _draw_aim(view: Vector2) -> void:
 	var c := view * 0.5
-	var hints: Array[String] = world.use_hint()
-	var target: Node = world.aim_target()
-	if target != null or not hints.is_empty():
-		draw_arc(c, 9.0, 0, TAU, 24, UiKit.WARM, 2.0, true)
-		draw_circle(c, 2.0, UiKit.WARM)
-	else:
-		draw_circle(c, 2.5, Color(1, 1, 1, 0.8))
-	var y := c.y + 34
-	if target != null:
-		UiKit.text_center(self, target.describe(), c.x, y, 18, UiKit.TEXT)
-		y += 24
-	for h in hints:
-		UiKit.text_center(self, h, c.x, y, 15, UiKit.WARM)
-		y += 21
-
-
-func _draw_notes(view: Vector2) -> void:
-	# 불씨 패널(아래쪽 122px) 바로 위에 알림을 쌓는다. 밝은 낮에도 읽히도록 반투명 바탕을 깐다.
-	# 낚시처럼 아래쪽에 작은 미니게임 창이 뜨면 나침반 아래로 옮겨 아래로 쌓고,
-	# 가운데를 덮는 큰 미니게임 창이 떠 있는 동안에는 그리지 않는다.
-	var mg: Node = world.active_minigame
-	if mg != null and not mg.compact:
+	var info: Dictionary = world.interact.hint() if world.interact != null else {}
+	var player: Node = world.player
+	if player.vehicle == null:
+		var col := Color(1, 1, 1, 0.85) if not info.is_empty() else Color(1, 1, 1, 0.45)
+		if player.held == "gun" and player.hands.aiming:
+			draw_arc(c, 10, 0, TAU, 24, Color(1, 1, 1, 0.7), 1.5, true)
+			draw_circle(c, 1.5, Color(1, 0.4, 0.3))
+		else:
+			draw_circle(c, 2.5 if not info.is_empty() else 2.0, col)
+		if player.hands.winding:
+			draw_arc(c, 16, -PI * 0.5, -PI * 0.5 + TAU * player.hands.windup, 24, UiKit.WARM, 2.5, true)
+	if info.is_empty():
 		return
-	var top_mode := mg != null
-	var bottom := 104.0 if top_mode else view.y - 132.0
-	var order := range(notes.size() - 1, -1, -1)
-	if top_mode:
-		order = range(notes.size())
-	for i in order:
+	var title: String = info.get("title", "")
+	var lines: Array = info.get("lines", []) if Settings.show_hints or player.vehicle != null else []
+	var y := c.y + 34
+	if player.vehicle != null:
+		y = view.y - 110
+	UiKit.text_center(self, title, c.x, y, 17, UiKit.TEXT)
+	for i in lines.size():
+		UiKit.text_center(self, Controls.fmt(str(lines[i])), c.x, y + 22 + i * 19, 13, UiKit.WARM if i == 0 else UiKit.DIM)
+
+
+# ── 안내·경고·알림 ───────────────────────────────────
+
+func _draw_tutorial(_view: Vector2) -> void:
+	if not Settings.show_tutorial:
+		return
+	var text: String = Controls.fmt(world.tutorial.text())
+	if text == "":
+		return
+	var w := minf(UiKit.text_width(text, 14) + 36.0, 380.0)
+	var r := Rect2(14, 116, w, 52)
+	UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.6), Color(0.55, 0.9, 0.62, 0.35), 10)
+	UiKit.text(self, "할 일", r.position + Vector2(14, 20), 12, UiKit.GOOD)
+	UiKit.text(self, text, r.position + Vector2(14, 40), 14, UiKit.TEXT)
+
+
+func _draw_warning(s: SurvivalState, view: Vector2, mini: bool) -> void:
+	var msg := ""
+	var col := UiKit.TEXT
+	if s.ember_out():
+		msg = "잿불! %d초 안에 연료를 넣으세요 (%s)" % [int(ceil(SurvivalState.ASH_GRACE - s.ash_timer)), Controls.key_label("feed")]
+		col = Color(1.0, 0.5, 0.35)
+	elif s.ember < 20.0:
+		msg = "불씨가 약해요. 연료를 넣으세요 (%s)" % Controls.key_label("feed")
+		col = UiKit.EMBER
+	elif s.warmth < 25.0:
+		msg = "몸이 얼고 있어요. 불 곁으로 가세요"
+		col = UiKit.COLD
+	elif s.drenched:
+		msg = "물속에서는 불씨가 빨리 젖어요"
+		col = UiKit.COLD
+	if msg == "":
+		return
+	var y := 66.0 if not mini else 24.0
+	var pulse := 0.7 + 0.3 * sin(t * 5.0)
+	UiKit.text_center(self, msg, view.x * 0.5, y + 14, 16, Color(col, pulse))
+
+
+func _draw_notes(view: Vector2, mini: bool) -> void:
+	var y := view.y - 150.0 if not mini else 160.0
+	var shown := 0
+	for i in range(notes.size() - 1, -1, -1):
 		var n: Dictionary = notes[i]
-		var left: float = n["until"] - t
+		var left: float = n.until - t
 		if left <= 0.0:
 			continue
 		var a := clampf(left, 0.0, 1.0)
-		var text: String = n["text"]
-		var w := UiKit.text_width(text, 17) + 32.0
-		UiKit.panel(self, Rect2(view.x * 0.5 - w * 0.5, bottom - 30.0, w, 30.0), Color(0.05, 0.08, 0.1, 0.62 * a), Color(0, 0, 0, 0), 15)
-		UiKit.text_center(self, text, view.x * 0.5, bottom - 9.0, 17, Color(UiKit.WARM, a))
-		bottom += 36.0 if top_mode else -36.0
+		var text: String = n.text
+		var w := UiKit.text_width(text, 14) + 28.0
+		var r := Rect2(14, y - shown * 34, w, 28)
+		UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.6 * a), Color(1, 1, 1, 0.06 * a), 8)
+		UiKit.text(self, text, r.position + Vector2(14, 19), 14, Color(UiKit.TEXT, a))
+		shown += 1
+		if shown >= 3:
+			break
 
 
 func _draw_toasts(view: Vector2) -> void:
-	var keep := []
-	var y := view.y - 230.0
+	var y := view.y * 0.5 - 40
+	var shown := 0
 	for i in range(toasts.size() - 1, -1, -1):
 		var tt: Dictionary = toasts[i]
-		var age: float = t - tt["born"]
+		var age: float = t - float(tt.born)
 		if age > 2.6:
 			continue
-		keep.push_front(tt)
 		var a := clampf(2.6 - age, 0.0, 1.0)
-		var rise := minf(age * 40.0, 16.0)
-		var x := view.x - 250.0
-		UiKit.panel(self, Rect2(x, y - rise, 220, 40), Color(0.05, 0.08, 0.1, 0.8 * a), Color(1.0, 0.62, 0.28, 0.5 * a), 20)
-		UiKit.icon(self, tt["id"], Vector2(x + 24, y - rise + 20), 26.0)
-		UiKit.text(self, "+%d  %s" % [tt["n"], Items.label(tt["id"])], Vector2(x + 46, y - rise + 27), 17, Color(UiKit.TEXT, a))
-		y -= 46
-	toasts = keep
+		var slide := clampf(age * 6.0, 0.0, 1.0)
+		var x := view.x - 190 + (1.0 - slide) * 40
+		var r := Rect2(x, y + shown * 38, 176, 32)
+		UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.7 * a), Color(1.0, 0.62, 0.28, 0.3 * a), 8)
+		UiKit.icon(self, tt.id, r.position + Vector2(18, 16), 20)
+		UiKit.text(self, "+%d %s" % [int(tt.n), Items.label(tt.id)], r.position + Vector2(36, 21), 14, Color(UiKit.WARM, a))
+		shown += 1

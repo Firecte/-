@@ -173,6 +173,79 @@ static func icon(ci: CanvasItem, id: String, c: Vector2, s: float) -> void:
 			ci.draw_circle(c, s * 0.5, Color(col, 0.22))
 			ci.draw_colored_polygon(gem, col)
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.2, -0.2) * s, c + Vector2(0.05, -0.3) * s, c]), Color(1, 0.85, 0.6, 0.8))
+		"log":
+			ci.draw_rect(Rect2(c + Vector2(-0.45, -0.2) * s, Vector2(0.8, 0.4) * s), Color(0.42, 0.29, 0.18))
+			_ellipse(ci, c + Vector2(0.35, 0) * s, Vector2(0.12, 0.2) * s, Color(0.85, 0.68, 0.45))
+			_ellipse(ci, c + Vector2(0.35, 0) * s, Vector2(0.05, 0.09) * s, Color(0.65, 0.48, 0.3))
+		"rock", "sulfur":
+			var rp := PackedVector2Array([c + Vector2(-0.42, 0.25) * s, c + Vector2(-0.3, -0.18) * s, c + Vector2(0.05, -0.36) * s,
+				c + Vector2(0.4, -0.12) * s, c + Vector2(0.42, 0.28) * s])
+			ci.draw_colored_polygon(rp, col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.3, -0.18) * s, c + Vector2(0.05, -0.36) * s, c + Vector2(-0.02, -0.05) * s]), col.lightened(0.25))
+		"fiber":
+			for i in 5:
+				var x := (-0.24 + i * 0.12) * s
+				ci.draw_line(c + Vector2(x, 0.42 * s), c + Vector2(x * 1.4, -0.42 * s), col.darkened(i * 0.05), maxf(1.5, s * 0.07), true)
+			ci.draw_rect(Rect2(c + Vector2(-0.24, -0.02) * s, Vector2(0.48, 0.1) * s), Color(0.5, 0.36, 0.2))
+		"hide":
+			var hp := PackedVector2Array([c + Vector2(-0.4, -0.3) * s, c + Vector2(0.0, -0.22) * s, c + Vector2(0.42, -0.32) * s,
+				c + Vector2(0.32, 0.05) * s, c + Vector2(0.44, 0.36) * s, c + Vector2(-0.02, 0.26) * s, c + Vector2(-0.44, 0.38) * s, c + Vector2(-0.3, 0.0) * s])
+			ci.draw_colored_polygon(hp, col)
+		"feather":
+			_ellipse(ci, c, Vector2(0.16, 0.42) * s, col)
+			ci.draw_line(c + Vector2(0, 0.46) * s, c + Vector2(0, -0.4) * s, Color(0.9, 0.88, 0.8), maxf(1.0, s * 0.05))
+		"scrap":
+			ci.draw_rect(Rect2(c + Vector2(-0.4, -0.05) * s, Vector2(0.6, 0.35) * s), col)
+			ci.draw_line(c + Vector2(-0.3, -0.3) * s, c + Vector2(0.42, 0.1) * s, Color(0.55, 0.55, 0.55), s * 0.12)
+			ci.draw_circle(c + Vector2(0.25, -0.25) * s, s * 0.14, Color(0.3, 0.3, 0.32))
+		"powder":
+			_ellipse(ci, c + Vector2(0, 0.08) * s, Vector2(0.34, 0.34) * s, col)
+			ci.draw_rect(Rect2(c + Vector2(-0.1, -0.42) * s, Vector2(0.2, 0.2) * s), Color(0.5, 0.36, 0.2))
+		"bullet":
+			for o in [Vector2(-0.22, 0.1), Vector2(0.18, 0.12), Vector2(-0.02, -0.2)]:
+				ci.draw_circle(c + o * s, s * 0.17, col)
+				ci.draw_circle(c + (o + Vector2(-0.05, -0.05)) * s, s * 0.05, Color(1, 1, 1, 0.5))
+		"spear":
+			ci.draw_line(c + Vector2(-0.45, 0.45) * s, c + Vector2(0.3, -0.3) * s, Color(0.55, 0.4, 0.25), s * 0.1, true)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.48, -0.48) * s, c + Vector2(0.18, -0.32) * s, c + Vector2(0.32, -0.18) * s]), Color(0.6, 0.6, 0.62))
+		"torch":
+			ci.draw_line(c + Vector2(-0.3, 0.45) * s, c + Vector2(0.12, -0.1) * s, Color(0.5, 0.36, 0.22), s * 0.12, true)
+			flame(ci, c + Vector2(0.18, -0.2) * s, s * 0.32, EMBER)
+		"cactus":
+			ci.draw_rect(Rect2(c + Vector2(-0.12, -0.42) * s, Vector2(0.24, 0.84) * s), col)
+			ci.draw_rect(Rect2(c + Vector2(-0.38, -0.12) * s, Vector2(0.26, 0.12) * s), col)
+			ci.draw_rect(Rect2(c + Vector2(-0.38, -0.32) * s, Vector2(0.12, 0.3) * s), col)
+			ci.draw_circle(c + Vector2(0, -0.44) * s, s * 0.08, Color(0.95, 0.5, 0.6))
+		"axe", "pickaxe", "knife", "shovel":
+			ci.draw_line(c + Vector2(-0.38, 0.42) * s, c + Vector2(0.25, -0.3) * s, Color(0.55, 0.4, 0.25), s * 0.11, true)
+			match id:
+				"axe":
+					ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.05, -0.42) * s, c + Vector2(0.45, -0.25) * s, c + Vector2(0.38, 0.05) * s, c + Vector2(0.15, -0.12) * s]), Color(0.6, 0.6, 0.62))
+				"pickaxe":
+					ci.draw_line(c + Vector2(-0.12, -0.42) * s, c + Vector2(0.48, 0.0) * s, Color(0.6, 0.6, 0.62), s * 0.12, true)
+				"knife":
+					ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.1, -0.15) * s, c + Vector2(0.48, -0.48) * s, c + Vector2(0.25, -0.05) * s]), Color(0.7, 0.7, 0.72))
+				"shovel":
+					_ellipse(ci, c + Vector2(0.32, -0.36) * s, Vector2(0.16, 0.13) * s, Color(0.6, 0.46, 0.3))
+		"rod":
+			ci.draw_line(c + Vector2(-0.42, 0.42) * s, c + Vector2(0.42, -0.42) * s, Color(0.55, 0.4, 0.25), s * 0.08, true)
+			ci.draw_line(c + Vector2(0.42, -0.42) * s, c + Vector2(0.42, 0.2) * s, Color(0.9, 0.9, 0.9, 0.7), 1.0)
+			ci.draw_circle(c + Vector2(0.42, 0.24) * s, s * 0.07, Color(0.9, 0.3, 0.2))
+		"net":
+			ci.draw_line(c + Vector2(-0.42, 0.42) * s, c + Vector2(0.0, 0.0) * s, Color(0.55, 0.4, 0.25), s * 0.08, true)
+			ci.draw_arc(c + Vector2(0.18, -0.18) * s, s * 0.26, 0, TAU, 20, Color(0.55, 0.4, 0.25), maxf(1.5, s * 0.06))
+			_ellipse(ci, c + Vector2(0.18, -0.18) * s, Vector2(0.22, 0.22) * s, Color(1, 1, 1, 0.25))
+		"basket":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.42, -0.1) * s, c + Vector2(0.42, -0.1) * s, c + Vector2(0.3, 0.4) * s, c + Vector2(-0.3, 0.4) * s]), Color(0.68, 0.52, 0.3))
+			ci.draw_arc(c + Vector2(0, -0.1) * s, s * 0.32, PI, TAU, 12, Color(0.55, 0.4, 0.25), maxf(1.5, s * 0.07))
+		"gun":
+			ci.draw_line(c + Vector2(-0.46, 0.22) * s, c + Vector2(0.48, -0.2) * s, Color(0.25, 0.25, 0.27), s * 0.1, true)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.48, 0.14) * s, c + Vector2(-0.1, 0.0) * s, c + Vector2(-0.06, 0.14) * s, c + Vector2(-0.4, 0.38) * s]), Color(0.45, 0.3, 0.18))
+		"hand":
+			ci.draw_rect(Rect2(c + Vector2(-0.24, -0.1) * s, Vector2(0.44, 0.42) * s), Color(0.86, 0.66, 0.52))
+			for i in 4:
+				ci.draw_rect(Rect2(c + Vector2(-0.24 + i * 0.11, -0.4) * s, Vector2(0.09, 0.32) * s), Color(0.86, 0.66, 0.52))
+			ci.draw_rect(Rect2(c + Vector2(0.2, -0.02) * s, Vector2(0.18, 0.1) * s), Color(0.86, 0.66, 0.52))
 		_:
 			ci.draw_circle(c, s * 0.35, col)
 

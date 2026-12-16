@@ -15,7 +15,7 @@ func begin() -> void:
 	compact = true
 	var wp: Variant = world.player.water_point()
 	water_at = wp if wp != null else world.player_position() + Vector3(0, 0, -4)
-	world.player.set_tool("rod")
+	world.player.hands.fishing = true
 	model.start(rng.randi(), int(world.state.upgrades["rod"]))
 	bobber = Node3D.new()
 	var white := StandardMaterial3D.new()
@@ -138,6 +138,7 @@ func draw_game(r: Rect2) -> void:
 
 
 func finish_cleanup() -> void:
+	world.player.hands.fishing = false
 	if is_instance_valid(bobber):
 		bobber.queue_free()
 	if is_instance_valid(line_mesh):
