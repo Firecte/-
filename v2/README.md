@@ -1,10 +1,17 @@
-# 불씨의 숲 2.1 · Ember Grove (Godot 4)
+# 불씨의 숲 2.11 · Ember Grove (Godot 4)
 
 허리에 찬 등불 속 마지막 불씨를 지키는 생존 게임입니다. 불씨는 빛이자 온기이고 모든 불의 씨앗입니다.
 맨손으로 시작해 가지를 줍고 도구를 만들고, 나무를 베고 사냥하며 불씨를 살려 두세요.
 꺼진 뒤 45초 안에 되살리지 못하면 죽습니다. 언덕·사막·섬의 봉화대 세 곳에 불을 옮기면 숲에 불이 돌아옵니다.
 
-[2.1 변경 설계](../docs/2.1-DESIGN.ko.md) · [2.0 설계](../docs/2.0-DESIGN.ko.md) · 1.x 소스와 안내는 저장소 루트의 [README](../README.md)
+[2.11에서 바뀐 점](#211에서-바뀐-점) · [2.1 변경 설계](../docs/2.1-DESIGN.ko.md) · [2.0 설계](../docs/2.0-DESIGN.ko.md) · 1.x 소스와 안내는 저장소 루트의 [README](../README.md)
+
+## 2.11에서 바뀐 점
+
+- 토끼와 사슴은 다가가도 달아나지 않고 풀을 뜯으며 돌아다닙니다. 총소리나 횃불에도 놀라 달아나지 않습니다.
+- 한 대 맞으면 5~7초 동안 겁에 질려 이리저리 달아납니다. 곧장 멀어지지 않고 짧게 달리다 크게 꺾고, 가끔 멈칫하며 방향을 종잡을 수 없습니다. 그 뒤에는 다시 차분해집니다.
+- 토끼 체력 1 → 2: 맨손 한 대에는 버티고 달아나며, 도끼·창이면 한 번에 잡힙니다.
+- 멧돼지(낮에 가까이 가면 들이받음)와 새 떼(가까이 가면 날아오름)는 2.1과 같습니다. 저장은 2.1과 같은 파일을 이어 씁니다.
 
 ## 실행하기
 
@@ -102,7 +109,7 @@ python3 v2/tools/make_audio.py   # numpy 필요. audio/sfx(효과음·반복음)
 ## Windows 실행 파일 만들기
 
 ```sh
-godot --headless --path v2 --export-release "Windows Desktop" ../build/EmberGrove2_1.exe
+godot --headless --path v2 --export-release "Windows Desktop" ../build/EmberGrove2_11.exe
 ```
 
 Godot 4.8 내보내기 템플릿이 설치되어 있어야 합니다. 프리셋은 `export_presets.cfg`에 있고 pck를 실행 파일에 넣어 파일 하나로 만듭니다(`tests/`, `tools/`, 문서는 빠짐).
@@ -125,5 +132,5 @@ tests/              문법 검사, 자동 검사, LAN 검사, 장면 캡처, 손
 fonts/              고운바탕 Bold, 고운돋움 (SIL Open Font License, 한글 KS X 1001 범위로 줄임)
 ```
 
-저장 파일: `user://ember_grove_2_1.json`, 기록 `user://records.json`, 설정 `user://settings.cfg`
+저장 파일: `user://ember_grove_2_1.json`(2.1과 같은 파일), 기록 `user://records.json`, 설정 `user://settings.cfg`
 (Windows는 `%APPDATA%\EmberGrove2\`). 개인 세이브는 커밋하지 않습니다.

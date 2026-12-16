@@ -12,7 +12,7 @@ extends Node
 
 const PORT := 31431
 const MAX_PEERS := 7
-const VERSION := "2.1.0"
+const VERSION := "2.11.0"
 const POSE_RATE := 0.1
 const CLOCK_RATE := 5.0
 const FIRE_RATE := 10.0

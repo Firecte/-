@@ -37,3 +37,8 @@
 - LAN 동기화를 바꾸면 `tests/lan_test.sh`(같은 PC 두 프로세스, 포트 31499)를 돌린다. 숲에 영향을 주는 사건은 `world.net.event(...)`로 보내고, 호스트가 적용 후 다른 참가자에게 다시 보낸다. 짐승·새·서리귀와 불씨·가방은 각자 따로다. 서로 다른 PC 사이 연결은 아직 확인하지 않았다.
 - 짐승과 새는 처음부터 맵 곳곳에 두고 자유롭게 다니게 한다(사용자 요청, 2.0과 같은 방식). 플레이어 둘레에서만 생기고 사라지게 바꾸지 않는다. 수와 서식지는 `scripts/world/spawner.gd`의 `POPULATION`·`habitat()`에 있다.
 - 효과음과 음악은 `tools/make_audio.py`가 합성해 `audio/`에 쓴다. 소리를 추가하면 스크립트와 `scripts/audio/sound_manifest.gd`를 함께 고친다.
+
+## 2.11 (feature/2.11-godot)
+
+- 2.1에서 짐승 반응만 바꾼 판이다. 토끼·사슴은 다가가도 달아나지 않고, 맞은 뒤에만 몇 초 동안 불규칙하게(짧게 달리다 크게 꺾기) 달아난다(사용자 요청, 마인크래프트의 겁먹은 짐승처럼). 거리를 재며 곧장 멀어지는 방식으로 되돌리지 않는다. `tests/run_tests.gd`의 `prey_rules()`가 이를 검사한다.
+- 버전 문자열은 `project.godot`, `export_presets.cfg`, `scripts/net/net.gd`의 `VERSION`(LAN 연결 확인), 타이틀(`menu.gd`)에 있다. 저장 파일과 형식은 2.1과 같다.

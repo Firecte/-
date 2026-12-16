@@ -279,7 +279,7 @@ func _build_title() -> void:
 	col.custom_minimum_size = Vector2(560, 0)
 	col.add_theme_constant_override("separation", 10)
 	root.add_child(col)
-	_label(col, "E M B E R   G R O V E   2 . 1", 18, UiKit.EMBER)
+	_label(col, "E M B E R   G R O V E   2 . 1 1", 18, UiKit.EMBER)
 	_label(col, "불씨의 숲", 88, UiKit.TEXT, true)
 	_label(col, "숲의 마지막 불씨를 허리 등불에 담았습니다.\n맨손으로 시작해 도구를 만들고, 세 봉화대에 불을 옮기세요.", 20, UiKit.TEXT)
 	var spacer := Control.new()

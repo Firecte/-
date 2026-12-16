@@ -1,16 +1,24 @@
 extends CharacterBody3D
 ## 들짐승: 토끼, 사슴, 멧돼지.
-## 토끼와 사슴은 가까이 오면 달아나고, 멧돼지는 낮에 가까이 가면 땅을 긁다가 들이받는다.
+## 토끼와 사슴은 다가가도 달아나지 않고 풀을 뜯으며 돌아다닌다. 한 대 맞으면 몇 초 동안
+## 겁에 질려 방향을 자꾸 바꾸며 이리저리 달아난다(2.11, 마인크래프트의 겁먹은 짐승처럼).
+## 멧돼지는 낮에 가까이 가면 땅을 긁다가 들이받는다.
 ## 쓰러뜨리면 고기·가죽·기름이 땅에 떨어지고, 그것을 주워 쓴다.
 
 const KINDS := {
-	"rabbit": {"name": "토끼", "health": 1, "walk": 1.4, "run": 7.2, "sense": 8.0, "box": Vector3(0.35, 0.4, 0.55),
-		"loot": {"meat": 1}, "flee": 1.0},
-	"deer": {"name": "사슴", "health": 4, "walk": 1.3, "run": 8.6, "sense": 15.0, "box": Vector3(0.6, 1.5, 1.4),
-		"loot": {"meat": 3, "hide": 2, "tallow": 1}, "flee": 1.0},
+	# 토끼는 맨손 한 대(1)에는 버티고 달아난다. 도끼·창(2)이면 한 번에 잡힌다.
+	"rabbit": {"name": "토끼", "health": 2, "walk": 1.4, "run": 7.2, "box": Vector3(0.35, 0.4, 0.55),
+		"loot": {"meat": 1}},
+	"deer": {"name": "사슴", "health": 4, "walk": 1.3, "run": 8.6, "box": Vector3(0.6, 1.5, 1.4),
+		"loot": {"meat": 3, "hide": 2, "tallow": 1}},
+	# sense: 낮에 이 거리 안으로 오면 땅을 긁고 들이받는다.
 	"boar": {"name": "멧돼지", "health": 6, "walk": 1.2, "run": 7.4, "sense": 11.0, "box": Vector3(0.7, 0.95, 1.4),
-		"loot": {"meat": 3, "hide": 2, "tallow": 2}, "flee": 0.0},
+		"loot": {"meat": 3, "hide": 2, "tallow": 2}},
 }
+## 겁먹고 달아날 때 한 번에 곧게 달리는 시간(초). 이 시간이 지나면 크게 꺾는다.
+const PANIC_LEG := Vector2(0.35, 1.0)
+## 꺾는 각도(라디안). 늘 45도 넘게, 때로는 거의 되돌아설 만큼 꺾는다.
+const PANIC_TURN := Vector2(0.8, 2.6)
 const CHARGE_DAMAGE := 14.0
 ## 이보다 멀리 있는(화면에서 점처럼 작은) 짐승은 물리 없이 땅을 따라 걷기만 한다. 돌아다니는 건 같다.
 const FAR_SIMPLE := 120.0
@@ -25,6 +33,9 @@ var uid := 0
 var heading := Vector3.FORWARD
 var wander_timer := 0.0
 var flee_timer := 0.0
+## 겁먹은 동안: 지금 방향으로 더 달릴 시간과 빠르기(달리기 속도에 곱함, 0이면 멈칫)
+var leg_timer := 0.0
+var leg_pace := 1.0
 var flinch := 0.0
 var t := 0.0
 var dying := 0.0
@@ -253,20 +264,15 @@ func alive() -> bool:
 	return dying <= 0.0
 
 
-## 총소리 같은 큰 소리에 놀라 달아난다(멧돼지는 성난다).
-func scare(from: Vector3) -> void:
+## 총소리나 횃불 같은 큰 소리·불빛. 멧돼지는 성나 들이받으려 한다.
+## 토끼와 사슴은 맞기 전에는 달아나지 않는다(2.11, 사용자 요청).
+func scare(_from: Vector3) -> void:
 	if dying > 0.0:
 		return
 	if kind == "boar":
 		angry = true
 		if mode == "":
 			_start_paw()
-		return
-	var away := global_position - from
-	away.y = 0
-	if away.length() > 0.01:
-		heading = away.normalized()
-	flee_timer = rng.randf_range(5.0, 8.0)
 
 
 ## 명중. 쓰러뜨리면 true.
@@ -287,17 +293,41 @@ func hit(damage: int, from: Vector3) -> bool:
 	if kind == "boar":
 		angry = true
 		if health <= 2:
-			flee_timer = 8.0
 			mode = ""
+			_panic(from, 8.0)
 		elif mode == "":
 			_start_paw()
 	else:
-		var away := global_position - from
-		away.y = 0
-		if away.length() > 0.01:
-			heading = away.normalized()
-		flee_timer = rng.randf_range(5.0, 9.0)
+		_panic(from, rng.randf_range(5.0, 7.5))
 	return false
+
+
+## 겁에 질려 seconds초 동안 이리저리 달아난다. 첫걸음만 맞은 쪽 반대로 튀고,
+## 그다음부터는 짧게 달리다 크게 꺾기를 되풀이해 어디로 갈지 종잡을 수 없다.
+## (예전처럼 사람과 거리를 재며 곧장 멀어지지 않는다.)
+func _panic(from: Vector3, seconds: float) -> void:
+	var away := global_position - from
+	away.y = 0
+	if away.length() > 0.01:
+		heading = away.normalized().rotated(Vector3.UP, rng.randf_range(-0.5, 0.5))
+	if flee_timer <= 0.0:
+		world.sound.play_at(world, global_position, "flee_" + kind, -4.0, 25.0)
+	flee_timer = seconds
+	leg_timer = rng.randf_range(0.5, 0.9)
+	leg_pace = 1.0
+	grazing = 0.0
+
+
+## 겁먹은 동안의 다음 한 걸음: 45~150도 꺾고, 빠르기도 조금씩 다르게. 가끔은 잠깐 멈칫한다.
+func _next_leg() -> void:
+	if leg_pace > 0.0 and rng.randf() < 0.22:
+		leg_pace = 0.0
+		leg_timer = rng.randf_range(0.18, 0.4)
+		return
+	var turn := rng.randf_range(PANIC_TURN.x, PANIC_TURN.y) * (1.0 if rng.randf() < 0.5 else -1.0)
+	heading = heading.rotated(Vector3.UP, turn).normalized()
+	leg_pace = rng.randf_range(0.75, 1.0)
+	leg_timer = rng.randf_range(PANIC_LEG.x, PANIC_LEG.y)
 
 
 # ── 움직임 ───────────────────────────────────────────
@@ -333,20 +363,14 @@ func _physics_process(delta: float) -> void:
 	away.y = 0
 	var dist := away.length()
 	far = dist > FAR_SIMPLE
-	var sense: float = info.sense * (1.5 if world.state.running else 1.0) * (0.6 if world.state.is_night() else 1.0)
-	if world.player != null and world.player.vehicle != null:
-		sense *= 1.6
 	if kind == "boar" and _boar(delta, dist, away):
 		return
 	if flee_timer > 0.0:
 		flee_timer -= delta
-		if dist < sense * 1.4 and dist > 0.01:
-			heading = heading.lerp(away / dist, minf(1.0, delta * 5.0)).normalized()
-		speed = info.run
-	elif dist < sense and float(info.flee) > 0.0:
-		flee_timer = rng.randf_range(3.0, 6.0)
-		world.sound.play_at(world, global_position, "flee_" + kind, -2.0, 25.0)
-		speed = info.run
+		leg_timer -= delta
+		if leg_timer <= 0.0:
+			_next_leg()
+		speed = info.run * leg_pace
 	else:
 		wander_timer -= delta
 		if wander_timer <= 0.0:
@@ -395,7 +419,7 @@ func _boar(delta: float, dist: float, away: Vector3) -> bool:
 				if charges >= 3:
 					angry = false
 					charges = 0
-					flee_timer = 6.0
+					_panic(world.player_position(), 6.0)
 			return true
 	if flee_timer <= 0.0 and (angry or day) and dist < KINDS["boar"]["sense"] and world.player.vehicle == null and not world.state.dead:
 		_start_paw()

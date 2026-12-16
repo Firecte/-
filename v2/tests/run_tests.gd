@@ -587,6 +587,64 @@ func stand(world: Node, at: Vector3) -> void:
 	world.player.velocity = Vector3.ZERO
 
 
+## 2.11: 토끼·사슴은 다가가도 달아나지 않는다. 한 대 맞으면 몇 초 동안 방향을 자꾸 바꾸며
+## 이리저리 달아나고(곧장 멀어지지 않음), 그 뒤에는 다시 차분해진다. (사용자 요청)
+func prey_rules(world: Node) -> void:
+	stand(world, Vector3(0, 0, 6))
+	await frames(5)
+	var prey := {}
+	for kind_name in ["deer", "rabbit"]:
+		var nd := INF
+		for a in world.animals.get_children():
+			if a.kind == kind_name and a.alive():
+				var dd: float = a.global_position.distance_to(world.player_position())
+				if dd < nd:
+					nd = dd
+					prey[kind_name] = a
+	var calm := true
+	for kind_name in prey:
+		var a: Node = prey[kind_name]
+		stand(world, a.global_position + Vector3(2.0, 0, 0.6))
+		for k in 60:
+			await physics_frame
+		if a.flee_timer > 0.0:
+			calm = false
+	check(calm, "deer and rabbits do not run away when the player walks right up to them")
+	var deer: Node = prey["deer"]
+	deer.scare(world.player_position())
+	check(deer.flee_timer <= 0.0, "a gunshot or a torch does not make a deer run before it is hit")
+	stand(world, deer.global_position + Vector3(2.0, 0, 0.6))
+	await physics_frame
+	var hp_before: int = deer.health
+	deer.hit(1, world.player_position())
+	check(deer.flee_timer > 0.0 and deer.health == hp_before - 1, "a hit deer panics")
+	var turns := 0
+	var last: Vector3 = deer.heading
+	var path := 0.0
+	var from: Vector3 = deer.global_position
+	var prev: Vector3 = from
+	for k in 240:
+		await physics_frame
+		if deer.heading.angle_to(last) > 0.6:
+			turns += 1
+		last = deer.heading
+		path += Vector2(deer.global_position.x - prev.x, deer.global_position.z - prev.z).length()
+		prev = deer.global_position
+	var net := Vector2(prev.x - from.x, prev.z - from.z).length()
+	check(turns >= 3 and path > 8.0 and net < path * 0.8, "a panicking deer darts about instead of running straight away (%d turns, %.1fm path, %.1fm away)" % [turns, path, net])
+	for k in 600:
+		if deer.flee_timer <= 0.0:
+			break
+		await physics_frame
+	stand(world, deer.global_position + Vector3(1.6, 0, 0))
+	for k in 60:
+		await physics_frame
+	check(deer.flee_timer <= 0.0, "after the panic the deer calms down and lets the player come close again")
+	var rabbit: Node = prey["rabbit"]
+	var killed: bool = rabbit.hit(1, world.player_position())
+	check(not killed and rabbit.flee_timer > 0.0, "a rabbit survives one punch and runs off (an axe or spear still takes it at once)")
+
+
 func smoke_scene() -> void:
 	var world: Node = await make_world("new", 4242)
 	check(world.built and world.player != null and world.playing, "a new 1 km forest is built")
@@ -641,6 +699,7 @@ func smoke_scene() -> void:
 	var refilled: bool = sp.count_alive("rabbit") > int(sp.POPULATION["rabbit"]) - 3
 	var newest: Node = world.animals.get_child(world.animals.get_child_count() - 1)
 	check(refilled and newest.global_position.distance_to(p_far) >= sp.REFILL_AWAY - 1.0, "hunted animals come back far from the player")
+	await prey_rules(world)
 	stand(world, Vector3(0, 0, 6))
 	await frames(5)
 	var s: SurvivalState = world.state
