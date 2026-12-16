@@ -4,6 +4,10 @@
 
 [조작법과 저장 위치](docs/PLAY.ko.txt) · [버전별 변경](CHANGELOG.md) · [검증 결과와 남은 과제](docs/QA.ko.txt) · [팀 개발 절차](CONTRIBUTING.md)
 
+> **2.0 리메이크 개발 중 (Godot 4)** · `feature/2.0-godot` 브랜치의 [`v2/`](v2/README.md) 폴더.
+> 블록 채굴 대신 등불 속 **불씨를 지키는 생존**으로 다시 만듭니다. 연료와 불씨석은 사냥과 미니게임 6종으로 모읍니다.
+> [2.0 설계 문서](docs/2.0-DESIGN.ko.md) · 아래 내용은 1.6.1(C# WinForms) 기준입니다.
+
 ## 바로 체험하기
 
 1. 기존 사용자는 먼저 게임과 호스트를 닫고 `%LOCALAPPDATA%\EmberGrove` 및 `%LOCALAPPDATA%\EmberGroveMP`를 따로 백업합니다. 1.6.1 기록은 이전 버전에서 읽을 수 없습니다.

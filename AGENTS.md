@@ -21,3 +21,10 @@
 - Windows 데스크톱, Node.js 18 이상과 64비트 PowerShell 7에서 저장소 루트의 `pwsh -NoProfile -File ./dev.ps1 -Test`로 검증한다. 배포 관련 변경에는 `-Package`를 추가한다. 로컬 통신 검사는 루프백 TCP 41331–41333을 사용한다.
 - 테스트를 실행할 수 없는 환경이면 확인한 내용과 Windows에서 남은 검사를 구분해 보고한다. 로컬 서버 검사와 서로 다른 PC 사이의 LAN 검증도 구분한다.
 - 변경 사항, 실제 테스트 결과, 남은 문제와 우선 검토할 개선점을 간단히 기록한다. 배포 버전이 바뀌면 사용 안내와 개발 이력도 갱신한다.
+
+## 2.0 리메이크 (v2/, Godot 4)
+
+- `feature/2.0-godot` 브랜치의 `v2/`는 Godot 4.8(GDScript)로 새로 만드는 2.0이다. 1.x 소스(`work/`)는 참고용으로 그대로 둔다. 설계는 [2.0 설계 문서](docs/2.0-DESIGN.ko.md), 실행과 조작은 [v2 안내](v2/README.md)를 본다.
+- 핵심 메타: 등불 속 불씨(0~100)가 계속 줄고, 꺼지면 45초 잿불 유예 뒤 죽는다. 블록 채굴·설치는 넣지 않는다(마인크래프트와의 차별화). 미니게임과 캐릭터는 독자적으로 디자인한다.
+- 규칙은 `scripts/core/`와 미니게임 `*_model.gd`에 두고 노드와 분리한다. 검증은 `godot --headless --path v2 --script res://tests/run_tests.gd`(규칙만은 `-- core`). 화면 변경은 `tests/capture.gd`로 실제 렌더링을 찍어 확인한다.
+- 저장 형식(`user://ember_grove_2.json`)을 바꾸면 `SaveGame.VERSION`과 `SaveGame.load_into`, `SurvivalState.load_dict`의 범위 검사를 함께 고친다.
