@@ -100,14 +100,16 @@ func _screen(name_id: String, width: float) -> VBoxContainer:
 	return box
 
 
-func _label(parent: Node, text: String, size_px: int, col: Color = UiKit.TEXT, title_font: bool = false) -> Label:
+## wrap이 참이면 너비에 맞춰 줄을 바꾼다. 가로 줄(HBox) 안의 짧은 글은 wrap을 끄지 않으면
+## 최소 너비가 0이 되어 한 글자씩 세로로 쪼개진다.
+func _label(parent: Node, text: String, size_px: int, col: Color = UiKit.TEXT, title_font: bool = false, wrap: bool = true) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size_px)
 	l.add_theme_color_override("font_color", col)
 	if title_font:
 		l.add_theme_font_override("font", UiKit.title_font())
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
 	parent.add_child(l)
 	return l
 
@@ -160,9 +162,16 @@ func _draw() -> void:
 		return
 	# 타이틀 뒤로 어둠이 왼쪽에서 번지고, 불씨가 천천히 떠오른다.
 	var w := size.x
-	for i in 24:
-		var a := 0.82 * (1.0 - float(i) / 24.0)
-		draw_rect(Rect2(i * w * 0.03, 0, w * 0.03 + 1, size.y), Color(0.02, 0.04, 0.05, a))
+	var h := size.y
+	# 겹치는 띠 대신 꼭짓점 색을 보간하는 사각형 몇 개로 매끈하게 어둡힌다.
+	var stops := [[0.0, 0.86], [0.3, 0.66], [0.55, 0.28], [0.8, 0.0]]
+	for i in stops.size() - 1:
+		var x0: float = stops[i][0] * w
+		var x1: float = stops[i + 1][0] * w
+		var c0 := Color(0.02, 0.04, 0.05, stops[i][1])
+		var c1 := Color(0.02, 0.04, 0.05, stops[i + 1][1])
+		draw_polygon(PackedVector2Array([Vector2(x0, 0), Vector2(x1, 0), Vector2(x1, h), Vector2(x0, h)]),
+			PackedColorArray([c0, c1, c1, c0]))
 	for k in 18:
 		var seed_x := fmod(float(k) * 97.31, 1.0)
 		var px := fmod(k * 173.0 + 40.0, w)
@@ -254,9 +263,15 @@ func _build_shop() -> void:
 	var box := _screen("shop", 720)
 	var head := HBoxContainer.new()
 	box.add_child(head)
-	var title := _label(head, "불지기 제단", 38, UiKit.TEXT, true)
+	var title := _label(head, "불지기 제단", 38, UiKit.TEXT, true, false)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	shop_stones = _label(head, "", 22, UiKit.EMBER)
+	var gem := IconView.new()
+	gem.id = "stone"
+	gem.custom_minimum_size = Vector2(30, 30)
+	gem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(gem)
+	shop_stones = _label(head, "", 22, UiKit.EMBER, false, false)
+	shop_stones.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_label(box, "미니게임에서 모은 불씨석을 바치면 등불과 도구가 강해집니다.", 16, UiKit.DIM)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 380)
@@ -334,14 +349,18 @@ func _refresh_bag() -> void:
 		row.add_child(ic)
 		var d: Dictionary = Items.DATA[id]
 		var text := "%s  × %d" % [d["name"], s.count(id)]
-		var l := _label(row, text, 17, UiKit.TEXT if s.count(id) > 0 else UiKit.DIM)
-		l.custom_minimum_size = Vector2(150, 0)
+		var l := _label(row, text, 17, UiKit.TEXT if s.count(id) > 0 else UiKit.DIM, false, false)
+		l.custom_minimum_size = Vector2(170, 0)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var extra := ""
 		if d["kind"] == "fuel":
 			extra = "불씨 +%d" % int(d["fuel"])
 		elif d["kind"] == "food":
 			extra = "생명 +%d" % int(d["life"])
-		_label(row, extra, 14, UiKit.EMBER if d["kind"] == "fuel" else UiKit.GOOD)
+		elif d["kind"] == "currency":
+			extra = "제단에서 강화"
+		var x := _label(row, extra, 14, UiKit.EMBER if d["kind"] == "fuel" else (UiKit.GOOD if d["kind"] == "food" else UiKit.WARM), false, false)
+		x.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		bag_grid.add_child(row)
 	var ups: Array[String] = []
 	for e in Shop.CATALOG:

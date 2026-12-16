@@ -39,6 +39,9 @@ static func _load(path: String) -> Font:
 
 
 static func panel_style(fill: Color = PANEL, edge: Color = PANEL_EDGE, radius: int = 14) -> StyleBoxFlat:
+	# 사라지는 알림처럼 투명도가 매 프레임 바뀌어도 캐시가 끝없이 늘지 않도록 투명도를 계단으로 맞춘다.
+	fill.a = snappedf(fill.a, 0.025)
+	edge.a = snappedf(edge.a, 0.025)
 	var key := "%s|%s|%d" % [fill, edge, radius]
 	if _styles.has(key):
 		return _styles[key]

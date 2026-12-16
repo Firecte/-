@@ -14,45 +14,76 @@ var fade := 0.0
 var t := 0.0
 var body: MeshInstance3D
 var eyes: Array[MeshInstance3D] = []
+var arms: Array[MeshInstance3D] = []
+var parts: Array[ShaderMaterial] = []
 var whisper: AudioStreamPlayer3D
 
 
 func _ready() -> void:
 	add_to_group("frost")
-	body = MeshInstance3D.new()
-	var shape := CylinderMesh.new()
-	shape.top_radius = 0.18
-	shape.bottom_radius = 0.55
-	shape.height = 2.1
-	shape.radial_segments = 10
-	shape.rings = 6
-	body.mesh = shape
-	body.position.y = 1.25
 	mat = ShaderMaterial.new()
 	mat.shader = load("res://shaders/wraith.gdshader")
-	mat.set_shader_parameter("height", 2.1)
+	mat.set_shader_parameter("height", 2.0)
+	# 해진 옷자락처럼 아래로 퍼지는 몸
+	body = MeshInstance3D.new()
+	var shape := CylinderMesh.new()
+	shape.top_radius = 0.17
+	shape.bottom_radius = 0.66
+	shape.height = 2.0
+	shape.radial_segments = 20
+	shape.rings = 10
+	shape.cap_top = false
+	shape.cap_bottom = false
+	body.mesh = shape
+	body.position.y = 1.15
 	body.material_override = mat
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(body)
+	# 앞으로 조금 숙인 두건
 	var hood := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.32
-	sphere.height = 0.6
+	sphere.radius = 0.3
+	sphere.height = 0.72
+	sphere.radial_segments = 16
+	sphere.rings = 8
 	hood.mesh = sphere
-	hood.position.y = 2.35
-	hood.material_override = mat
+	hood.position = Vector3(0, 2.28, -0.04)
+	hood.rotation.x = -0.25
+	var hood_mat := mat.duplicate() as ShaderMaterial
+	hood_mat.set_shader_parameter("tatter", 0.0)
+	hood.material_override = hood_mat
+	hood.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(hood)
+	parts.append(hood_mat)
+	# 플레이어 쪽으로 뻗는 두 팔. 끝이 흩어진다.
+	for side in [-1.0, 1.0]:
+		var arm := MeshInstance3D.new()
+		var am := CylinderMesh.new()
+		am.top_radius = 0.11
+		am.bottom_radius = 0.03
+		am.height = 0.95
+		am.radial_segments = 10
+		am.rings = 4
+		am.cap_top = false
+		am.cap_bottom = false
+		arm.mesh = am
+		arm.position = Vector3(side * 0.3, 1.72, -0.42)
+		arm.rotation = Vector3(1.05, 0.0, side * 0.32)
+		arm.material_override = mat
+		arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(arm)
+		arms.append(arm)
 	var eye_mat := StandardMaterial3D.new()
 	eye_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	eye_mat.albedo_color = Color(0.75, 0.95, 1.0)
+	eye_mat.albedo_color = Color(0.8, 0.97, 1.0)
 	for side in [-1.0, 1.0]:
 		var eye := MeshInstance3D.new()
 		var em := SphereMesh.new()
-		em.radius = 0.045
-		em.height = 0.09
+		em.radius = 0.04
+		em.height = 0.06
 		eye.mesh = em
 		eye.material_override = eye_mat
-		eye.position = Vector3(side * 0.11, 2.36, -0.27)
+		eye.position = Vector3(side * 0.1, 2.25, -0.3)
 		add_child(eye)
 		eyes.append(eye)
 	var frost := Fx.sparks(0.6)
@@ -104,6 +135,10 @@ func _process(delta: float) -> void:
 	var night: bool = world.state.is_night()
 	fade = clampf(fade + (delta if night else -delta) * 0.5, 0.0, 1.0)
 	mat.set_shader_parameter("fade", fade)
+	for pm in parts:
+		pm.set_shader_parameter("fade", fade)
+	for i in arms.size():
+		arms[i].rotation.x = 1.05 + sin(t * 1.3 + i * 1.7) * 0.12
 	if whisper != null:
 		whisper.volume_db = lerpf(-40.0, -8.0, fade)
 	if fade <= 0.0 and not night:

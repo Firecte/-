@@ -199,15 +199,28 @@ func _draw_aim(view: Vector2) -> void:
 
 
 func _draw_notes(view: Vector2) -> void:
-	var y := view.y - 132.0
-	for i in range(notes.size() - 1, -1, -1):
+	# 불씨 패널(아래쪽 122px) 바로 위에 알림을 쌓는다. 밝은 낮에도 읽히도록 반투명 바탕을 깐다.
+	# 낚시처럼 아래쪽에 작은 미니게임 창이 뜨면 나침반 아래로 옮겨 아래로 쌓고,
+	# 가운데를 덮는 큰 미니게임 창이 떠 있는 동안에는 그리지 않는다.
+	var mg: Node = world.active_minigame
+	if mg != null and not mg.compact:
+		return
+	var top_mode := mg != null
+	var bottom := 104.0 if top_mode else view.y - 132.0
+	var order := range(notes.size() - 1, -1, -1)
+	if top_mode:
+		order = range(notes.size())
+	for i in order:
 		var n: Dictionary = notes[i]
 		var left: float = n["until"] - t
 		if left <= 0.0:
 			continue
 		var a := clampf(left, 0.0, 1.0)
-		UiKit.text_center(self, n["text"], view.x * 0.5, y, 17, Color(UiKit.WARM, a))
-		y -= 25
+		var text: String = n["text"]
+		var w := UiKit.text_width(text, 17) + 32.0
+		UiKit.panel(self, Rect2(view.x * 0.5 - w * 0.5, bottom - 30.0, w, 30.0), Color(0.05, 0.08, 0.1, 0.62 * a), Color(0, 0, 0, 0), 15)
+		UiKit.text_center(self, text, view.x * 0.5, bottom - 9.0, 17, Color(UiKit.WARM, a))
+		bottom += 36.0 if top_mode else -36.0
 
 
 func _draw_toasts(view: Vector2) -> void:

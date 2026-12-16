@@ -9,7 +9,7 @@ var flame: GPUParticles3D
 var sparks: GPUParticles3D
 var light: OmniLight3D
 var rune_mat: StandardMaterial3D
-var pillar_mat: ShaderMaterial
+var stone_mats: Array[ShaderMaterial] = []
 var bowl_core: MeshInstance3D
 var crackle: AudioStreamPlayer3D
 var t := 0.0
@@ -17,9 +17,7 @@ var t := 0.0
 
 func _ready() -> void:
 	add_to_group("beacon")
-	var stone := StandardMaterial3D.new()
-	stone.albedo_color = Color(0.46, 0.44, 0.42)
-	stone.roughness = 1.0
+	# 기둥과 받침, 선돌은 룬이 새겨진 돌. 자기 그림자가 불빛을 가리지 않도록 그림자는 끈다.
 	var base := MeshInstance3D.new()
 	var bm := CylinderMesh.new()
 	bm.top_radius = 1.3
@@ -28,7 +26,8 @@ func _ready() -> void:
 	bm.radial_segments = 8
 	base.mesh = bm
 	base.position.y = 0.25
-	base.material_override = stone
+	base.material_override = _rune_stone(true, Vector2(16.0, 2.0), -0.2, 0.2)
+	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(base)
 	var column := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
@@ -38,7 +37,8 @@ func _ready() -> void:
 	cm.radial_segments = 8
 	column.mesh = cm
 	column.position.y = 1.8
-	column.material_override = stone
+	column.material_override = _rune_stone(true, Vector2(8.0, 1.6), -1.1, 1.0)
+	column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(column)
 	var bowl := MeshInstance3D.new()
 	var bw := CylinderMesh.new()
@@ -53,7 +53,9 @@ func _ready() -> void:
 	bronze.metallic = 0.6
 	bronze.roughness = 0.5
 	bowl.material_override = bronze
+	bowl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(bowl)
+	var menhir_mat := _rune_stone(false, Vector2(2.4, 2.2), -0.5, 0.6)
 	for i in 4:
 		var a := float(i) / 4.0 * TAU + PI / 4.0
 		var menhir := MeshInstance3D.new()
@@ -61,9 +63,9 @@ func _ready() -> void:
 		mm.size = Vector3(0.45, 1.6, 0.3)
 		menhir.mesh = mm
 		menhir.position = Vector3(cos(a) * 2.6, 0.7, sin(a) * 2.6)
-		menhir.rotation.y = -a
+		menhir.rotation.y = -a + PI / 2.0
 		menhir.rotation.z = 0.08
-		menhir.material_override = stone
+		menhir.material_override = menhir_mat
 		add_child(menhir)
 	var rune := MeshInstance3D.new()
 	var rm := TorusMesh.new()
@@ -98,7 +100,7 @@ func _ready() -> void:
 	add_child(sparks)
 	light = OmniLight3D.new()
 	light.light_color = Color(1.0, 0.6, 0.3)
-	light.position.y = 4.6
+	light.position.y = 4.1
 	light.omni_range = 26.0
 	light.light_energy = 4.0
 	light.shadow_enabled = true
@@ -115,6 +117,25 @@ func _ready() -> void:
 	_refresh()
 
 
+func _rune_stone(cylindrical: bool, cells: Vector2, y_min: float, y_max: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/rune_stone.gdshader")
+	m.set_shader_parameter("stone", Color(0.46, 0.44, 0.42))
+	m.set_shader_parameter("cylindrical", cylindrical)
+	m.set_shader_parameter("cells", cells)
+	m.set_shader_parameter("y_min", y_min)
+	m.set_shader_parameter("y_max", y_max)
+	stone_mats.append(m)
+	return m
+
+
+func _set_runes(col: Color, glow: float, warm: float) -> void:
+	for m in stone_mats:
+		m.set_shader_parameter("rune", col)
+		m.set_shader_parameter("glow", glow)
+		m.set_shader_parameter("warm", warm)
+
+
 func ignite() -> void:
 	lit = true
 	_refresh()
@@ -126,8 +147,11 @@ func _process(delta: float) -> void:
 	if lit:
 		var flicker := 1.0 + 0.07 * sin(t * 9.0) + 0.05 * sin(t * 17.0)
 		light.light_energy = 4.2 * flicker
+		_set_runes(Color(1.0, 0.5, 0.18), 2.4 * flicker, 0.35)
 	else:
-		rune_mat.albedo_color = Color(0.3, 0.45, 0.65) * (0.6 + 0.4 * sin(t * 1.5))
+		var pulse := 0.6 + 0.4 * sin(t * 1.5)
+		rune_mat.albedo_color = Color(0.3, 0.45, 0.65) * pulse
+		_set_runes(Color(0.35, 0.6, 0.95), 0.5 + 0.5 * pulse, 0.0)
 
 
 func _refresh() -> void:

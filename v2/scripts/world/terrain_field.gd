@@ -27,8 +27,13 @@ func height_at(x: float, z: float) -> float:
 	# 출발지 주변은 평평한 빈터로 만든다.
 	var calm := smoothstep(6.0, 22.0, Vector2(x, z).length())
 	h = lerpf(1.0, h, calm)
-	var pond := 1.0 - smoothstep(2.0, 8.5, Vector2(x, z).distance_to(POND))
-	h -= pond * 7.5
+	# 호수: 둘레 땅을 물가 높이로 완만하게 낮춘 뒤 가운데를 그릇처럼 판다.
+	# 비탈을 35° 안팎으로 두어 물에 빠져도 걸어 나올 수 있다. (낮추기만 하고 높이지는 않는다)
+	var d := Vector2(x, z).distance_to(POND)
+	var shore := 1.0 - smoothstep(9.0, 24.0, d)
+	h = lerpf(h, minf(h, WATER_Y + 1.2), shore)
+	var bowl := 1.0 - smoothstep(2.5, 11.0, d)
+	h = lerpf(h, minf(h, WATER_Y - 2.6), bowl)
 	var rim := smoothstep(HALF - 24.0, HALF - 2.0, maxf(absf(x), absf(z)))
 	return h + rim * 18.0
 

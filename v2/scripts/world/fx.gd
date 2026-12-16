@@ -86,14 +86,17 @@ static func flame(size: float = 1.0) -> GPUParticles3D:
 		m.scale_min = 0.45
 		m.scale_max = 0.8
 		m.scale_curve = curve([[0.0, 0.6], [0.25, 1.0], [1.0, 0.1]])
-		m.color_ramp = gradient([[0.0, Color(1.0, 0.9, 0.55, 1.0)], [0.35, Color(1.0, 0.55, 0.15, 0.9)],
-			[0.75, Color(0.85, 0.2, 0.05, 0.5)], [1.0, Color(0.3, 0.05, 0.02, 0.0)]])
+		# 아래는 노란 속불, 위로 갈수록 붉게 식는다. 겹쳐 더해져도 하얗게 바래지 않도록 채도를 높게 둔다.
+		m.color_ramp = gradient([[0.0, Color(1.0, 0.68, 0.26, 0.9)], [0.3, Color(1.0, 0.42, 0.08, 0.85)],
+			[0.7, Color(0.8, 0.15, 0.03, 0.45)], [1.0, Color(0.25, 0.04, 0.01, 0.0)]])
 		m.turbulence_enabled = true
 		m.turbulence_noise_strength = 0.6
 		m.turbulence_noise_scale = 2.0
 		return m)
-	var p := _particles(48, 0.9, pm, quad(flame_material()))
+	# 작은 불일수록 입자 수를 줄여, 좁은 곳에 겹쳐 쌓여 하얗게 뜨지 않게 한다.
+	var p := _particles(clampi(int(round(44.0 * size)), 6, 48), 0.9, pm, quad(flame_material()))
 	p.scale = Vector3.ONE * size
+	p.set_instance_shader_parameter("strength", clampf(0.45 + 0.55 * size, 0.5, 1.0))
 	return p
 
 
