@@ -599,11 +599,50 @@ func smoke_scene() -> void:
 	check(world.beacons.get_child_count() == SurvivalState.BEACON_COUNT, "three beacons are placed")
 	check(world.vehicles.get_child_count() == 3, "car, boat and plane wait for repair")
 	check(world.fire_sources().size() >= 1, "the starting campfire burns")
-	for k in 600:
-		if world.animals.get_child_count() > 0:
+	# 짐승과 새는 2.0처럼 처음부터 맵 곳곳에 있다 (2.1 초판 버그: 플레이어 50m 밖에서만 생기고 멀어지면 사라짐)
+	for k in 30:
+		if world.spawner.populated:
 			break
 		await frames(1)
-	check(world.animals.get_child_count() > 0, "animals roam near the player")
+	var sp: Node = world.spawner
+	var all_there := true
+	for kind in sp.POPULATION:
+		if sp.count_alive(kind) != int(sp.POPULATION[kind]):
+			all_there = false
+	check(all_there, "rabbits, deer and boars live all over the map from the start")
+	var quads := [0, 0, 0, 0]
+	var near_camp := 0
+	for a in world.animals.get_children():
+		quads[(1 if a.global_position.x > 0.0 else 0) + (2 if a.global_position.z > 0.0 else 0)] += 1
+		if Vector2(a.global_position.x, a.global_position.z).length() < 80.0:
+			near_camp += 1
+	check(quads.min() >= world.animals.get_child_count() / 10, "animals are spread over every part of the map")
+	check(near_camp >= 4, "some animals are near the camp at the start")
+	var ducks := 0
+	var crows := 0
+	for f in world.birds.get_children():
+		if f.kind == "duck":
+			ducks += 1
+		else:
+			crows += 1
+	check(ducks >= 4 and crows == sp.CROW_FLOCKS, "ducks swim on lakes and crows rest in meadows")
+	var before: int = world.animals.get_child_count()
+	stand(world, Vector3(world.terrain.desert_c.x, 0, world.terrain.desert_c.y))
+	await frames(200)
+	check(world.animals.get_child_count() == before, "animals stay when the player goes far away")
+	var victims := 0
+	for a in world.animals.get_children():
+		if a.kind == "rabbit" and victims < 3:
+			a.queue_free()
+			victims += 1
+	await frames(1)
+	var p_far: Vector3 = world.player_position()
+	sp._refill(p_far)
+	var refilled: bool = sp.count_alive("rabbit") > int(sp.POPULATION["rabbit"]) - 3
+	var newest: Node = world.animals.get_child(world.animals.get_child_count() - 1)
+	check(refilled and newest.global_position.distance_to(p_far) >= sp.REFILL_AWAY - 1.0, "hunted animals come back far from the player")
+	stand(world, Vector3(0, 0, 6))
+	await frames(5)
 	var s: SurvivalState = world.state
 	# 맨손으로 가지 꺾기, 도끼로 베기
 	var forest: Node = world.forest

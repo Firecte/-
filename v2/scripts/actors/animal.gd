@@ -12,6 +12,10 @@ const KINDS := {
 		"loot": {"meat": 3, "hide": 2, "tallow": 2}, "flee": 0.0},
 }
 const CHARGE_DAMAGE := 14.0
+## 이보다 멀리 있는(화면에서 점처럼 작은) 짐승은 물리 없이 땅을 따라 걷기만 한다. 돌아다니는 건 같다.
+const FAR_SIMPLE := 120.0
+## 이보다 멀면 그리지 않는다(안개 속에서 몇 픽셀).
+const DRAW_RANGE := 260.0
 
 var kind := "rabbit"
 var health := 1
@@ -41,6 +45,10 @@ var charge_dir := Vector3.ZERO
 var charges := 0
 var hit_player := false
 var angry := false
+var far := false
+## 먼 짐승은 FAR_STEP 프레임에 한 번씩 몰아서 움직인다(서로 다른 프레임에 나눠서).
+const FAR_STEP := 6
+var far_skip := 0
 
 
 func setup(kind_name: String, world_node: Node, seed_value: int) -> void:
@@ -69,6 +77,7 @@ func _ready() -> void:
 	add_child(col)
 	var a := rng.randf() * TAU
 	heading = Vector3(cos(a), 0, sin(a))
+	far_skip = uid % FAR_STEP
 
 
 # ── 모양 ─────────────────────────────────────────────
@@ -83,6 +92,7 @@ func _part(parent: Node3D, mesh: Mesh, pos: Vector3, rot: Vector3 = Vector3.ZERO
 	flash_mats.append(mat)
 	m.position = pos
 	m.rotation = rot
+	m.visibility_range_end = DRAW_RANGE
 	parent.add_child(m)
 	return m
 
@@ -310,12 +320,19 @@ func _physics_process(delta: float) -> void:
 		if dying > 7.0:
 			queue_free()
 		return
+	var player_pos: Vector3 = world.player_position()
+	if far:
+		far_skip += 1
+		if far_skip < FAR_STEP:
+			return
+		delta *= float(far_skip)
+		far_skip = 0
 	var info: Dictionary = KINDS[kind]
 	var speed := 0.0
-	var player_pos: Vector3 = world.player_position()
 	var away := global_position - player_pos
 	away.y = 0
 	var dist := away.length()
+	far = dist > FAR_SIMPLE
 	var sense: float = info.sense * (1.5 if world.state.running else 1.0) * (0.6 if world.state.is_night() else 1.0)
 	if world.player != null and world.player.vehicle != null:
 		sense *= 1.6
@@ -393,6 +410,12 @@ func _move(delta: float, speed: float) -> void:
 		heading = Vector3(-heading.z, 0, heading.x)
 		if mode == "charge":
 			mode_t = 0.0
+	if far:
+		if speed > 0.0:
+			global_position += heading * speed * delta
+			global_position.y = terrain.height_at(global_position.x, global_position.z)
+			rotation.y = atan2(-heading.x, -heading.z)
+		return
 	velocity.x = heading.x * speed
 	velocity.z = heading.z * speed
 	velocity.y = -9.0 if not is_on_floor() else -1.0

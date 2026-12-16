@@ -1,18 +1,25 @@
 extends Node
-## 넓은 숲에서는 짐승·새·그림자·불티나비를 플레이어 둘레에만 살린다. 멀어지면 거두고 가까운 곳에 새로 낸다.
-## 빛나는 균열(발굴 자리)은 날마다 야영지 둘레 300m 안에 새로 생긴다.
+## 짐승과 새는 2.0처럼 처음부터 맵 곳곳에 풀어 두고, 저마다 자유롭게 돌아다닌다(멀어져도 사라지지 않는다).
+## 사냥으로 줄면 플레이어 눈에 띄지 않는 먼 곳에서 조금씩 다시 늘어난다.
+## 서리귀·재귀와 불티나비는 플레이어 둘레에만 살린다. 빛나는 균열(발굴 자리)은 날마다 야영지 둘레 300m 안에 새로 생긴다.
 
 const NEAR := 140.0
 const FAR := 190.0
-const CAPS := {"rabbit": 6, "deer": 3, "boar": 2}
-const FLOCKS := 3
+## 맵 전체에 사는 짐승 수(1km 땅). 무리 크기는 [최소, 최대].
+const POPULATION := {"rabbit": 120, "deer": 60, "boar": 35}
+const GROUP := {"rabbit": [1, 3], "deer": [2, 4], "boar": [1, 2]}
+## 시작하자마자 보이도록 출발지 둘레(24~80m)에 먼저 두는 수
+const START_NEAR := {"rabbit": 5, "deer": 3}
+const CROW_FLOCKS := 14
+## 다시 늘어날 때는 이만큼 떨어진 곳에서 생긴다(눈앞에서 갑자기 나타나지 않게).
+const REFILL_AWAY := 90.0
 const MOTH_PATCHES := 4
 const DIG_SITES := 12
 
 var world: Node
 var rng := RandomNumberGenerator.new()
-var animal_timer := 1.0
-var flock_timer := 2.0
+var populated := false
+var refill_timer := 20.0
 var wraith_timer := 10.0
 var moth_timer := 3.0
 var uid := 1
@@ -26,15 +33,13 @@ func setup(world_node: Node, seed_value: int) -> void:
 func _process(delta: float) -> void:
 	if world == null or not world.built:
 		return
+	if not populated:
+		populate()
 	var p: Vector3 = world.player_position()
-	animal_timer -= delta
-	if animal_timer <= 0.0:
-		animal_timer = 2.5
-		_animals(p)
-	flock_timer -= delta
-	if flock_timer <= 0.0:
-		flock_timer = 6.0
-		_flocks(p)
+	refill_timer -= delta
+	if refill_timer <= 0.0:
+		refill_timer = 20.0
+		_refill(p)
 	if world.playing and not world.menu_open():
 		wraith_timer -= delta
 		if wraith_timer <= 0.0:
@@ -46,36 +51,166 @@ func _process(delta: float) -> void:
 		_moths(p)
 
 
+# ── 짐승과 새 ─────────────────────────────────────────
+
+## 맵 곳곳에 짐승 무리와 새 떼를 풀어 둔다. 같은 시드면 같은 자리(LAN 참가자도 같은 숲을 본다).
+func populate() -> void:
+	populated = true
+	var terrain: TerrainField = world.terrain
+	for kind in START_NEAR:
+		var n: int = START_NEAR[kind]
+		var guard := 0
+		while n > 0 and guard < 30:
+			guard += 1
+			var at := terrain.random_land(rng, Vector2.ZERO, 24.0, 80.0, habitat(kind), 40)
+			if at != Vector3.INF:
+				n -= _spawn_group(kind, at, mini(n, _group_size(kind)))
+	for kind in POPULATION:
+		_fill(kind, POPULATION[kind] - count_alive(kind), Vector3.INF)
+	# 새: 호수마다 물오리, 풀밭과 숲 가장자리에 까마귀
+	for l in terrain.lakes:
+		var flocks: int = {"big": 3, "mid": 2, "oasis": 1, "pond": 1}.get(l["kind"], 0)
+		var c: Vector2 = l["c"]
+		if l["kind"] == "pond" and c.length() > 60.0 and rng.randf() < 0.5:
+			flocks = 0
+		for k in flocks:
+			_duck_flock(l)
+	var crows := 0
+	var guard2 := 0
+	while crows < CROW_FLOCKS and guard2 < 300:
+		guard2 += 1
+		var at2 := _anywhere(_crow_ground)
+		if at2 != Vector3.INF:
+			_spawn_flock("crow", at2, rng.randi_range(4, 7))
+			crows += 1
+
+
+## 짐승이 살기 좋은 곳: 토끼는 어디나(사막에도 조금), 사슴은 숲과 풀밭, 멧돼지는 숲 속(출발지 60m 밖).
+func habitat(kind: String) -> Callable:
+	var terrain: TerrainField = world.terrain
+	return func(v: Vector3) -> bool:
+		var desert := terrain.desert_at(v.x, v.z)
+		var forest := terrain.forest_at(v.x, v.z)
+		if terrain.normal_at(v.x, v.z).y < 0.8:
+			return false
+		if desert > 0.5:
+			return kind == "rabbit" and rng.randf() < 0.35
+		if kind == "boar":
+			return forest > 0.3 and v.distance_to(Vector3.ZERO) > 60.0
+		if kind == "deer":
+			return forest > 0.1 or rng.randf() < 0.3
+		return true
+
+
+func count_alive(kind: String) -> int:
+	var n := 0
+	for a in world.animals.get_children():
+		if a.kind == kind and a.alive():
+			n += 1
+	return n
+
+
+func _group_size(kind: String) -> int:
+	var g: Array = GROUP[kind]
+	return rng.randi_range(int(g[0]), int(g[1]))
+
+
+## 맵 아무 곳(가장자리 산 제외)에서 조건에 맞는 땅 한 점. 고르게 퍼지도록 정사각형에서 뽑는다.
+func _anywhere(accept: Callable, away_from: Vector3 = Vector3.INF, away: float = 0.0) -> Vector3:
+	var terrain: TerrainField = world.terrain
+	var lim := TerrainField.HALF - 45.0
+	for k in 40:
+		var x := rng.randf_range(-lim, lim)
+		var z := rng.randf_range(-lim, lim)
+		if not terrain.inside(x, z, 40.0):
+			continue
+		var h := terrain.height_at(x, z)
+		if h < TerrainField.WATER_Y + 0.5:
+			continue
+		var v := Vector3(x, h, z)
+		if away_from != Vector3.INF and Vector2(x - away_from.x, z - away_from.z).length() < away:
+			continue
+		if accept.is_valid() and not accept.call(v):
+			continue
+		return v
+	return Vector3.INF
+
+
+func _fill(kind: String, n: int, away_from: Vector3) -> void:
+	var guard := 0
+	while n > 0 and guard < 400:
+		guard += 1
+		var at := _anywhere(habitat(kind), away_from, REFILL_AWAY)
+		if at != Vector3.INF:
+			n -= _spawn_group(kind, at, mini(n, _group_size(kind)))
+
+
+## 무리 하나: 가운데 둘레 6m 안에 흩어 놓는다. 실제로 놓은 수를 돌려준다.
+func _spawn_group(kind: String, at: Vector3, size: int) -> int:
+	var terrain: TerrainField = world.terrain
+	var made := 0
+	for i in size:
+		var p := at
+		if i > 0:
+			var a := rng.randf() * TAU
+			var r := rng.randf_range(1.5, 6.0)
+			p = Vector3(at.x + cos(a) * r, 0, at.z + sin(a) * r)
+			if terrain.height_at(p.x, p.z) < TerrainField.WATER_Y + 0.4:
+				p = at
+			p.y = terrain.height_at(p.x, p.z)
+		spawn_animal(kind, p)
+		made += 1
+	return made
+
+
+## 사냥으로 줄어든 짐승과 새 떼를 먼 곳에서 조금씩 채운다.
+func _refill(p: Vector3) -> void:
+	for kind in POPULATION:
+		var lack: int = POPULATION[kind] - count_alive(kind)
+		if lack > 0:
+			_fill(kind, mini(lack, int(GROUP[kind][1])), p)
+	var crows := 0
+	var ducks := 0
+	for f in world.birds.get_children():
+		if f.alive_count() > 0:
+			if f.kind == "crow":
+				crows += 1
+			else:
+				ducks += 1
+	if crows < CROW_FLOCKS:
+		var at := _anywhere(_crow_ground, p, REFILL_AWAY)
+		if at != Vector3.INF:
+			_spawn_flock("crow", at, rng.randi_range(4, 7))
+	if ducks < 6:
+		var terrain: TerrainField = world.terrain
+		var lakes: Array = terrain.lakes.filter(func(l: Dictionary) -> bool: return l["kind"] != "pond")
+		if not lakes.is_empty():
+			var l: Dictionary = lakes[rng.randi_range(0, lakes.size() - 1)]
+			var c: Vector2 = l["c"]
+			if c.distance_to(Vector2(p.x, p.z)) > float(l["r"]) + 40.0:
+				_duck_flock(l)
+
+
+func _crow_ground(v: Vector3) -> bool:
+	var terrain: TerrainField = world.terrain
+	return terrain.desert_at(v.x, v.z) < 0.4 and terrain.forest_at(v.x, v.z) < 0.6 and terrain.normal_at(v.x, v.z).y > 0.85
+
+
+func _duck_flock(l: Dictionary) -> void:
+	var terrain: TerrainField = world.terrain
+	var c: Vector2 = l["c"]
+	for k in 12:
+		var a := rng.randf() * TAU
+		var r: float = float(l["r"]) * rng.randf_range(0.25, 0.75)
+		var at := Vector3(c.x + cos(a) * r, TerrainField.WATER_Y, c.y + sin(a) * r)
+		if terrain.is_water(at.x, at.z) and terrain.height_at(at.x, at.z) < TerrainField.WATER_Y - 0.6:
+			_spawn_flock("duck", at, rng.randi_range(3, 5) if l["kind"] != "pond" else rng.randi_range(2, 4))
+			return
+
+
 func _ring_point(center: Vector3, min_r: float, max_r: float, accept: Callable) -> Vector3:
 	var terrain: TerrainField = world.terrain
 	return terrain.random_land(rng, Vector2(center.x, center.z), min_r, max_r, accept, 24)
-
-
-func _animals(p: Vector3) -> void:
-	var counts := {"rabbit": 0, "deer": 0, "boar": 0}
-	for a in world.animals.get_children():
-		if a.global_position.distance_to(p) > FAR and a.alive():
-			a.queue_free()
-			continue
-		if a.alive():
-			counts[a.kind] += 1
-	var terrain: TerrainField = world.terrain
-	for kind in CAPS:
-		if counts[kind] >= CAPS[kind]:
-			continue
-		var at := _ring_point(p, 45.0, NEAR, func(v: Vector3) -> bool:
-			var desert := terrain.desert_at(v.x, v.z)
-			var forest := terrain.forest_at(v.x, v.z)
-			if desert > 0.5 or terrain.normal_at(v.x, v.z).y < 0.8:
-				return kind == "rabbit" and desert > 0.5 and rng.randf() < 0.2
-			if kind == "boar":
-				return forest > 0.35 and v.distance_to(Vector3.ZERO) > 60.0
-			if kind == "deer":
-				return forest > 0.15
-			return true)
-		if at == Vector3.INF:
-			continue
-		spawn_animal(kind, at)
 
 
 func spawn_animal(kind: String, at: Vector3) -> Node:
@@ -87,36 +222,6 @@ func spawn_animal(kind: String, at: Vector3) -> Node:
 	a.position = at + Vector3(0, 0.3, 0)
 	world.animals.add_child(a)
 	return a
-
-
-func _flocks(p: Vector3) -> void:
-	var n := 0
-	for f in world.birds.get_children():
-		if f.center.distance_to(p) > FAR + 40.0:
-			f.queue_free()
-		else:
-			n += 1
-	if n >= FLOCKS:
-		return
-	var terrain: TerrainField = world.terrain
-	# 가까운 호수가 있으면 물오리, 아니면 까마귀
-	var lake := {}
-	for l in terrain.lakes:
-		var c: Vector2 = l["c"]
-		if c.distance_to(Vector2(p.x, p.z)) < NEAR + float(l["r"]) and l["kind"] != "pond":
-			lake = l
-			break
-	if not lake.is_empty() and rng.randf() < 0.5:
-		var c2: Vector2 = lake["c"]
-		var a := rng.randf() * TAU
-		var r: float = float(lake["r"]) * rng.randf_range(0.3, 0.7)
-		var at := Vector3(c2.x + cos(a) * r, TerrainField.WATER_Y, c2.y + sin(a) * r)
-		if terrain.is_water(at.x, at.z) and terrain.height_at(at.x, at.z) < TerrainField.WATER_Y - 0.6 and at.distance_to(p) > 30.0:
-			_spawn_flock("duck", at, rng.randi_range(3, 5))
-			return
-	var at2 := _ring_point(p, 50.0, NEAR, func(v: Vector3) -> bool: return terrain.desert_at(v.x, v.z) < 0.4 and terrain.forest_at(v.x, v.z) < 0.6)
-	if at2 != Vector3.INF:
-		_spawn_flock("crow", at2, rng.randi_range(4, 7))
 
 
 func _spawn_flock(kind: String, at: Vector3, count: int) -> void:

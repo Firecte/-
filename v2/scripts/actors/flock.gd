@@ -59,6 +59,7 @@ func _build(b: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = Shapes.finish(st)
 	mi.material_override = Shapes.material(0.8)
+	mi.visibility_range_end = 240.0
 	node.add_child(mi)
 	var wings: Array[Node3D] = []
 	for side in [-1.0, 1.0]:
@@ -73,6 +74,7 @@ func _build(b: Dictionary) -> void:
 		var wm := MeshInstance3D.new()
 		wm.mesh = Shapes.finish(ws)
 		wm.material_override = Shapes.material(0.8)
+		wm.visibility_range_end = 240.0
 		pivot.add_child(wm)
 		wings.append(pivot)
 	node.scale = Vector3.ONE * (1.2 if kind == "crow" else 1.3)

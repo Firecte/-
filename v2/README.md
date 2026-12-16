@@ -82,6 +82,10 @@ godot --path v2 --fixed-fps 60 --resolution 1280x720 --script res://tests/captur
 
 # 손·도구 자세만 빠르게 확인
 godot --path v2 --fixed-fps 60 --resolution 960x540 --script res://tests/pose_lab.gd -- /tmp/poses
+
+# 20초 소개 영상 (나무 베기 → 줍기 → 짐승 → 총 → 자동차·배·비행기 → 밤 → 끝 화면)
+# 프레임 PNG와 frame.wav를 쓰고, 로그의 "영상 시작 프레임"부터 ffmpeg로 묶는다
+godot --path v2 --resolution 1280x720 --fixed-fps 30 --write-movie /tmp/demo/frame.png --script res://tests/demo_video.gd
 ```
 
 화면이 없는 리눅스에서는 `xvfb-run -a` 와 Mesa(lavapipe) Vulkan으로 캡처할 수 있습니다. 소프트웨어 렌더링은 느리므로 `--fixed-fps`로 한 프레임의 시간을 고정합니다.

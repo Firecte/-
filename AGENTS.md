@@ -35,4 +35,5 @@
 - 사용자 데이터 폴더는 `EmberGrove2`(project.godot의 custom_user_dir)다. 검사 코드는 `SaveGame.path`·`Records.path`·`Settings.path`를 검사용 파일로 바꿔 내 저장을 건드리지 않는다. 새 검사도 같은 방식을 쓴다.
 - 새 스크립트를 넣으면 `godot --headless --path v2 --import`로 클래스 목록을 새로 만들고 `tests/check_scripts.gd`로 문법을 확인한다. GDScript는 Variant에서 타입을 추론하지 못하면 문법 오류이므로 `var x: float = ...`처럼 타입을 적는다.
 - LAN 동기화를 바꾸면 `tests/lan_test.sh`(같은 PC 두 프로세스, 포트 31499)를 돌린다. 숲에 영향을 주는 사건은 `world.net.event(...)`로 보내고, 호스트가 적용 후 다른 참가자에게 다시 보낸다. 짐승·새·서리귀와 불씨·가방은 각자 따로다. 서로 다른 PC 사이 연결은 아직 확인하지 않았다.
+- 짐승과 새는 처음부터 맵 곳곳에 두고 자유롭게 다니게 한다(사용자 요청, 2.0과 같은 방식). 플레이어 둘레에서만 생기고 사라지게 바꾸지 않는다. 수와 서식지는 `scripts/world/spawner.gd`의 `POPULATION`·`habitat()`에 있다.
 - 효과음과 음악은 `tools/make_audio.py`가 합성해 `audio/`에 쓴다. 소리를 추가하면 스크립트와 `scripts/audio/sound_manifest.gd`를 함께 고친다.
