@@ -1,0 +1,200 @@
+class_name UiKit
+extends RefCounted
+## 화면 표시에 쓰는 글꼴, 색, 패널, 막대, 아이콘을 한곳에 모은다.
+
+const EMBER := Color(1.0, 0.58, 0.2)
+const EMBER_HOT := Color(1.0, 0.8, 0.42)
+const LIFE := Color(0.93, 0.42, 0.42)
+const WARM := Color(0.98, 0.82, 0.45)
+const COLD := Color(0.62, 0.86, 1.0)
+const TEXT := Color(1.0, 0.97, 0.9)
+const DIM := Color(0.78, 0.76, 0.7)
+const GOOD := Color(0.55, 0.9, 0.62)
+const PANEL := Color(0.05, 0.08, 0.1, 0.84)
+const PANEL_EDGE := Color(1.0, 0.62, 0.28, 0.35)
+
+static var _title: Font
+static var _body: Font
+static var _styles := {}
+
+
+static func title_font() -> Font:
+	if _title == null:
+		_title = _load("res://fonts/GowunBatang-Bold.ttf")
+	return _title
+
+
+static func body_font() -> Font:
+	if _body == null:
+		_body = _load("res://fonts/GowunDodum-Regular.ttf")
+	return _body
+
+
+static func _load(path: String) -> Font:
+	if ResourceLoader.exists(path):
+		var f: Font = load(path)
+		if f != null:
+			return f
+	return ThemeDB.fallback_font
+
+
+static func panel_style(fill: Color = PANEL, edge: Color = PANEL_EDGE, radius: int = 14) -> StyleBoxFlat:
+	var key := "%s|%s|%d" % [fill, edge, radius]
+	if _styles.has(key):
+		return _styles[key]
+	var s := StyleBoxFlat.new()
+	s.bg_color = fill
+	s.border_color = edge
+	s.set_border_width_all(2 if edge.a > 0.0 else 0)
+	s.set_corner_radius_all(radius)
+	s.shadow_color = Color(0, 0, 0, 0.35)
+	s.shadow_size = 6
+	s.anti_aliasing = true
+	_styles[key] = s
+	return s
+
+
+static func panel(ci: CanvasItem, rect: Rect2, fill: Color = PANEL, edge: Color = PANEL_EDGE, radius: int = 14) -> void:
+	ci.draw_style_box(panel_style(fill, edge, radius), rect)
+
+
+static func text(ci: CanvasItem, s: String, pos: Vector2, size: int, col: Color, font: Font = null, shadow: bool = true) -> void:
+	var f := font if font != null else body_font()
+	if shadow:
+		ci.draw_string(f, pos + Vector2(1, 2), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.6 * col.a))
+	ci.draw_string(f, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+static func text_center(ci: CanvasItem, s: String, center_x: float, y: float, size: int, col: Color, font: Font = null) -> void:
+	var f := font if font != null else body_font()
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	text(ci, s, Vector2(center_x - w * 0.5, y), size, col, f)
+
+
+static func text_width(s: String, size: int, font: Font = null) -> float:
+	var f := font if font != null else body_font()
+	return f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+
+static func bar(ci: CanvasItem, rect: Rect2, value: float, col: Color, back: Color = Color(0.16, 0.16, 0.18, 0.9)) -> void:
+	var r := int(rect.size.y * 0.5)
+	ci.draw_style_box(panel_style(back, Color(0, 0, 0, 0), r), rect)
+	var v := clampf(value, 0.0, 1.0)
+	if v > 0.0:
+		var fill := Rect2(rect.position, Vector2(maxf(rect.size.y, rect.size.x * v), rect.size.y))
+		ci.draw_style_box(panel_style(col, Color(0, 0, 0, 0), r), fill)
+		var shine := Rect2(fill.position + Vector2(r * 0.5, 1), Vector2(maxf(0.0, fill.size.x - r), maxf(1.0, rect.size.y * 0.28)))
+		ci.draw_rect(shine, Color(1, 1, 1, 0.18))
+
+
+## 불꽃 모양. 불씨 게이지와 버튼에 쓴다.
+static func flame(ci: CanvasItem, c: Vector2, s: float, col: Color, t: float = 0.0) -> void:
+	var sway := sin(t * 7.0) * 0.08
+	var pts := PackedVector2Array()
+	for i in 24:
+		var a := float(i) / 24.0 * TAU
+		var r := 0.5 + 0.5 * pow(absf(sin(a * 0.5)), 1.6)
+		var p := Vector2(sin(a) * 0.55 * r, -cos(a) * r)
+		p.x += sway * (1.0 - (p.y + 1.0) * 0.5)
+		pts.append(c + p * s)
+	ci.draw_colored_polygon(pts, col)
+	var inner := PackedVector2Array()
+	for p in pts:
+		inner.append(c + (p - c) * 0.5 + Vector2(0, s * 0.22))
+	ci.draw_colored_polygon(inner, col.lightened(0.5))
+
+
+static func heart(ci: CanvasItem, c: Vector2, s: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 32:
+		var a := float(i) / 32.0 * TAU
+		var x := 16.0 * pow(sin(a), 3.0)
+		var y := 13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a)
+		pts.append(c + Vector2(x, -y) * s / 34.0)
+	ci.draw_colored_polygon(pts, col)
+
+
+static func thermo(ci: CanvasItem, c: Vector2, s: float, col: Color) -> void:
+	ci.draw_rect(Rect2(c + Vector2(-s * 0.12, -s * 0.5), Vector2(s * 0.24, s * 0.7)), col)
+	ci.draw_circle(c + Vector2(0, s * 0.28), s * 0.22, col)
+
+
+## 소지품 아이콘을 도형으로 그린다. 그림 파일 없이도 종류가 한눈에 구분된다.
+static func icon(ci: CanvasItem, id: String, c: Vector2, s: float) -> void:
+	var col := Items.color(id)
+	match id:
+		"branch":
+			ci.draw_line(c + Vector2(-0.45, 0.4) * s, c + Vector2(0.45, -0.4) * s, col, s * 0.16, true)
+			ci.draw_line(c + Vector2(0.05, -0.05) * s, c + Vector2(0.05, -0.42) * s, col, s * 0.1, true)
+			ci.draw_circle(c + Vector2(0.05, -0.45) * s, s * 0.1, Color(0.4, 0.6, 0.3))
+		"pinecone":
+			_ellipse(ci, c, Vector2(0.32, 0.45) * s, col)
+			for i in 4:
+				var y := (-0.25 + i * 0.17) * s
+				ci.draw_line(c + Vector2(-0.25 * s, y), c + Vector2(0.25 * s, y + 0.08 * s), col.darkened(0.4), maxf(1.0, s * 0.06))
+		"spark":
+			ci.draw_circle(c, s * 0.42, Color(col, 0.25))
+			_star(ci, c, s * 0.42, s * 0.14, col)
+			ci.draw_circle(c, s * 0.1, Color(1, 0.95, 0.8))
+		"charcoal":
+			var pts := PackedVector2Array([c + Vector2(-0.42, 0.1) * s, c + Vector2(-0.2, -0.35) * s,
+				c + Vector2(0.3, -0.3) * s, c + Vector2(0.45, 0.15) * s, c + Vector2(0.05, 0.4) * s])
+			ci.draw_colored_polygon(pts, col)
+			ci.draw_circle(c + Vector2(0.1, 0.05) * s, s * 0.07, EMBER)
+			ci.draw_circle(c + Vector2(-0.15, -0.1) * s, s * 0.05, EMBER)
+		"resin":
+			_drop(ci, c, s, col)
+		"fish_oil":
+			ci.draw_rect(Rect2(c + Vector2(-0.28, -0.1) * s, Vector2(0.56, 0.5) * s), col)
+			ci.draw_rect(Rect2(c + Vector2(-0.1, -0.38) * s, Vector2(0.2, 0.3) * s), col.darkened(0.2))
+			ci.draw_rect(Rect2(c + Vector2(-0.14, -0.46) * s, Vector2(0.28, 0.1) * s), Color(0.45, 0.3, 0.2))
+		"tallow":
+			ci.draw_rect(Rect2(c + Vector2(-0.4, -0.22) * s, Vector2(0.8, 0.48) * s), col)
+			ci.draw_rect(Rect2(c + Vector2(-0.4, -0.22) * s, Vector2(0.8, 0.12) * s), col.lightened(0.3))
+		"berry":
+			for o in [Vector2(-0.16, 0.08), Vector2(0.16, 0.08), Vector2(0.0, -0.14)]:
+				ci.draw_circle(c + o * s, s * 0.2, col)
+			ci.draw_circle(c + Vector2(-0.05, -0.2) * s, s * 0.05, Color(1, 1, 1, 0.6))
+		"meat", "cooked":
+			_ellipse(ci, c + Vector2(-0.08, -0.05) * s, Vector2(0.32, 0.26) * s, col)
+			ci.draw_line(c + Vector2(0.12, 0.08) * s, c + Vector2(0.42, 0.36) * s, Color(0.95, 0.9, 0.8), s * 0.12, true)
+		"fish", "grilled_fish":
+			_ellipse(ci, c + Vector2(-0.08, 0), Vector2(0.36, 0.2) * s, col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.22, 0) * s, c + Vector2(0.48, -0.2) * s, c + Vector2(0.48, 0.2) * s]), col.darkened(0.15))
+			ci.draw_circle(c + Vector2(-0.28, -0.04) * s, s * 0.04, Color(0.1, 0.1, 0.1))
+		"stone":
+			var gem := PackedVector2Array()
+			for i in 6:
+				var a := float(i) / 6.0 * TAU + PI / 6.0
+				gem.append(c + Vector2(cos(a), sin(a)) * s * 0.42)
+			ci.draw_circle(c, s * 0.5, Color(col, 0.22))
+			ci.draw_colored_polygon(gem, col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.2, -0.2) * s, c + Vector2(0.05, -0.3) * s, c]), Color(1, 0.85, 0.6, 0.8))
+		_:
+			ci.draw_circle(c, s * 0.35, col)
+
+
+static func _ellipse(ci: CanvasItem, c: Vector2, r: Vector2, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 20:
+		var a := float(i) / 20.0 * TAU
+		pts.append(c + Vector2(cos(a) * r.x, sin(a) * r.y))
+	ci.draw_colored_polygon(pts, col)
+
+
+static func _drop(ci: CanvasItem, c: Vector2, s: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 28:
+		var a := float(i) / 28.0 * TAU
+		var p := Vector2(sin(a) * pow(absf(sin(a * 0.5)), 1.3) * 0.42, -cos(a) * 0.46)
+		pts.append(c + p * s)
+	ci.draw_colored_polygon(pts, col)
+	ci.draw_circle(c + Vector2(-0.08, 0.05) * s, s * 0.06, Color(1, 1, 1, 0.5))
+
+
+static func _star(ci: CanvasItem, c: Vector2, outer: float, inner: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 8:
+		var a := float(i) / 8.0 * TAU - PI * 0.5
+		pts.append(c + Vector2(cos(a), sin(a)) * (outer if i % 2 == 0 else inner))
+	ci.draw_colored_polygon(pts, col)
