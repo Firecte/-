@@ -3,7 +3,8 @@ extends SceneTree
 ##   xvfb-run -a godot --path v2 --fixed-fps 60 --resolution 1280x720 --script res://tests/capture.gd -- <출력 폴더> [장면 이름...]
 ## 소프트웨어 렌더링은 느리므로 --fixed-fps로 한 프레임을 1/60초로 고정해야 움직이는 장면이 제때 찍힌다.
 ## 장면 이름: title camp lantern chop forest meadow lake sunlit oasis dunes shelter refuge thorns desert hills car boat plane animals birds night rain sand
-##           fishing rhythm kiln catch dig gun craft bag map settings death ending
+##           fishing rhythm kiln catch dig gun craft bag map settings missions credits death ending
+##           characters mates (2.13)
 
 const SEED := 20261216
 
@@ -34,6 +35,10 @@ func _initialize() -> void:
 	if wants("title"):
 		await frames(30)
 		await shot("00_title")
+	if wants("characters"):
+		world.menu.show_characters(Callable())
+		await frames(20)
+		await shot("00_characters")
 	world.menu.hide_all()
 	world.start_game(false)
 	Settings.show_tutorial = true
@@ -246,7 +251,25 @@ func _initialize() -> void:
 		await shot("25_gun_aim")
 		world.player.hands.aiming = false
 		world.player.select("hand")
-	for name in ["craft", "bag", "map", "settings"]:
+	if wants("mates"):
+		# LAN 동료 셋이 각자 고른 캐릭터로 서 있는 모습 (2.13)
+		var spots := [Vector3(-1.6, 0, 4.2), Vector3(0.0, 0, 3.6), Vector3(1.6, 0, 4.2)]
+		var made: Array[Node3D] = []
+		for k in 3:
+			var a := Node3D.new()
+			a.set_script(load("res://scripts/net/mate.gd"))
+			a.mate_name = "동료 %d" % (k + 1)
+			a.character = Characters.ORDER[k]
+			world.add_child(a)
+			var p: Vector3 = spots[k]
+			a.target = Vector3(p.x, world.terrain.height_at(p.x, p.z), p.z)
+			a.target_yaw = 0.0
+			made.append(a)
+		await look(Vector3(0, 0, 0.2), Vector3(0, 1.0, 4.0), 260.0, 75.0, 20)
+		await shot("42_mates")
+		for a in made:
+			a.queue_free()
+	for name in ["craft", "bag", "map", "settings", "missions", "credits"]:
 		if not wants(name):
 			continue
 		match name:
@@ -263,12 +286,18 @@ func _initialize() -> void:
 				world.menu.show_map()
 			"settings":
 				world.menu.show_settings("pause")
+			"missions":
+				for ev in ["mine", "mine", "mine", "hunt", "fish", "fish", "dawn"]:
+					Missions.event(s, ev)
+				world.menu.show_missions()
+			"credits":
+				world.menu.show_credits("title")
 		await frames(8)
-		await shot("3%d_%s" % [["craft", "bag", "map", "settings"].find(name), name])
+		await shot("3%d_%s" % [["craft", "bag", "map", "settings", "missions", "credits"].find(name), name])
 		world.menu.resume()
 		await frames(3)
 	if wants("death"):
-		s.die("불씨가 완전히 꺼졌습니다")
+		s.die("%d초 안에 불씨를 되살리지 못했어요" % int(SurvivalState.ASH_GRACE))
 		await frames(10)
 		await shot("40_death")
 		world.respawn()

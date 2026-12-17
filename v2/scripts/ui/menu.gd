@@ -841,7 +841,7 @@ func _build_characters() -> void:
 		col.add_child(holder)
 		var vp := SubViewport.new()
 		vp.own_world_3d = true
-		vp.transparent_bg = true
+		vp.transparent_bg = false
 		vp.size = Vector2i(300, 250)
 		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		holder.add_child(vp)
@@ -859,16 +859,18 @@ func _build_characters() -> void:
 func _stage(vp: SubViewport, id: String) -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
-	e.background_mode = Environment.BG_CLEAR_COLOR
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.07, 0.09, 0.11)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.62, 0.58, 0.52)
-	e.ambient_light_energy = 0.7
+	e.ambient_light_color = Color(0.55, 0.6, 0.68)
+	e.ambient_light_energy = 0.22
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.environment = e
 	vp.add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(deg_to_rad(-38), deg_to_rad(28), 0)
-	sun.light_energy = 1.2
+	sun.rotation = Vector3(deg_to_rad(-32), deg_to_rad(-30), 0)
+	sun.light_energy = 0.8
+	sun.light_color = Color(1.0, 0.93, 0.82)
 	vp.add_child(sun)
 	var glow := OmniLight3D.new()
 	glow.light_color = Color(1.0, 0.62, 0.3)
@@ -877,7 +879,7 @@ func _stage(vp: SubViewport, id: String) -> void:
 	var made := Characters.build_body(id)
 	var body: Node3D = made["root"]
 	body.name = "Body"
-	body.rotation.y = PI + 0.5
+	body.rotation.y = 0.45
 	vp.add_child(body)
 	glow.position = made["lamp"] + Vector3(0, 0.05, -0.1)
 	body.add_child(glow)
@@ -904,10 +906,10 @@ func _stage(vp: SubViewport, id: String) -> void:
 	ground.position = Vector3(0, -0.02, 0)
 	vp.add_child(ground)
 	var cam := Camera3D.new()
-	cam.fov = 34.0
-	cam.position = Vector3(0, 1.12, 3.9)
+	cam.fov = 30.0
+	var eye := Vector3(0, 1.25, 3.5)
+	cam.transform = Transform3D(Basis.looking_at(Vector3(0, 1.02, 0) - eye, Vector3.UP), eye)
 	vp.add_child(cam)
-	cam.look_at(Vector3(0, 1.0, 0))
 
 
 func show_characters(then: Callable) -> void:

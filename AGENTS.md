@@ -42,3 +42,10 @@
 
 - 2.1에서 짐승 반응만 바꾼 판이다. 토끼·사슴은 다가가도 달아나지 않고, 맞은 뒤에만 몇 초 동안 불규칙하게(짧게 달리다 크게 꺾기) 달아난다(사용자 요청, 마인크래프트의 겁먹은 짐승처럼). 거리를 재며 곧장 멀어지는 방식으로 되돌리지 않는다. `tests/run_tests.gd`의 `prey_rules()`가 이를 검사한다.
 - 버전 문자열은 `project.godot`, `export_presets.cfg`, `scripts/net/net.gd`의 `VERSION`(LAN 연결 확인), 타이틀(`menu.gd`)에 있다. 저장 파일과 형식은 2.1과 같다.
+
+## 2.13 (feature/2.13-godot)
+
+- 동료의 2.12(`479e3e9`) 위에 이어 만든 판이다. 2.12의 물오리·선인장·모래폭풍·대피소·셰이더 변경은 그대로 둔다. 모래폭풍은 사용자 요청으로 24초·불씨 추가 소모 120%다.
+- 캐릭터는 `scripts/core/characters.gd`(장점 수치와 `build_body`), 임무는 `scripts/core/missions.gd`(월드의 `tutorial_event`로 진행)에 있다. LAN 자세 데이터의 `"ch"`로 서로의 캐릭터를 맞춘다. 미니맵은 `hud.gd`의 `_draw_minimap`이다.
+- 한국어 조사는 `Korean.josa(낱말, "이")`로 붙인다. 줄바꿈되는 한글 글은 `UiKit.keep_words`(낱말 사이 U+2060)로 낱말 중간에서 끊기지 않게 한다.
+- 저장은 직전 파일을 `.bak`으로 남기고, 본 파일이 깨지면 백업에서 읽는다. 검증 기록은 [2.13 검증](docs/2.13-QA.ko.md).

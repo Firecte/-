@@ -46,7 +46,7 @@ func _ready() -> void:
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position = Vector3(0, 2.25, 0)
 	tag.font_size = 40
-	tag.pixel_size = 0.006
+	tag.pixel_size = 0.0042  # 2.13: 이름·캐릭터가 함께 나와 길어져서 조금 작게
 	tag.outline_size = 10
 	tag.modulate = Color(1.0, 0.86, 0.62)
 	tag.no_depth_test = true

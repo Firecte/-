@@ -84,7 +84,8 @@ void fragment() {
 	float foam = (1.0 - smoothstep(0.0, 0.19, depth)) * smoothstep(-0.6, 1.4, a + 0.65 * b);
 	vec3 water = mix(shallow, deep, thickness);
 	ALBEDO = mix(water, vec3(0.5, 0.64, 0.62), foam * 0.72);
-	ALPHA = mix(0.4, 0.97, thickness);
+	// 2.13: 아주 얕은 물가에서는 서서히 투명해져, 2m 지형 격자를 따라 각지게 보이던 물가 선을 부드럽게 한다.
+	ALPHA = mix(0.4, 0.97, thickness) * smoothstep(0.0, 0.32, depth);
 	ROUGHNESS = 0.33;
 	SPECULAR = 0.12;
 

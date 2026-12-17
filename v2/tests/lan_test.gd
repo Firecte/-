@@ -33,6 +33,8 @@ func _initialize() -> void:
 	Records.path = "user://lan_%s_records.json" % role
 	Settings.path = "user://lan_%s_settings.cfg" % role
 	SaveGame.erase()
+	# 2.13: 호스트와 참가자가 서로 다른 캐릭터를 고른다
+	Settings.character = "hangyeol" if role == "host" else "saemi"
 	Net.test_port = PORT
 	if role == "host":
 		await host()
@@ -108,6 +110,7 @@ func host() -> void:
 	check(world.net.mate_count() == 1, "the mate is shown")
 	var mate: Node3D = world.net.mates.values()[0]
 	check(mate.global_position.distance_to(Vector3.ZERO) > 0.5, "the mate's position arrives")
+	check(world.state.character == "hangyeol" and mate.character == "saemi", "the mate appears as the character they chose")
 	var picked := true
 	for p in world.pickups.get_children():
 		if p.id == "rock" and p.uid > 0 and not p.taken:
@@ -185,4 +188,6 @@ func client() -> void:
 	check(world.state.beacons_lit >= 1 and world.beacons.get_child(0).lit, "the host's beacon is lit here")
 	check(world.fires.get_child_count() >= 2, "the host's new campfire appears here")
 	check(world.net.mate_count() == 1, "the host is shown")
+	var host_mate: Node3D = world.net.mates.values()[0]
+	check(world.state.character == "saemi" and host_mate.character == "hangyeol", "the host appears as the character they chose")
 	await wait(3.0)

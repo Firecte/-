@@ -113,10 +113,11 @@ static func _parse(p: String) -> Dictionary:
 	var f := FileAccess.open(p, FileAccess.READ)
 	if f == null:
 		return {}
-	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	if not parsed is Dictionary:
+	# JSON.parse_string은 깨진 파일에서 오류를 찍으므로 조용히 읽는다(백업으로 넘어가면 그만).
+	var json := JSON.new()
+	if json.parse(f.get_as_text()) != OK or not json.data is Dictionary:
 		return {}
-	var d: Dictionary = parsed
+	var d: Dictionary = json.data
 	if int(d.get("version", 0)) != VERSION:
 		return {}
 	return d
