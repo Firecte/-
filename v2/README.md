@@ -93,6 +93,14 @@ godot --path v2 --fixed-fps 60 --resolution 960x540 --script res://tests/pose_la
 # 20초 소개 영상 (나무 베기 → 줍기 → 짐승 → 총 → 자동차·배·비행기 → 밤 → 끝 화면)
 # 프레임 PNG와 frame.wav를 쓰고, 로그의 "영상 시작 프레임"부터 ffmpeg로 묶는다
 godot --path v2 --resolution 1280x720 --fixed-fps 30 --write-movie /tmp/demo/frame.png --script res://tests/demo_video.gd
+
+# 30초 출시 영상 (꺼진 불씨 → 제목 → 맨손 제작 → 나무 베기 → 짐승 → 화승총 → 미니게임 넷
+#   → 자동차·배·수상비행기 → 밤의 서리귀 → 봉화대 → 끝 화면). 100bpm 박자에 맞춰 장면이 바뀐다.
+# render: tests/trailer_video.gd를 1920×1080으로 찍는다(무비 메이커는 --resolution을 따르지 않아
+#         찍는 동안만 v2/override.cfg에 창 크기를 적었다가 지운다). xvfb-run 필요.
+# build:  쓸 구간만 이어 붙이고, 같은 박으로 새로 합성한 음악을 게임 소리 밑에 깔아 mp4로 만든다.
+python3 v2/tools/make_trailer.py render /tmp/trailer godot
+python3 v2/tools/make_trailer.py build /tmp/trailer EmberGrove_trailer_30s.mp4
 ```
 
 화면이 없는 리눅스에서는 `xvfb-run -a` 와 Mesa(lavapipe) Vulkan으로 캡처할 수 있습니다. 소프트웨어 렌더링은 느리므로 `--fixed-fps`로 한 프레임의 시간을 고정합니다.
