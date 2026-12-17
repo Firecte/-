@@ -64,5 +64,5 @@ static func buy(state: SurvivalState, id: String) -> String:
 			state.add("cooked", 1)
 		_:
 			state.upgrades[id] = level(state, id) + 1
-	state.note("%s을(를) 얻었습니다" % entry(id)["name"])
+	state.note("%s 얻었습니다" % Korean.josa(entry(id)["name"], "을"))
 	return ""

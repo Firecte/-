@@ -35,6 +35,7 @@ func _initialize() -> void:
 	desert_rules()
 	tutorial_rules()
 	records_rules()
+	korean_rules()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -1066,3 +1067,26 @@ func desert_scene() -> void:
 		Settings.hit_shake = old_shake
 	world.queue_free()
 	await frames(2)
+
+
+## 조사: 받침에 맞춰 붙는다 (2.12까지 "돌곡괭이이(가)"로 보이던 문제)
+func korean_rules() -> void:
+	check(Korean.josa("돌곡괭이", "이") == "돌곡괭이가", "곡괭이가")
+	check(Korean.josa("화승총", "이") == "화승총이", "화승총이")
+	check(Korean.josa("돌도끼", "을") == "돌도끼를", "돌도끼를")
+	check(Korean.josa("송진", "를") == "송진을", "송진을")
+	check(Korean.josa("돌칼", "으로") == "돌칼로", "ㄹ 받침은 로")
+	check(Korean.josa("화승총", "로") == "화승총으로", "화승총으로")
+	check(Korean.josa("횃불", "와") == "횃불과", "횃불과")
+	check(Korean.josa("탄환 (10)", "을") == "탄환 (10)을", "괄호 숫자 뒤 받침")
+	check(Korean.josa("수상비행기", "은") == "수상비행기는", "비행기는")
+	# 게임에 나오는 이름 전부: 이(가)·을(를)이 남지 않는다
+	var names: Array = []
+	for id in Items.DATA:
+		names.append(Items.label(id))
+	for r in Crafting.RECIPES:
+		names.append(r["name"])
+	for n in names:
+		var t := Korean.josa(n, "이")
+		check(not t.ends_with("이이") or n.ends_with("이이"), "이 겹침 " + n)
+		check(t.ends_with("이") or t.ends_with("가"), "조사 붙음 " + n)

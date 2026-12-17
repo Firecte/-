@@ -133,7 +133,7 @@ func _reel(dt: float, holding: bool) -> void:
 	elif progress >= 1.0:
 		phase = Phase.CAUGHT
 		dip = 0.0
-		message = "%s을(를) 낚았습니다!" % species["name"]
+		message = "%s 낚았습니다!" % Korean.josa(species["name"], "을")
 
 
 func _lose(why: String) -> void:

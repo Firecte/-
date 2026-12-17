@@ -726,7 +726,7 @@ func tend_fire(f: Node) -> void:
 		elif f.state.feed(Items.camp_value(fuel)):
 			net.event("fire_feed", {"at": [f.global_position.x, 0, f.global_position.z], "amount": Items.camp_value(fuel)})
 			state.spend(fuel)
-			state.note("모닥불에 %s을(를) 넣었습니다" % Items.label(fuel))
+			state.note("모닥불에 %s 넣었습니다" % Korean.josa(Items.label(fuel), "을"))
 			sound.play("feed_fire" if fuel != "log" else "log_drop", -4.0, 0.1)
 			tutorial_event("fire_" + fuel)
 		else:
@@ -789,7 +789,7 @@ func use_vehicle(v: Node) -> void:
 			v.repair()
 			net.event("repair", {"kind": v.kind})
 			sound.play("repair", -2.0)
-			state.note("%s을(를) 고쳤습니다! 타기 ({use})" % v.NAMES[v.kind])
+			state.note("%s 고쳤습니다! 타기 ({use})" % Korean.josa(v.NAMES[v.kind], "을"))
 			tutorial_event("repair")
 		else:
 			state.note("고치려면 더 필요해요: " + Items.describe(miss))

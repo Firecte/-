@@ -438,7 +438,7 @@ func entry_actions(e: Dictionary, s: SurvivalState) -> Array[String]:
 		return []
 	var tool: String = info.get("tool", "")
 	if tool != "" and not s.has_tool(tool):
-		return ["%s이 있어야 캘 수 있어요" % Items.label(tool)]
+		return ["%s 있어야 캘 수 있어요" % Korean.josa(Items.label(tool), "이")]
 	if e.type == "cactus" and not s.has_tool("knife"):
 		return [Controls.hint("attack", "따기 (돌칼 없이 따면 찔려요)")]
 	if e.type == "cactus":
@@ -454,7 +454,7 @@ func work(gid: int, s: SurvivalState) -> Dictionary:
 	var info: Dictionary = TYPES[e.type]
 	var tool: String = info.get("tool", "")
 	if tool != "" and not s.has_tool(tool):
-		return {"ok": false, "msg": "%s이(가) 필요합니다. 제작 창({craft})에서 만들어 보세요" % Items.label(tool)}
+		return {"ok": false, "msg": "%s 필요합니다. 제작 창({craft})에서 만들어 보세요" % Korean.josa(Items.label(tool), "이")}
 	var need: int = info.hits
 	if e.type == "cactus" and s.has_tool("knife"):
 		need = 1

@@ -576,7 +576,7 @@ func _refresh_shop() -> void:
 			var why := Shop.buy(s, id)
 			if why == "":
 				world.sound.play("coin", -4.0)
-				shop_msg.text = "%s을(를) 얻었습니다" % e["name"]
+				shop_msg.text = "%s 얻었습니다" % Korean.josa(e["name"], "을")
 				world.autosave()
 			else:
 				world.sound.play("fail", -8.0)
@@ -707,7 +707,7 @@ func _refresh_craft() -> void:
 		b.tooltip_text = why
 		b.pressed.connect(func():
 			var msg: String = world.craft(id)
-			craft_msg.text = msg if msg != "" else "%s을(를) 만들었습니다" % r["name"]
+			craft_msg.text = msg if msg != "" else "%s 만들었습니다" % Korean.josa(r["name"], "을")
 			world.sound.play("fail" if msg != "" else "ui", -8.0)
 			_refresh_craft())
 		row.add_child(b)

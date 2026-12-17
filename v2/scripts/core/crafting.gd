@@ -88,5 +88,5 @@ static func make(state: SurvivalState, id: String, near_bench: bool) -> String:
 	if r.has("upgrade"):
 		state.upgrades[r["upgrade"]] = 1
 	state.stats["crafted"] = int(state.stats.get("crafted", 0)) + 1
-	state.note("%s을(를) 만들었습니다" % r["name"])
+	state.note("%s 만들었습니다" % Korean.josa(r["name"], "을"))
 	return ""

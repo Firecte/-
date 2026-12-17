@@ -221,7 +221,7 @@ func _work_scatter() -> void:
 			player.cooldown = 0.35
 			player.hands.punch()
 			world.sound.play("thump", -8.0)
-			world.state.note("%s이(가) 있어야 캘 수 있어요. 제작 창({craft})에서 만드세요" % Items.label(tool))
+			world.state.note("%s 있어야 캘 수 있어요. 제작 창({craft})에서 만드세요" % Korean.josa(Items.label(tool), "이"))
 			return
 		player.cooldown = 0.55
 		if player.held == "hand":

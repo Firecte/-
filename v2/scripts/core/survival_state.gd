@@ -362,7 +362,7 @@ func eat() -> String:
 			if count(raw) > 0:
 				spend(raw)
 				add(Items.DATA[raw]["cooks_to"])
-				note("%s을(를) 구웠습니다" % Items.label(raw))
+				note("%s 구웠습니다" % Korean.josa(Items.label(raw), "을"))
 				break
 	var missing := 100.0 - life
 	var best := ""
@@ -381,7 +381,7 @@ func eat() -> String:
 	spend(pick)
 	life = minf(100.0, life + float(Items.DATA[pick]["life"]))
 	warmth = clampf(warmth + float(Items.DATA[pick]["warmth"]), 0.0, 100.0)
-	note("%s을(를) 먹었습니다 · 생명 +%d" % [Items.label(pick), int(Items.DATA[pick]["life"])])
+	note("%s 먹었습니다 · 생명 +%d" % [Korean.josa(Items.label(pick), "을"), int(Items.DATA[pick]["life"])])
 	return pick
 
 

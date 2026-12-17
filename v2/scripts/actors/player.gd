@@ -195,7 +195,7 @@ func owns(slot: String) -> bool:
 func select(slot: String) -> void:
 	if not owns(slot) or vehicle != null:
 		if slot != "hand" and world.state != null:
-			world.state.note("%s이(가) 없습니다. 제작 창({craft})에서 만들어 보세요" % SLOT_LABELS[SLOTS.find(slot)])
+			world.state.note("%s 없습니다. 제작 창({craft})에서 만들어 보세요" % Korean.josa(SLOT_LABELS[SLOTS.find(slot)], "이"))
 		return
 	if held == slot:
 		return
