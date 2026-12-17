@@ -38,6 +38,10 @@ func _initialize() -> void:
 		await host()
 	else:
 		await client()
+	if is_instance_valid(current_scene):
+		current_scene.net.shutdown()
+		current_scene.queue_free()
+		await wait(0.2)
 	print("[%s] %d checks, %d failed" % [role, checks, failures])
 	quit(1 if failures > 0 else 0)
 

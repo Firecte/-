@@ -23,6 +23,7 @@ static var render_scale := 1.0
 static var vsync := true
 static var max_fps := 0
 static var show_tutorial := true
+static var hit_shake := true
 static var show_hints := true
 static var binds := {}
 
@@ -48,6 +49,7 @@ static func load_settings() -> void:
 	vsync = bool(cfg.get_value("video", "vsync", true))
 	var cap := int(cfg.get_value("video", "max_fps", 0))
 	max_fps = cap if cap in FPS_CAPS else 0
+	hit_shake = bool(cfg.get_value("game", "hit_shake", true))
 	show_tutorial = bool(cfg.get_value("game", "show_tutorial", true))
 	show_hints = bool(cfg.get_value("game", "show_hints", true))
 
@@ -68,6 +70,7 @@ static func save_settings() -> void:
 	cfg.set_value("video", "render_scale", render_scale)
 	cfg.set_value("video", "vsync", vsync)
 	cfg.set_value("video", "max_fps", max_fps)
+	cfg.set_value("game", "hit_shake", hit_shake)
 	cfg.set_value("game", "show_tutorial", show_tutorial)
 	cfg.set_value("game", "show_hints", show_hints)
 	cfg.save(path)

@@ -1,6 +1,6 @@
 extends Node3D
 ## 새 떼: 까마귀(풀밭과 숲 가장자리)와 물오리(호수).
-## 가까이 가거나 총소리가 나면 함께 날아올라 빙 돌다가 다른 곳에 내려앉는다.
+## 다가가거나 총소리가 나면 날아오른다. 오리는 같은 호수 안에 내려앉는다.
 ## 창을 던지거나 총으로 맞히면 떨어지고, 고기와 깃털을 줍는다.
 
 const KINDS := {
@@ -16,6 +16,7 @@ var mode := "rest"
 var center := Vector3.ZERO
 var target := Vector3.ZERO
 var fly_t := 0.0
+var flight_duration := 0.0
 var t := 0.0
 var lake := {}
 var calm := 0.0
@@ -37,6 +38,8 @@ func _ready() -> void:
 	if kind == "duck":
 		lake = world.terrain.lake_at(center.x, center.z)
 	for b in birds:
+		if kind == "duck":
+			b.pos = DuckFlight.on_water(world.terrain, center, b.pos - center)
 		_build(b)
 
 
@@ -98,12 +101,46 @@ func alive_count() -> int:
 func take_off(from: Vector3) -> void:
 	if mode == "fly":
 		return
-	mode = "fly"
-	fly_t = 0.0
-	world.sound.play_at(world, center, "wings_" + kind, 2.0, 45.0)
 	var away := center - from
 	away.y = 0
 	var dir := away.normalized() if away.length() > 0.1 else Vector3(1, 0, 0)
+	if kind == "duck":
+		if not _plan_ducks(dir):
+			calm = 1.0
+			return
+	else:
+		_plan_crows(dir)
+	mode = "fly"
+	fly_t = 0.0
+	world.sound.play_at(world, center, "wings_" + kind, 2.0, 45.0)
+
+
+func _plan_ducks(away: Vector3) -> bool:
+	var field: TerrainField = world.terrain
+	target = DuckFlight.destination(field, lake, center, away, rng)
+	if target == Vector3.INF:
+		return false
+	var distance := center.distance_to(target)
+	flight_duration = 1.25 + distance / 7.0
+	for b in birds:
+		if not b.alive:
+			continue
+		b.start = b.pos
+		# 이륙할 때의 간격을 유지해 작은 연못에서도 서로 교차하지 않는다.
+		var offset: Vector3 = (b.pos - center).limit_length(minf(3.0, distance * 0.28))
+		b.goal = DuckFlight.on_water(field, target, offset)
+		b.goal.y = DuckFlight.SURFACE
+		b.height = minf(8.5, distance * 0.18) * (1.0 + 0.08 * b.offset.y)
+		# 큰 호수의 섬 가장자리가 비행 경로에 남았으면 충분히 높이 넘는다.
+		for j in range(1, 20):
+			var u := j * 0.05
+			var p: Vector3 = b.start.lerp(b.goal, u)
+			var clearance := field.height_at(p.x, p.z) - DuckFlight.SURFACE + 0.22
+			b.height = maxf(b.height, clearance / (4.0 * u * (1.0 - u)))
+	return true
+
+
+func _plan_crows(dir: Vector3) -> void:
 	target = Vector3.INF
 	var terrain: TerrainField = world.terrain
 	for k in 30:
@@ -113,9 +150,9 @@ func take_off(from: Vector3) -> void:
 		if not terrain.inside(p.x, p.z, 40.0):
 			continue
 		var water := terrain.is_water(p.x, p.z) and terrain.height_at(p.x, p.z) < TerrainField.WATER_Y - 0.5
-		if (kind == "duck") != water:
+		if water:
 			continue
-		target = Vector3(p.x, TerrainField.WATER_Y if water else terrain.height_at(p.x, p.z), p.z)
+		target = Vector3(p.x, terrain.height_at(p.x, p.z), p.z)
 		break
 	if target == Vector3.INF:
 		target = center
@@ -136,17 +173,23 @@ func _process(delta: float) -> void:
 			continue
 		if mode == "rest":
 			_rest(b, delta)
+		elif kind == "duck":
+			_fly_duck(b, delta)
 		else:
-			_fly(b, delta)
+			_fly_crow(b, delta)
 		var node: Node3D = b.node
 		node.position = b.pos
 		node.rotation.y = b.yaw
 	if mode == "fly":
 		fly_t += delta
-		if fly_t > 4.0 and _all_landed():
+		if fly_t >= flight_duration and _all_landed():
 			mode = "rest"
 			center = target
 			calm = 2.0
+			if kind == "duck" and center.distance_to(player) < 55.0:
+				for b in birds:
+					if b.alive:
+						Fx.burst(world, b.goal, "splash")
 	if alive_count() == 0 and _all_fallen():
 		queue_free()
 
@@ -169,25 +212,49 @@ func _rest(b: Dictionary, delta: float) -> void:
 	if to_center.length() > 3.5:
 		step += to_center.normalized() * 0.6 * delta
 		b.yaw = atan2(-to_center.x, -to_center.z)
-	b.pos += step
-	if kind == "duck" and not world.terrain.is_water(b.pos.x, b.pos.z):
-		b.pos -= step * 2.0
+	if kind != "duck" or DuckFlight.open_water(world.terrain, b.pos + step):
+		b.pos += step
+	else:
+		b.hop = 0.0
 	var lift := absf(sin(b.hop * 10.0)) * 0.06 if kind == "crow" else sin(t * 2.0 + b.phase) * 0.02
 	b.pos.y = ground + lift - (0.05 if kind == "duck" else 0.0)
 	var node: Node3D = b.node
 	node.rotation.x = -0.6 if b.peck > 0.25 else 0.0
 	for i in 2:
 		b.wings[i].rotation.z = 0.0
+		if kind == "duck":
+			b.wings[i].rotation.y = 1.25 if i == 0 else -1.25
+			b.wings[i].scale.x = 0.68
 
 
-func _fly(b: Dictionary, delta: float) -> void:
+func _fly_duck(b: Dictionary, delta: float) -> void:
+	var u := minf(1.0, (fly_t + delta) / flight_duration)
+	var bob := sin(t * 2.0 + b.phase) * 0.02
+	var pos := DuckFlight.position(b.start, b.goal, b.height, u, bob)
+	b.vel = (pos - b.pos) / maxf(delta, 0.0001)
+	b.pos = pos
+	var dir: Vector3 = b.goal - b.start
+	b.yaw = rotate_toward(b.yaw, atan2(-dir.x, -dir.z), delta * 9.0)
+	var glide := smoothstep(0.52, 0.76, u)
+	var flap := lerpf(sin(t * 22.0 + b.phase) * 0.9 + 0.2, 0.32 + sin(t * 8.0 + b.phase) * 0.08, glide)
+	var spread := smoothstep(0.0, 0.22, fly_t + delta) * smoothstep(0.0, 0.28, flight_duration - fly_t - delta)
+	for i in 2:
+		b.wings[i].rotation.y = (1.25 if i == 0 else -1.25) * (1.0 - spread)
+		b.wings[i].scale.x = lerpf(0.68, 1.0, spread)
+	flap *= spread
+	b.wings[0].rotation.z = -flap
+	b.wings[1].rotation.z = flap
+	(b.node as Node3D).rotation.x = clampf(b.vel.y * 0.045, -0.24, 0.3)
+
+
+func _fly_crow(b: Dictionary, delta: float) -> void:
 	var terrain: TerrainField = world.terrain
 	var alt: float = 14.0 + b.offset.y
 	var goal: Vector3 = target + b.offset
 	var flat := Vector2(goal.x - b.pos.x, goal.z - b.pos.z)
 	var dist := flat.length()
 	var cruise: float = terrain.height_at(b.pos.x, b.pos.z) + alt
-	var want_y: float = cruise if (fly_t < 2.0 or dist > 8.0) else (TerrainField.WATER_Y if kind == "duck" else terrain.height_at(goal.x, goal.z))
+	var want_y: float = cruise if (fly_t < 2.0 or dist > 8.0) else terrain.height_at(goal.x, goal.z)
 	var speed := 9.0 if dist > 6.0 else maxf(1.5, dist * 1.4)
 	var dir := Vector3(flat.x, 0, flat.y).normalized() if dist > 0.05 else Vector3.ZERO
 	if fly_t < 1.0:
@@ -210,8 +277,12 @@ func _fly(b: Dictionary, delta: float) -> void:
 func _all_landed() -> bool:
 	for b in birds:
 		if b.alive:
+			if kind == "duck":
+				if b.pos.distance_to(b.goal) > 0.04:
+					return false
+				continue
 			var goal: Vector3 = target + b.offset
-			if Vector2(goal.x - b.pos.x, goal.z - b.pos.z).length() > 1.2:
+			if fly_t <= 4.0 or Vector2(goal.x - b.pos.x, goal.z - b.pos.z).length() > 1.2:
 				return false
 	return true
 

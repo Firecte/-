@@ -84,6 +84,8 @@ class MapView extends Control:
 			var col := UiKit.EMBER if b.lit else Color(0.85, 0.9, 1.0)
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -10), p + Vector2(7, 6), p + Vector2(-7, 6)]), col)
 			UiKit.text_center(self, Landmarks.BEACON_NAMES[b.index], p.x, p.y + 22, 12, col)
+		for site: Vector3 in world.plan.shelters:
+			UiKit.shelter(self, _to_map(site, r), 0.72)
 		# 탈것(가 본 곳만)
 		for v in world.vehicles.get_children():
 			var vp: Vector3 = v.global_position
@@ -279,7 +281,7 @@ func _build_title() -> void:
 	col.custom_minimum_size = Vector2(560, 0)
 	col.add_theme_constant_override("separation", 10)
 	root.add_child(col)
-	_label(col, "E M B E R   G R O V E   2 . 1 1", 18, UiKit.EMBER)
+	_label(col, "E M B E R   G R O V E   2 . 1 2", 18, UiKit.EMBER)
 	_label(col, "불씨의 숲", 88, UiKit.TEXT, true)
 	_label(col, "숲의 마지막 불씨를 허리 등불에 담았습니다.\n맨손으로 시작해 도구를 만들고, 세 봉화대에 불을 옮기세요.", 20, UiKit.TEXT)
 	var spacer := Control.new()
@@ -485,6 +487,9 @@ func _build_settings() -> void:
 		_refresh_binds())
 	_label(list, "게임패드: 왼쪽 막대 이동 · 오른쪽 막대 보기 · RT 쓰기 · LT 겨누기 · A 점프 · X 줍기 · Y 등불 · B 먹기 · LB/RB 도구 · 십자 위 모닥불 · 아래 제작 · 오른쪽 지도", 13, UiKit.DIM)
 	_section(list, "게임")
+	_toggle(list, "피격 시 화면 흔들림", Settings.hit_shake, func(on):
+		Settings.hit_shake = on
+		_apply())
 	_toggle(list, "할 일 안내 보이기", Settings.show_tutorial, func(on):
 		Settings.show_tutorial = on
 		_apply())
@@ -716,7 +721,7 @@ func _build_map() -> void:
 	map_view = MapView.new()
 	map_view.custom_minimum_size = Vector2(0, 520)
 	box.add_child(map_view)
-	_label(box, "가 본 곳만 밝게 보여요. 삼각형은 봉화대, 불꽃은 야영지, 네모는 탈것입니다.", 14, UiKit.DIM)
+	_label(box, "삼각형은 봉화대, 불꽃은 야영지, 네모는 탈것, 청록색 지붕은 모래폭풍 대피소입니다.", 14, UiKit.DIM)
 	_button(box, "닫기", func(): resume())
 
 

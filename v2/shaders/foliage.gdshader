@@ -10,8 +10,10 @@ uniform float translucency = 0.25;
 // 껍질 셰이더의 notch(0)·notch_geo(1)와 같은 물체에 쓰이므로 번호를 따로 준다.
 instance uniform vec4 solo_leaf : source_color, instance_index(2) = vec4(0.0);
 varying vec3 leaf;
+varying vec3 local;
 
 void vertex() {
+	local = VERTEX;
 	leaf = solo_leaf.a > 0.0 ? solo_leaf.rgb : INSTANCE_CUSTOM.rgb;
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float h = max(VERTEX.y - sway_base, 0.0);
@@ -22,7 +24,11 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = albedo * leaf;
+	float crown = smoothstep(2.1, 6.8, local.y);
+	vec3 branch = local + 0.16 * sin(local.yzx * 5.0 + local.zxy * 4.0);
+	float detail = sin(branch.x * 8.0 + branch.z * 5.0) * sin(branch.y * 11.0 - branch.z * 3.0);
+	vec3 tint = mix(vec3(0.33, 0.45, 0.32), vec3(1.17, 1.06, 0.72), crown);
+	ALBEDO = albedo * leaf * tint * (0.93 + detail * 0.18);
 	ROUGHNESS = roughness;
-	BACKLIGHT = albedo * leaf * translucency;
+	BACKLIGHT = ALBEDO * translucency;
 }

@@ -274,3 +274,13 @@ static func _star(ci: CanvasItem, c: Vector2, outer: float, inner: float, col: C
 		var a := float(i) / 8.0 * TAU - PI * 0.5
 		pts.append(c + Vector2(cos(a), sin(a)) * (outer if i % 2 == 0 else inner))
 	ci.draw_colored_polygon(pts, col)
+
+
+## 지도와 나침반에서 같은 모양으로 보이는 청록색 천막.
+static func shelter(ci: CanvasItem, c: Vector2, scale: float = 1.0) -> void:
+	var ink := Color("102c31")
+	var mint := Color("73f4dc")
+	ci.draw_circle(c, 10 * scale, ink)
+	ci.draw_rect(Rect2(c + Vector2(-5, -1) * scale, Vector2(10, 7) * scale), mint)
+	ci.draw_rect(Rect2(c + Vector2(-2, 2) * scale, Vector2(4, 5) * scale), ink)
+	ci.draw_polyline(PackedVector2Array([c + Vector2(-7, 0) * scale, c + Vector2(0, -6) * scale, c + Vector2(7, 0) * scale]), mint, 2 * scale, true)

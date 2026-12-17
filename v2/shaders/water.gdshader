@@ -1,62 +1,104 @@
 shader_type spatial;
-// 호수. 잔물결과 하늘빛 반사, 가장자리의 얕은 물빛과 거품.
-// 2.0에서는 회갈색 진흙처럼 보여서, 비스듬히 볼수록 하늘빛이 비치고(프레넬) 잔물결 반짝임을 더했다.
+// 수면의 큰 너울은 메시로, 바람 따라 흐트러지는 잔물결은 법선으로 그린다.
 render_mode blend_mix, cull_disabled, depth_draw_always;
 
-uniform vec3 deep : source_color = vec3(0.03, 0.2, 0.3);
-uniform vec3 shallow : source_color = vec3(0.1, 0.42, 0.44);
-uniform vec3 foam : source_color = vec3(0.85, 0.9, 0.88);
-uniform vec3 sky_tint : source_color = vec3(0.5, 0.66, 0.78);
-// 낮에는 1, 밤에는 0 가까이 (세계가 하늘 밝기에 맞춰 넣는다)
+uniform vec3 deep : source_color = vec3(0.035, 0.25, 0.38);
+uniform vec3 shallow : source_color = vec3(0.12, 0.50, 0.53);
+uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
+uniform vec3 sun_color : source_color = vec3(1.0, 0.95, 0.84);
 uniform float sky_amount = 1.0;
-uniform float clarity = 0.93;
-uniform sampler2D depth_tex : hint_depth_texture, filter_linear;
-
-float wave(vec2 p, float t) {
-	return sin(p.x * 0.9 + t * 1.3) * 0.5 + sin(p.y * 1.3 - t * 1.1) * 0.35 + sin((p.x + p.y) * 2.1 + t * 2.0) * 0.15;
-}
-
-float ripple(vec2 p, float t) {
-	return sin(p.x * 3.1 + t * 2.4) * sin(p.y * 2.7 - t * 1.9) * 0.5
-		+ sin((p.x - p.y) * 5.3 + t * 3.1) * 0.25
-		+ sin((p.x * 0.6 + p.y) * 8.7 - t * 3.7) * 0.12;
-}
+uniform bool reflections = true;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+uniform sampler2D scene_tex : hint_screen_texture, filter_linear, repeat_disable;
+varying vec3 world_pos;
 
 void vertex() {
-	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	VERTEX.y += wave(w.xz * 0.6, TIME) * 0.035;
+	vec3 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	VERTEX.y += 0.023 * sin(dot(p.xz, vec2(0.68, 0.43)) + TIME * 1.35)
+		+ 0.011 * sin(dot(p.xz, vec2(-0.53, 1.22)) - TIME * 1.62);
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+float scene_distance(vec2 uv, mat4 inv_proj) {
+	float z = textureLod(depth_tex, uv, 0.0).r;
+	vec4 v = inv_proj * vec4(uv * 2.0 - 1.0, mix(CLIP_SPACE_FAR, 1.0, z), 1.0);
+	return -v.z / v.w;
+}
+
+// 화면 안의 맞은편 숲·기슭을 찾는다. 화면 끝이나 가려진 면은 하늘 반사로 이어진다.
+vec4 shore_reflection(vec3 start, vec3 ray, mat4 proj, mat4 inv_proj) {
+	float last = 0.0;
+	for (int k = 1; k <= 16; k++) {
+		float dist = 0.55 * float(k * k);
+		vec3 p = start + ray * dist;
+		vec4 clip = proj * vec4(p, 1.0);
+		vec2 uv = 0.5 + 0.5 * clip.xy / clip.w;
+		vec2 edge = min(uv, 1.0 - uv);
+		if (clip.w < 0.0 || min(edge.x, edge.y) <= 0.0) {
+			break;
+		}
+		if (-p.z > scene_distance(uv, inv_proj)) {
+			for (int j = 0; j < 4; j++) {
+				float mid = (dist + last) * 0.5;
+				vec3 q = start + ray * mid;
+				vec4 test = proj * vec4(q, 1.0);
+				vec2 st = 0.5 + 0.5 * test.xy / test.w;
+				if (-q.z > scene_distance(st, inv_proj)) {
+					dist = mid;
+					uv = st;
+				} else {
+					last = mid;
+				}
+			}
+			float error = -(start + ray * dist).z - scene_distance(uv, inv_proj);
+			float weight = (1.0 - smoothstep(1.1, 3.5, error)) * smoothstep(0.0, 0.065, min(edge.x, edge.y));
+			return vec4(textureLod(scene_tex, uv, 0.0).rgb, weight);
+		}
+		last = dist;
+	}
+	return vec4(0.0);
 }
 
 void fragment() {
-	vec3 w = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float e = 0.15;
-	float hx = wave((w.xz + vec2(e, 0.0)) * 0.6, TIME) - wave((w.xz - vec2(e, 0.0)) * 0.6, TIME);
-	float hz = wave((w.xz + vec2(0.0, e)) * 0.6, TIME) - wave((w.xz - vec2(0.0, e)) * 0.6, TIME);
-	float rx = ripple(w.xz + vec2(e, 0.0), TIME) - ripple(w.xz - vec2(e, 0.0), TIME);
-	float rz = ripple(w.xz + vec2(0.0, e), TIME) - ripple(w.xz - vec2(0.0, e), TIME);
-	// 멀리 갈수록 잔물결은 흐려진다(반짝임이 지글거리지 않게)
-	float near = 1.0 - smoothstep(15.0, 70.0, -VERTEX.z);
-	vec3 n = normalize(vec3(-hx * 0.35 - rx * 0.25 * near, 1.0, -hz * 0.35 - rz * 0.25 * near));
-	NORMAL = (VIEW_MATRIX * vec4(n, 0.0)).xyz;
+	vec2 p = world_pos.xz;
+	float t = TIME;
+	float range = length(VERTEX);
+	vec2 wind = p + 0.23 * sin(p.yx * vec2(1.2, 0.73) + t * 0.64);
+	float a = sin(dot(wind, vec2(2.9, 4.8)) - t * 2.32);
+	float b = sin(dot(wind, vec2(-3.2, 7.4)) - t * 2.67 + a);
+	float c = sin(dot(wind, vec2(8.8, 16.5)) - t * 3.72 + b);
+	float d = sin(dot(wind, vec2(15.3, -8.7)) + t * 3.91 + a);
+	float e = sin(dot(wind, vec2(-9.3, 32.1)) - t * 4.46 + d + c);
+	vec2 slope = vec2(0.018, 0.024) * a + vec2(-0.011, 0.026) * b;
+	slope += (vec2(c + d, 1.6 * c - d) * 0.022 + vec2(-0.011, 0.035) * e)
+		* (1.0 - smoothstep(6.0, 38.0, range));
+	slope *= 1.0 - 0.82 * smoothstep(15.0, 90.0, range);
+	vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
+	vec3 eye = normalize(CAMERA_POSITION_WORLD - world_pos);
+	NORMAL = mat3(VIEW_MATRIX) * n;
 
-	float scene_depth = texture(depth_tex, SCREEN_UV).r;
-	vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, scene_depth, 1.0);
-	vec4 view = INV_PROJECTION_MATRIX * ndc;
-	view.xyz /= view.w;
-	// 물 표면에서 그 뒤 바닥까지의 시선 방향 거리(m)
-	float depth_diff = VERTEX.z - view.z;
-	float thickness = clamp(depth_diff * 0.6, 0.0, 1.0);
-	// 물가에는 거품 띠가 생겨 물과 땅의 경계가 또렷하다.
-	float edge = 1.0 - smoothstep(0.0, 0.35, depth_diff);
-	edge *= 0.6 + 0.4 * sin(w.x * 2.7 + w.z * 1.9 + TIME * 1.4);
-	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float fres = pow(1.0 - ndv, 3.0);
+	float depth = max(0.0, scene_distance(SCREEN_UV, INV_PROJECTION_MATRIX) + VERTEX.z);
+	float thickness = 1.0 - exp(-0.44 * depth);
+	float ndv = clamp(dot(n, eye), 0.0, 1.0);
+	float fresnel = pow(1.0 - ndv, 3.0);
+	float foam = (1.0 - smoothstep(0.0, 0.19, depth)) * smoothstep(-0.6, 1.4, a + 0.65 * b);
 	vec3 water = mix(shallow, deep, thickness);
-	// 엔진의 반사(SPECULAR)도 하늘을 비추므로 직접 섞는 하늘빛은 적게 둔다(많으면 얼음처럼 하얘짐).
-	water = mix(water, sky_tint * (0.2 + 0.55 * sky_amount), fres * 0.45);
-	ALBEDO = mix(water, foam, edge);
-	ALPHA = max(mix(0.62, clarity, thickness), edge * 0.9);
-	ROUGHNESS = 0.1;
-	METALLIC = 0.0;
-	SPECULAR = 0.42;
+	ALBEDO = mix(water, vec3(0.5, 0.64, 0.62), foam * 0.72);
+	ALPHA = mix(0.4, 0.97, thickness);
+	ROUGHNESS = 0.33;
+	SPECULAR = 0.12;
+
+	vec3 sky = mix(vec3(0.085, 0.24, 0.36), vec3(0.44, 0.62, 0.74), fresnel);
+	vec3 reflected = sky * (0.018 + sky_amount * 0.75);
+	if (reflections && eye.y > 0.0) {
+		vec3 ray = reflect(-eye, normalize(vec3(slope.x * 0.34, 1.0, slope.y * 0.34)));
+		ray.y = max(ray.y, 0.004);
+		vec4 shore = shore_reflection(VERTEX, mat3(VIEW_MATRIX) * ray, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
+		reflected = mix(reflected, shore.rgb, shore.a);
+	}
+	// 아침저녁 빛은 길게, 작은 물결 위 햇빛은 점으로 부서진다.
+	vec3 halfway = normalize(eye + sun_dir);
+	float highlight = max(0.0, dot(n, halfway));
+	float shine = pow(highlight, 950.0) * 4.8 + pow(highlight, 175.0) * 0.28;
+	EMISSION = reflected * (0.14 + 0.78 * fresnel) + sun_color * sky_amount * shine;
 }

@@ -50,6 +50,8 @@ static func plan(terrain: TerrainField, seed_value: int) -> Dictionary:
 			ex.append(Vector3(d.shore.x, d.shore.z, 9.0))
 	for c in camps:
 		ex.append(Vector3(c.x, c.z, 8.0))
+	out["shelters"] = DesertRules.sites(terrain, ex)
+	# 나무 배제 영역은 2.11과 동일하게 유지한다. 대피소는 나무가 나지 않는 곳만 고른다.
 	out["exclusions"] = ex
 	return out
 
@@ -111,6 +113,9 @@ static func _dock(terrain: TerrainField, lake: Dictionary) -> Dictionary:
 
 static func build(world: Node, p: Dictionary) -> void:
 	var terrain: TerrainField = world.terrain
+	_oasis_palms(world, terrain.lake_of_kind("oasis"))
+	for site: Vector3 in p.shelters:
+		world.props.add_child(DesertShelter.build(terrain, site))
 	# 야영지
 	var fire_pos: Vector3 = p.fire
 	world.add_campfire(fire_pos)
@@ -271,3 +276,50 @@ static func _old_camp(terrain: TerrainField, c: Vector3) -> Node3D:
 		Shapes.rock(st, 0.16, Shapes.xf(Vector3(2.2 + cos(a) * 0.55, 0.05, 1.2 + sin(a) * 0.55)), Color(0.4, 0.39, 0.37), float(k) * 1.3, 0.3)
 	Shapes.box(st, Vector3(0.5, 0.06, 0.5), Shapes.xf(Vector3(2.2, 0.03, 1.2)), Color(0.08, 0.07, 0.07))
 	return _mesh_node(Shapes.finish(st), Vector3(c.x, terrain.height_at(c.x, c.z), c.z), c.x * 0.1)
+
+
+## 오아시스 장식은 별도 난수로 만든다. 자원과 벌목 가능한 나무의 번호는 바뀌지 않는다.
+static func _oasis_palms(world: Node, lake: Dictionary) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = world.world_seed + 73
+	var t: TerrainField = world.terrain
+	var c: Vector2 = lake.c
+	var group := StaticBody3D.new()
+	group.name = "OasisPalms"
+	group.position = Vector3(c.x, TerrainField.WATER_Y, c.y)
+	var st := Shapes.begin()
+	for i in 12:
+		var out := Vector2.from_angle((i / 3) * PI * 0.5 + 0.35 + (i % 3) * 0.21)
+		var p := c + out * float(lake.r) * r.randf_range(1.09, 1.3)
+		var base := Vector3(p.x, t.height_at(p.x, p.y) - 0.15, p.y)
+		if base.y < TerrainField.WATER_Y or DesertRules.nearest(base, world.plan.shelters).distance_to(base) < 6.0:
+			continue
+		base -= group.position
+		var height := r.randf_range(4.1, 7.5)
+		var lean := Vector3(-out.x, 0, -out.y) * r.randf_range(0.42, 1.4)
+		var crown := base + Vector3.UP * height + lean
+		var bend := base + Vector3.UP * height * 0.6 + lean * 0.3
+		Shapes.stick(st, base, bend, 0.22, 0.14, Color("69412b"), 7)
+		Shapes.stick(st, bend, crown, 0.15, 0.12, Color("956343"), 7)
+		var col := CollisionShape3D.new()
+		var shape := CapsuleShape3D.new()
+		shape.radius = 0.19
+		shape.height = base.distance_to(bend)
+		col.shape = shape
+		col.position = (base + bend) * 0.5
+		col.quaternion = Quaternion(Vector3.UP, (bend - base).normalized())
+		group.add_child(col)
+		for f in 15:
+			var a := f * 2.4 + i
+			var dir := Vector3(cos(a), 0, sin(a))
+			var side := dir.cross(Vector3.UP) * 0.32
+			var reach := dir * r.randf_range(1.75, 3.1)
+			var color := Color("365329").lerp(Color("9fba42"), f / 15.0)
+			var end := crown + reach + Vector3.UP * (-1.45 + f * 0.18)
+			var mid := crown.lerp(end, 0.5) + Vector3.UP * 0.94
+			Shapes.quad(st, crown, mid + side, end, mid - side, color)
+	if group.get_child_count() > 0:
+		group.add_child(_mesh_node(Shapes.finish(st), Vector3.ZERO))
+		world.props.add_child(group)
+	else:
+		group.free()

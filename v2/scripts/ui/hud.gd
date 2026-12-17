@@ -61,6 +61,7 @@ func _draw() -> void:
 		_draw_vitals(s)
 		_draw_clock(s, view)
 		_draw_compass(view)
+		_draw_sand_warning(view)
 		_draw_hotbar(s, view)
 		_draw_aim(view)
 		_draw_tutorial(view)
@@ -106,7 +107,7 @@ func _draw_vitals(s: SurvivalState) -> void:
 		label = "불 곁에서 채워져요"
 	elif s.rain > 0.2 and not s.sheltered:
 		label = "비에 젖어 빨리 줄어요"
-	elif s.sandstorm > 0.2:
+	elif s.sandstorm > 0.2 and not s.sheltered:
 		label = "모래 바람에 깎여요"
 	elif s.vehicle != "":
 		label = "탈것이 불씨를 써요"
@@ -179,6 +180,39 @@ func _draw_compass(view: Vector2) -> void:
 			_marker(c, w, heading, pos, m, Color(0.95, 0.85, 0.55), "mate")
 
 
+	if world.weather.nearest_shelter.is_finite() and not world.weather.in_shelter:
+		_marker(c, w, heading, pos, world.weather.nearest_shelter, Color("73f4dc"), "shelter")
+
+
+func _draw_sand_warning(view: Vector2) -> void:
+	var weather: Node = world.weather
+	var site: Vector3 = weather.nearest_shelter
+	if not site.is_finite():
+		return
+	var inside: bool = weather.in_shelter
+	var notice := ""
+	if weather.warning_seconds > 0:
+		notice = "모래폭풍까지 %d초" % weather.warning_seconds
+	elif weather.sand > 0.05:
+		notice = "모래폭풍"
+	elif not inside:
+		return
+	var protected: bool = world.state.sheltered
+	if not notice.is_empty():
+		notice += "   ·   "
+	if inside:
+		notice += "대피소 안은 안전해요"
+	elif protected:
+		notice += "바람을 피하고 있어요"
+	else:
+		notice += "대피소 %dm" % ceili(world.player_position().distance_to(site))
+	var box := Rect2(view.x * 0.5 - 132, 68, 264, 31)
+	var color := Color("73f4dc") if protected else UiKit.EMBER_HOT
+	UiKit.panel(self, box, Color(0.045, 0.07, 0.08, 0.88), Color(color, 0.6), 9)
+	UiKit.shelter(self, box.position + Vector2(19, 15))
+	UiKit.text_center(self, notice, view.x * 0.5 + 10, box.position.y + 21, 14, color)
+
+
 func _marker(c: Vector2, w: float, heading: float, from: Vector3, to: Vector3, col: Color, kind: String) -> void:
 	var d := Vector2(to.x - from.x, to.z - from.z)
 	var dist := d.length()
@@ -194,6 +228,8 @@ func _marker(c: Vector2, w: float, heading: float, from: Vector3, to: Vector3, c
 			UiKit.flame(self, Vector2(x, y), 9.0, col, t)
 		"beacon":
 			draw_colored_polygon(PackedVector2Array([Vector2(x, y - 9), Vector2(x + 6, y + 5), Vector2(x - 6, y + 5)]), col)
+		"shelter":
+			UiKit.shelter(self, Vector2(x, y))
 		"mate":
 			draw_circle(Vector2(x, y - 3), 4.0, col)
 			draw_colored_polygon(PackedVector2Array([Vector2(x - 6, y + 7), Vector2(x + 6, y + 7), Vector2(x, y)]), col)
@@ -272,6 +308,13 @@ func _draw_aim(view: Vector2) -> void:
 	var y := c.y + 34
 	if player.vehicle != null:
 		y = view.y - 110
+	# 역광과 밝은 사막에서도 채집 안내를 읽을 수 있게 한다.
+	if world.interact.aim.get("type") == "scatter" and player.vehicle == null:
+		var width := UiKit.text_width(title, 17)
+		for line in lines:
+			width = maxf(width, UiKit.text_width(Controls.fmt(str(line)), 13))
+		var box := Rect2(c.x - width * 0.5 - 14, y - 22, width + 28, 32 + lines.size() * 21)
+		UiKit.panel(self, box, Color(0.04, 0.06, 0.08, 0.68), Color(1, 1, 1, 0.12), 9)
 	UiKit.text_center(self, title, c.x, y, 17, UiKit.TEXT)
 	for i in lines.size():
 		UiKit.text_center(self, Controls.fmt(str(lines[i])), c.x, y + 22 + i * 19, 13, UiKit.WARM if i == 0 else UiKit.DIM)
@@ -310,6 +353,8 @@ func _draw_warning(s: SurvivalState, view: Vector2, mini: bool) -> void:
 	if msg == "":
 		return
 	var y := 66.0 if not mini else 24.0
+	if not mini and world.weather.nearest_shelter.is_finite():
+		y += 40.0
 	var pulse := 0.7 + 0.3 * sin(t * 5.0)
 	UiKit.text_center(self, msg, view.x * 0.5, y + 14, 16, Color(col, pulse))
 

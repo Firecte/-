@@ -296,13 +296,13 @@ func region_name(x: float, z: float) -> String:
 
 func ground_color(h: float, up: float, desert: float, high: float, forest: float, salt: float) -> Color:
 	var jitter := fmod(absf(sin(salt * 12.9898) * 43758.5), 1.0)
-	var moss := Color(0.25, 0.35, 0.19)
-	var meadow := Color(0.43, 0.45, 0.23)
-	var dry := Color(0.5, 0.46, 0.28)
+	var moss := Color(0.135, 0.226, 0.085)
+	var meadow := Color(0.29, 0.38, 0.105)
+	var dry := Color(0.47, 0.41, 0.14)
 	var c := meadow.lerp(dry, clampf(jitter * 0.6 - 0.15, 0.0, 1.0))
 	c = c.lerp(moss, clampf(forest * 1.3, 0.0, 1.0))
 	c = c.lerp(Color(0.21, 0.28, 0.17), clampf(forest - 0.6, 0.0, 1.0) * 1.2)
-	var sand := Color(0.78, 0.6, 0.38).lerp(Color(0.86, 0.7, 0.46), jitter)
+	var sand := Color(0.74, 0.395, 0.16).lerp(Color(0.86, 0.51, 0.235), jitter)
 	c = c.lerp(sand, smoothstep(0.25, 0.75, desert))
 	var stone := Color(0.47, 0.45, 0.42).lerp(Color(0.38, 0.37, 0.36), jitter)
 	c = c.lerp(stone, smoothstep(0.3, 0.9, high) * clampf((h - 4.0) / 10.0, 0.0, 1.0))
@@ -318,76 +318,59 @@ func ground_color(h: float, up: float, desert: float, high: float, forest: float
 
 # ── 메시와 충돌 ──────────────────────────────────────
 
-## 한 덩어리(64m)의 평면 음영 메시 배열. cells는 한 변의 칸 수(32면 2m, 8이면 8m 간격).
-## skirt가 참이면 가장자리에 아래로 내린 띠를 둘러 고운 덩어리와 만나는 틈을 가린다.
+## 같은 꼭짓점은 색과 법선도 공유한다. 이웃 덩어리와 상세도가 달라도
+## 원본 2m 격자로 경사를 구하므로 경계의 음영이 이어진다.
 func chunk_arrays(cx: int, cz: int, cells: int, skirt: bool = false) -> Array:
 	var per := CHUNK / STEP
 	var stride := per / cells
+	var width := cells + 1
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
-	var total := cells * cells * 6 + (cells * 4 * 6 if skirt else 0)
-	verts.resize(total)
-	norms.resize(total)
-	cols.resize(total)
-	var k := 0
-	var x_base := cx * per
-	var z_base := cz * per
-	for j in cells:
-		for i in cells:
-			var xi := x_base + i * stride
-			var zi := z_base + j * stride
-			var a := _vert(xi, zi)
-			var b := _vert(xi + stride, zi)
-			var c := _vert(xi, zi + stride)
-			var d := _vert(xi + stride, zi + stride)
-			k = _tri(verts, norms, cols, k, a, b, c, xi, zi)
-			k = _tri(verts, norms, cols, k, b, d, c, xi + stride, zi + stride)
+	var indices := PackedInt32Array()
+	for j in width:
+		var zi := cz * per + j * stride
+		for i in width:
+			var xi := cx * per + i * stride
+			var k := zi * N + xi
+			var dx := heights[maxi(0, xi - 1) + zi * N] - heights[mini(N - 1, xi + 1) + zi * N]
+			var dz := heights[maxi(0, zi - 1) * N + xi] - heights[mini(N - 1, zi + 1) * N + xi]
+			var n := Vector3(dx, STEP * 2, dz).normalized()
+			var point := Vector3(xi * STEP - HALF, heights[k], zi * STEP - HALF)
+			var col := ground_color(point.y, n.y, desert_map[k], high_map[k], wood_map[k], point.x * 0.37 + point.z * 0.71)
+			col.a = desert_map[k]
+			verts.append(point)
+			norms.append(n)
+			cols.append(col)
+			if i < cells and j < cells:
+				var a := j * width + i
+				indices.append_array([a, a + 1, a + width, a + 1, a + width + 1, a + width])
 	if skirt:
-		var drop := Vector3(0, -4.0, 0)
-		for s in cells:
-			var edges := [
-				[_vert(x_base + s * stride, z_base), _vert(x_base + (s + 1) * stride, z_base)],
-				[_vert(x_base + per, z_base + s * stride), _vert(x_base + per, z_base + (s + 1) * stride)],
-				[_vert(x_base + (s + 1) * stride, z_base + per), _vert(x_base + s * stride, z_base + per)],
-				[_vert(x_base, z_base + (s + 1) * stride), _vert(x_base, z_base + s * stride)],
-			]
-			for e in edges:
-				var p0: Vector3 = e[0]
-				var p1: Vector3 = e[1]
-				var col := ground_color(p0.y, 1.0, 0.0, 0.0, 0.5, p0.x)
-				var quad := [p0, p1, p1 + drop, p0, p1 + drop, p0 + drop]
-				for q in 6:
-					verts[k] = quad[q]
-					norms[k] = Vector3.UP
-					cols[k] = col
-					k += 1
+		# 거친 외곽 메시와 가까운 메시 사이의 틈을 가린다.
+		var rim := PackedInt32Array()
+		for i in cells:
+			rim.append(i)
+		for i in cells:
+			rim.append(i * width + cells)
+		for i in cells:
+			rim.append(width * width - 1 - i)
+		for i in cells:
+			rim.append((cells - i) * width)
+		var start := verts.size()
+		for i in rim.size():
+			var a := rim[i]
+			var j := (i + 1) % rim.size()
+			verts.append(verts[a] + Vector3.DOWN * 4.0)
+			norms.append(norms[a])
+			cols.append(cols[a])
+			indices.append_array([a, rim[j], start + i, rim[j], start + j, start + i])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_NORMAL] = norms
 	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = indices
 	return arr
-
-
-func _vert(xi: int, zi: int) -> Vector3:
-	return Vector3(xi * STEP - HALF, heights[zi * N + xi], zi * STEP - HALF)
-
-
-func _tri(verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, k: int,
-		a: Vector3, b: Vector3, c: Vector3, xi: int, zi: int) -> int:
-	var n := (c - a).cross(b - a).normalized()
-	if n.y < 0.0:
-		n = -n
-	var idx := mini(zi, N - 1) * N + mini(xi, N - 1)
-	var col := ground_color((a.y + b.y + c.y) / 3.0, n.y, desert_map[idx], high_map[idx], wood_map[idx], a.x * 0.37 + a.z * 0.71)
-	verts[k] = a
-	verts[k + 1] = b
-	verts[k + 2] = c
-	for q in 3:
-		norms[k + q] = n
-		cols[k + q] = col
-	return k + 3
 
 
 func build_shape() -> HeightMapShape3D:
