@@ -5,11 +5,11 @@ uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform vec3 moon_dir = vec3(0.0, -1.0, 0.0);
 uniform float daylight : hint_range(0.0, 1.0) = 1.0;
 uniform float dusk : hint_range(0.0, 1.0) = 0.0;
-uniform vec3 day_top : source_color = vec3(0.29, 0.47, 0.70);
-uniform vec3 day_horizon : source_color = vec3(0.84, 0.76, 0.62);
+uniform vec3 day_top : source_color = vec3(0.235, 0.49, 0.78);
+uniform vec3 day_horizon : source_color = vec3(0.81, 0.865, 0.895);
 uniform vec3 night_top : source_color = vec3(0.012, 0.018, 0.045);
 uniform vec3 night_horizon : source_color = vec3(0.05, 0.065, 0.11);
-uniform vec3 dusk_glow : source_color = vec3(1.0, 0.42, 0.16);
+uniform vec3 dusk_glow : source_color = vec3(1.0, 0.46, 0.095);
 
 float hash(vec3 p) {
 	p = fract(p * 0.3183099 + vec3(0.1, 0.17, 0.13));
@@ -26,10 +26,13 @@ void sky() {
 	float to_sun = max(dot(d, sun_dir), 0.0);
 	float to_moon = max(dot(d, moon_dir), 0.0);
 	// 노을: 해가 있는 쪽 지평선을 붉게 물들인다.
-	col += dusk_glow * dusk * (pow(to_sun, 5.0) * 0.9 + 0.18) * (1.0 - up) * 1.1;
+	float haze = dusk * (0.45 + 0.55 * pow(to_sun, 3.0)) * (1.0 - up);
+	col = mix(col, vec3(0.92, 0.29, 0.118), haze * 0.78);
+	col += dusk_glow * haze * (0.25 + 1.4 * pow(to_sun, 7.0));
+	col += vec3(1.0, 0.8, 0.48) * pow(to_sun, 14.0) * daylight * 0.42;
 	// 해
 	col += vec3(1.0, 0.86, 0.62) * smoothstep(0.9992, 0.9996, to_sun) * 6.0 * max(daylight, dusk);
-	col += vec3(1.0, 0.7, 0.4) * pow(to_sun, 90.0) * 0.6 * max(daylight, dusk);
+	col += vec3(1.0, 0.62, 0.24) * pow(to_sun, 98.0) * 1.25 * max(daylight, dusk);
 	// 달과 달무리
 	float night = 1.0 - daylight;
 	col += vec3(0.78, 0.85, 1.0) * smoothstep(0.99935, 0.99965, to_moon) * 2.2 * night;
@@ -43,6 +46,6 @@ void sky() {
 		col += vec3(0.9, 0.93, 1.0) * star * twinkle * 1.4;
 	}
 	// 지평선 아래는 숲의 어둠으로 가라앉는다.
-	col = mix(col, col * 0.3, smoothstep(0.0, -0.25, h));
+	col = mix(col, col * 0.3, 1.0 - smoothstep(-0.25, 0.0, h));
 	COLOR = col;
 }

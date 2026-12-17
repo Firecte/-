@@ -1,5 +1,5 @@
 extends Node3D
-## 날씨: 맑음, 소나기, 밤 폭풍(천둥 번개), 강풍(사막에서는 모래 폭풍).
+## 날씨: 맑음, 소나기, 밤 폭풍(천둥 번개), 강풍, 사막의 정기 모래폭풍.
 ## 날마다 시드로 정해진 일정이 있다. 비는 불씨와 모닥불을 빨리 줄이고, 나무 밑에서는 덜 맞는다.
 ## 모래 폭풍은 사막에서 불씨를 깎고 앞을 가린다.
 
@@ -8,6 +8,9 @@ var rain := 0.0
 var wind := 0.0
 var storm := 0.0
 var sand := 0.0
+var nearest_shelter := Vector3.INF
+var in_shelter := false
+var warning_seconds := 0
 var wet := 0.0
 var events: Array[Dictionary] = []
 var day := -1
@@ -24,6 +27,8 @@ var forced := {}
 
 
 func _ready() -> void:
+	# 월드가 불씨 소모량을 계산하기 전에 지붕 안팎과 날씨를 먼저 갱신한다.
+	process_priority = -1
 	rain_fx = _rain_particles()
 	add_child(rain_fx)
 	sand_fx = _sand_particles()
@@ -130,9 +135,16 @@ func _process(delta: float) -> void:
 	rain = move_toward(rain, target_rain, delta * 0.08)
 	storm = move_toward(storm, _level("storm", s.clock), delta * 0.1)
 	wind = move_toward(wind, maxf(_level("gale", s.clock), storm * 0.8) + 0.15, delta * 0.1)
-	sand = move_toward(sand, _level("gale", s.clock) * smoothstep(0.4, 0.75, desert), delta * 0.15)
+	# 일반 강풍과 분리한다. 모래폭풍은 한 게임 시간마다 사막 안에서만 분다.
+	var exposure := smoothstep(0.4, 0.75, desert)
+	nearest_shelter = DesertRules.nearest(p, world.plan.shelters) if exposure > 0.0 else Vector3.INF
+	in_shelter = nearest_shelter.is_finite() and DesertRules.under_roof(p, nearest_shelter)
+	var remaining := DesertRules.until_storm(s.clock)
+	warning_seconds = ceili(remaining) if exposure > 0.0 and remaining <= DesertRules.WARNING else 0
+	sand = float(forced.get("sand", DesertRules.storm_level(s.clock))) * exposure
 	wet = move_toward(wet, 1.0 if rain > 0.2 else 0.0, delta * (0.05 if rain > 0.2 else 0.01))
-	var sheltered: bool = world.player != null and (world.forest.sheltered(p) or (world.player.vehicle != null and world.player.vehicle.kind != "boat"))
+	var covered_vehicle: bool = world.player != null and world.player.vehicle != null and world.player.vehicle.kind != "boat"
+	var sheltered: bool = in_shelter or covered_vehicle or world.forest.sheltered(p)
 	s.sheltered = sheltered
 	s.rain = rain
 	s.sandstorm = sand
@@ -143,7 +155,7 @@ func _process(delta: float) -> void:
 		sand_fx.global_position = cam.global_position - Vector3(10, 0, 3)
 	rain_fx.emitting = rain > 0.05 and world.playing
 	rain_fx.amount_ratio = clampf(rain, 0.05, 1.0)
-	sand_fx.emitting = sand > 0.05 and world.playing
+	sand_fx.emitting = sand > 0.05 and world.playing and not sheltered
 	sand_fx.amount_ratio = clampf(sand, 0.05, 1.0)
 	if world.chunks != null:
 		world.chunks.set_wet(wet)
@@ -164,16 +176,18 @@ func _process(delta: float) -> void:
 	if sheltered and rain > 0.02:
 		rain_loop.volume_db -= 5.0
 	gust_loop.volume_db = lerpf(-40.0, -8.0, clampf(maxf(wind - 0.15, sand) * 1.2, 0.0, 1.0)) if on else -80.0
+	if on and sheltered and sand > 0.0:
+		gust_loop.volume_db -= sand * 14.0
 
 
 ## 하늘·안개에 더할 값: x=어두워짐, y=번개, z=모래 안개
 func sky_mod() -> Vector3:
-	return Vector3(clampf(rain * 0.55 + storm * 0.25, 0.0, 0.8), flash, sand)
+	return Vector3(clampf(rain * 0.55 + storm * 0.25, 0.0, 0.8), flash, sand * (0.22 if world.state.sheltered else 1.0))
 
 
 func label() -> String:
-	if sand > 0.3:
-		return "모래 폭풍"
+	if sand > 0.05:
+		return "모래폭풍"
 	if storm > 0.3:
 		return "폭풍우"
 	if rain > 0.3:

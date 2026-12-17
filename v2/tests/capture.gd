@@ -2,7 +2,7 @@ extends SceneTree
 ## 화면 확인용 장면 캡처 (헤드리스가 아닌 실제 렌더링):
 ##   xvfb-run -a godot --path v2 --fixed-fps 60 --resolution 1280x720 --script res://tests/capture.gd -- <출력 폴더> [장면 이름...]
 ## 소프트웨어 렌더링은 느리므로 --fixed-fps로 한 프레임을 1/60초로 고정해야 움직이는 장면이 제때 찍힌다.
-## 장면 이름: title camp lantern chop forest lake desert hills car boat plane animals birds night rain sand
+## 장면 이름: title camp lantern chop forest meadow lake sunlit oasis dunes shelter refuge thorns desert hills car boat plane animals birds night rain sand
 ##           fishing rhythm kiln catch dig gun craft bag map settings death ending
 
 const SEED := 20261216
@@ -54,19 +54,56 @@ func _initialize() -> void:
 		var p := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) > 0.7, 80.0, 220.0)
 		await look(p, p + Vector3(30, 2, -10), 420.0)
 		await shot("06_deep_forest")
+	if wants("meadow"):
+		var field := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) < 0.15 and world.terrain.desert_at(v.x, v.z) < 0.1, 60.0, 175.0)
+		await look(field, field + Vector3(10, 0, 24), 72.0, 80.0, 8)
+		await shot("06_meadow")
 	if wants("lake"):
 		var lake: Dictionary = world.terrain.lake_of_kind("big")
-		var c: Vector2 = lake["c"]
-		var shore := shore_of(lake, Vector2(1, 0.4))
-		# 가운데 섬에 가리지 않게 호수 건너편을 비스듬히 본다(섬은 화면 옆에 보인다).
-		var across := (c - Vector2(shore.x, shore.z)).normalized().rotated(0.55)
-		var far := Vector2(shore.x, shore.z) + across * float(lake["r"]) * 1.6
-		await look(shore, Vector3(far.x, TerrainField.WATER_Y + 2.0, far.y), 560.0)
+		var c: Vector2 = lake.c
+		var shore := shore_of(lake, Vector2(-1, 0.48))
+		await look(shore, Vector3(c.x, TerrainField.WATER_Y - 3.0, c.y), 440.0, 80.0, 8)
 		await shot("07_big_lake")
+	if wants("sunlit"):
+		var lake: Dictionary = world.terrain.lake_of_kind("big")
+		var c: Vector2 = lake.c
+		var shore := shore_of(lake, Vector2(0.47, 0.88))
+		await look(shore, Vector3(c.x, TerrainField.WATER_Y - 10.0, c.y), 675.0, 80.0, 8)
+		await shot("07_sunlit")
+	if wants("oasis"):
+		var lake: Dictionary = world.terrain.lake_of_kind("oasis")
+		var c: Vector2 = lake.c
+		var shore := shore_of(lake, Vector2(-0.2, -1))
+		await look(shore, Vector3(c.x, TerrainField.WATER_Y + 1.6, c.y), 120.0, 80.0, 8)
+		await shot("08_oasis")
+	if wants("dunes"):
+		var dc: Vector2 = world.terrain.desert_c
+		var ridge := find_spot(func(v: Vector3) -> bool: return v.y > 7.0 and world.terrain.desert_at(v.x, v.z) > 0.85, 75.0, 138.0, Vector3(dc.x, 0, dc.y))
+		await look(ridge, ridge + Vector3(15, -2, 35), 33.0, 80.0, 8)
+		await shot("08_dunes")
+	if wants("shelter"):
+		var site: Vector3 = plan.shelters[0]
+		await look(site + Vector3(8, 0, 12), site + Vector3.UP * 2, 94.0, 80.0, 8)
+		await shot("08_shelter")
+	if wants("refuge"):
+		var site: Vector3 = plan.shelters[0]
+		await look(site, site + Vector3(0, 3, -6), 105.0, 80.0, 8)
+		await shot("08_refuge")
+	if wants("thorns"):
+		var site: Vector3 = plan.shelters[0]
+		world.scatter.show_now(site)
+		var closest: Vector3 = Vector3.INF
+		for key in world.scatter.shown:
+			for e in world.scatter.entries(key):
+				if e.type == "cactus" and site.distance_to(e.pos) < site.distance_to(closest):
+					closest = e.pos
+		if closest.is_finite():
+			await look(closest + Vector3(0, 0, 0.88), closest + Vector3.UP * 1.4, 120.0, 80.0, 2)
+			await shot("08_thorns")
 	if wants("desert"):
 		var beacon: Vector3 = plan["beacons"][1]
 		var from := find_spot(func(v: Vector3) -> bool: return world.terrain.desert_at(v.x, v.z) > 0.8, 18.0, 40.0, beacon)
-		await look(from, beacon + Vector3(0, 3.0, 0), 300.0)
+		await look(from, beacon + Vector3(0, 3.0, 0), 320.0)
 		await shot("08_desert_ruins")
 	if wants("hills"):
 		# 언덕 봉화대 뒤에 서서 야영지 쪽 아래 풍경을 내려다본다.
@@ -190,16 +227,10 @@ func _initialize() -> void:
 		world.weather.rain = 0.0
 		world.weather.storm = 0.0
 	if wants("sand"):
-		world.weather.forced = {"gale": 1.0}
 		var dc: Vector2 = world.terrain.desert_c
 		var p3 := Vector3(dc.x, 0, dc.y)
-		await look(p3, p3 + Vector3(20, 2, -10), 420.0)
-		world.weather.sand = 1.0
-		await frames(40)
+		await look(p3, p3 + Vector3(20, 2, -10), 405.0, 80.0, 30)
 		await shot("19_sandstorm")
-		world.weather.forced = {}
-		world.weather.sand = 0.0
-		await frames(5)
 	for kind in ["fishing", "rhythm", "kiln", "catch", "dig"]:
 		if wants(kind):
 			await minigame(kind)
@@ -247,6 +278,8 @@ func _initialize() -> void:
 		world._on_ending()
 		await frames(10)
 		await shot("41_ending")
+	world.queue_free()
+	await frames(3)
 	quit()
 
 

@@ -62,6 +62,7 @@ var plan := {}
 var save_timer := 0.0
 var last_day := 0
 var hurt_flash := 0.0
+var thorn_cooldown := 0.0
 var death_shown := false
 var ending_shown := false
 var ended := false
@@ -432,6 +433,7 @@ func _process(delta: float) -> void:
 	state.vehicle = player.vehicle.kind if player.vehicle != null else ""
 	hurt_flash = maxf(hurt_flash - delta * 1.5, minf(1.0, chill / 9.0))
 	if playing and not menu_open() and not state.dead and active_minigame == null:
+		_check_thorns(delta, p)
 		state.tick(delta)
 		save_timer += delta
 		if save_timer >= AUTOSAVE:
@@ -583,9 +585,12 @@ func _update_sky() -> void:
 	var fog_col := Color(0.04, 0.06, 0.1).lerp(fog_day, d)
 	fog_col = fog_col.lerp(Color(0.78, 0.58, 0.36) * maxf(d, 0.25), mod.z)
 	env.fog_light_color = fog_col
+	env.fog_sky_affect = lerpf(0.35, 0.94, mod.z)
 	env.fog_density = lerpf(0.016, 0.0042, d) + dusk * 0.003 + gloom * 0.006 + mod.z * 0.05
 	env.fog_height_density = lerpf(0.07, 0.03, d)
 	if water_mat != null:
+		water_mat.set_shader_parameter("sun_dir", sun.global_transform.basis.z)
+		water_mat.set_shader_parameter("sun_color", sun.light_color)
 		water_mat.set_shader_parameter("sky_amount", d * (1.0 - gloom * 0.6))
 
 
@@ -605,6 +610,7 @@ func _update_vignette() -> void:
 	m.set_shader_parameter("ash", 1.0 if playing and state.ember_out() and not state.dead else 0.0)
 	m.set_shader_parameter("dark", clampf((30.0 - state.ember) / 30.0, 0.0, 1.0) * (1.0 - state.daylight() * 0.6) if playing else 0.0)
 	m.set_shader_parameter("hurt", hurt_flash)
+	m.set_shader_parameter("sand", state.sandstorm if playing and not state.sheltered else 0.0)
 
 
 func apply_settings() -> void:
@@ -614,6 +620,8 @@ func apply_settings() -> void:
 		player.mouse_sensitivity = 0.0025 * Settings.sensitivity
 		player.base_fov = Settings.fov
 	var high := Settings.quality == "high"
+	if water_mat != null:
+		water_mat.set_shader_parameter("reflections", high)
 	env.ssao_enabled = high
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 1.4
@@ -895,13 +903,29 @@ func on_animal_killed(a: Node, loot: Dictionary) -> void:
 	tutorial_event("hunt")
 
 
+func _check_thorns(delta: float, feet: Vector3) -> void:
+	thorn_cooldown = maxf(0.0, thorn_cooldown - delta)
+	if thorn_cooldown <= 0.0 and player.vehicle == null and scatter.touches_cactus(feet):
+		prick()
+
+
+func prick() -> void:
+	if state.dead or thorn_cooldown > 0.0:
+		return
+	thorn_cooldown = DesertRules.THORN_INTERVAL
+	state.hurt(DesertRules.THORN_DAMAGE, "선인장 가시에 찔렸습니다")
+	sound.play("ouch", -4.0, 0.1)
+	hurt_flash = maxf(hurt_flash, 0.55)
+	player.hit_reaction(0.85)
+
+
 func player_struck(from: Vector3, damage: float, reason: String) -> void:
 	if state.dead:
 		return
 	state.hurt(damage, reason)
 	hurt_flash = 1.0
 	sound.play("hurt", -2.0, 0.1)
-	player.shake = maxf(player.shake, 0.7)
+	player.hit_reaction(1.0)
 	if player.vehicle == null:
 		var away := player.global_position - from
 		away.y = 0

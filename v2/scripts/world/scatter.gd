@@ -141,9 +141,30 @@ func _generate(key: Vector2i) -> Array:
 			continue
 		if TYPES[type].get("solid", false) and up < 0.62:
 			continue
-		out.append({"gid": (key.y * TerrainField.CHUNKS + key.x) * 1000 + k, "type": type, "pos": Vector3(x, h, z), "yaw": yaw, "s": s})
+		# 건너뛴 자리의 번호도 유지해 기존 저장의 다음 채집물이 바뀌지 않는다.
+		var gid := (key.y * TerrainField.CHUNKS + key.x) * 1000 + k
 		k += 1
+		if desert > 0.4 and world != null:
+			var point := Vector3(x, h, z)
+			if DesertRules.nearest(point, world.plan.shelters).distance_squared_to(point) < 36.0:
+				continue
+		out.append({"gid": gid, "type": type, "pos": Vector3(x, h, z), "yaw": yaw, "s": s})
 	return out
+
+
+## 모서리에 걸친 칸도 검사하되, 캐서 사라졌거나 아직 그려지지 않은 개체는 제외한다.
+func touches_cactus(p: Vector3) -> bool:
+	var lo := _key_of(p - Vector3(1.5, 0, 1.5))
+	var hi := _key_of(p + Vector3(1.5, 0, 1.5))
+	for z in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			var key := Vector2i(x, z)
+			if not shown.has(key):
+				continue
+			for e in entries(key):
+				if e.type == "cactus" and available(e) and DesertRules.touches_cactus(p, e.pos, e.s):
+					return true
+	return false
 
 
 func available(e: Dictionary) -> bool:
@@ -273,6 +294,7 @@ func _multimesh(mesh: Mesh, list: Array, shadow: bool) -> MultiMeshInstance3D:
 
 func _add_collider(node: Node3D, e: Dictionary) -> void:
 	var body := StaticBody3D.new()
+	body.set_meta("scatter_entry", e)
 	var col := CollisionShape3D.new()
 	if e.type == "cactus":
 		var c := CylinderShape3D.new()
@@ -297,7 +319,8 @@ func _add_grass(node: Node3D, key: Vector2i) -> void:
 	var z0 := key.y * CHUNK - TerrainField.HALF
 	var xfs: Array[Transform3D] = []
 	var cols: Array[Color] = []
-	for n in 900:
+	var count := 2200 if Settings.quality == "high" else 900
+	for n in count:
 		var x := x0 + r.randf() * CHUNK
 		var z := z0 + r.randf() * CHUNK
 		var roll := r.randf()
@@ -309,14 +332,18 @@ func _add_grass(node: Node3D, key: Vector2i) -> void:
 		var desert := terrain.desert_at(x, z)
 		var high := terrain.high_at(x, z)
 		var forest := terrain.forest_at(x, z)
-		var keep := 0.75 * (1.0 - desert * 1.2) * (1.0 - high * 0.7) * (1.0 - forest * 0.35)
+		var keep := lerpf(0.88, 0.027, desert) * (1.0 - high * 0.7) * (1.0 - forest * 0.35)
 		if h > 24.0 or terrain.normal_at(x, z).y < 0.8:
 			keep *= 0.2
 		if roll > keep:
 			continue
-		var col := Color(0.62, 0.78, 0.42).lerp(Color(0.42, 0.62, 0.34), forest)
+		var col := Color(0.72, 0.86, 0.5).lerp(Color(0.37, 0.6, 0.31), forest)
 		col = col.lerp(Color(0.82, 0.74, 0.44), clampf(desert * 1.8 + high * 0.5, 0.0, 1.0))
-		col = col.lerp(Color(0.95, 0.8, 0.5), r.randf() * 0.15)
+		var pollen := smoothstep(0.43, 0.94, sin(x * 0.33) * cos(z * 0.19) + r.randf() * 0.26)
+		col = col.lerp(Color(1.0, 0.71, 0.25), pollen * 0.84)
+		if desert > 0.8:
+			s *= 1.5
+			col = Color(0.85, 0.59, 0.23)
 		xfs.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * r.randf_range(0.8, 1.3), s)), Vector3(x, h - 0.03, z)))
 		cols.append(col)
 	if xfs.is_empty():
@@ -341,9 +368,17 @@ func _add_grass(node: Node3D, key: Vector2i) -> void:
 # ── 조준과 채집 ──────────────────────────────────────
 
 ## 시선과 만나는 가장 가까운 채집물. 없으면 빈 사전.
-func aim(origin: Vector3, dir: Vector3, max_d: float) -> Dictionary:
+func aim(origin: Vector3, dir: Vector3, max_d: float, ray: RayCast3D) -> Dictionary:
 	var best := {}
 	var best_d := max_d
+	# 선인장 끝처럼 중심의 조준 구 밖이라도 실제 몸체에 시선이 닿으면 손을 뻗을 수 있다.
+	var body := ray.get_collider()
+	if body != null and body.has_meta("scatter_entry"):
+		var hit: Dictionary = body.get_meta("scatter_entry")
+		var at := ray.get_collision_point()
+		if available(hit) and origin.distance_to(at) < best_d:
+			best_d = origin.distance_to(at)
+			best = {"gid": hit.gid, "type": hit.type, "pos": at, "dist": best_d, "entry": hit}
 	var center := _key_of(origin)
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
@@ -385,7 +420,8 @@ func find(gid: int) -> Dictionary:
 	return {}
 
 
-func describe(e: Dictionary) -> String:
+# Player.target()은 인자 없는 describe()를 가진 노드를 독립된 조준 대상으로 본다.
+func describe_entry(e: Dictionary) -> String:
 	var info: Dictionary = TYPES[e.type]
 	if e.type == "bush" and not available(e):
 		return "산딸기 덤불 · 열매가 다시 열리길 기다려요"
@@ -396,7 +432,7 @@ func describe(e: Dictionary) -> String:
 	return info.name
 
 
-func actions(e: Dictionary, s: SurvivalState) -> Array[String]:
+func entry_actions(e: Dictionary, s: SurvivalState) -> Array[String]:
 	var info: Dictionary = TYPES[e.type]
 	if e.type == "bush" and not available(e):
 		return []
@@ -404,8 +440,10 @@ func actions(e: Dictionary, s: SurvivalState) -> Array[String]:
 	if tool != "" and not s.has_tool(tool):
 		return ["%s이 있어야 캘 수 있어요" % Items.label(tool)]
 	if e.type == "cactus" and not s.has_tool("knife"):
-		return [Controls.hint("attack", "따기 (가시에 찔려요. 돌칼이 있으면 안전)")]
-	return [Controls.hint("attack", "캐기" if tool != "" else ("따기" if e.type in ["bush", "cactus"] else "줍기"))]
+		return [Controls.hint("attack", "따기 (돌칼 없이 따면 찔려요)")]
+	if e.type == "cactus":
+		return [Controls.hint("attack", "돌칼로 따기 · 가시에 닿지 않게 거리를 두세요")]
+	return [Controls.hint("attack", "캐기" if tool != "" else ("따기" if e.type == "bush" else "줍기"))]
 
 
 ## 한 번 손을 쓴다. {"ok", "done", "give", "msg", "hurt"}
@@ -424,7 +462,7 @@ func work(gid: int, s: SurvivalState) -> Dictionary:
 	hits[gid] = done
 	var out := {"ok": true, "done": false, "give": {}, "msg": "", "hurt": 0.0, "type": e.type, "pos": e.pos}
 	if e.type == "cactus" and not s.has_tool("knife"):
-		out.hurt = 3.0
+		out.hurt = DesertRules.THORN_DAMAGE
 	if done < need:
 		return out
 	hits.erase(gid)
@@ -545,17 +583,16 @@ func _berries() -> Mesh:
 func _grass_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for k in 3:
-		var a := float(k) / 3.0 * PI
-		var d := Vector3(cos(a), 0, sin(a)) * 0.22
-		var h := 0.48
-		var bl := -d
-		var br := d
-		var tl := -d * 0.4 + Vector3(0, h, 0)
-		var tr := d * 0.4 + Vector3(0, h, 0)
-		var n := Vector3(-sin(a), 0.4, cos(a)).normalized()
-		for v in [[bl, Vector2(0, 1)], [tl, Vector2(0, 0)], [tr, Vector2(1, 0)], [bl, Vector2(0, 1)], [tr, Vector2(1, 0)], [br, Vector2(1, 1)]]:
-			st.set_normal(n)
-			st.set_uv(v[1])
-			st.add_vertex(v[0])
+	# 안쪽의 긴 잎과 바깥쪽으로 휜 짧은 잎. 같은 포기를 돌려 심어 바람결을 만든다.
+	for k in 11:
+		var a := k * 2.4
+		var d := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-d.z, 0, d.x) * (0.035 + 0.012 * (k % 3))
+		var base := d * (0.025 * k)
+		var tip := base + d * (0.13 + 0.012 * k) + Vector3.UP * (0.63 - k * 0.032 + 0.08 * sin(k))
+		var normal := (d + Vector3.UP * 1.7).normalized()
+		for v: Vector3 in [base - side, tip, base + side]:
+			st.set_normal(normal)
+			st.set_uv(Vector2(k / 10.0, 1.0 if v == tip else 0.0))
+			st.add_vertex(v)
 	return st.commit()

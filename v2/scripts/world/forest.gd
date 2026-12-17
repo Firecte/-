@@ -150,14 +150,22 @@ func _leaf_color(kind: int) -> Color:
 
 # ── 모양 ─────────────────────────────────────────────
 
-func _cone(radius: float, height: float, sides: int) -> CylinderMesh:
-	var c := CylinderMesh.new()
-	c.top_radius = 0.0
-	c.bottom_radius = radius
-	c.height = height
-	c.radial_segments = sides
-	c.rings = 1
-	return c
+## 솔가지 끝을 번갈아 길고 짧게 드리워 층마다 다른 윤곽을 만든다.
+func _boughs(radius: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rim: Array[Vector3] = []
+	for i in 18:
+		var a := i * TAU / 18.0
+		var length := radius * (0.67 if i % 2 else 1.0 + 0.09 * sin(i * 4.1))
+		rim.append(Vector3(cos(a) * length, -0.75 - length * 0.24 + 0.12 * sin(i), sin(a) * length))
+	for i in rim.size():
+		var a := rim[i]
+		var b := rim[(i + 1) % rim.size()]
+		for v: Vector3 in [a, b, Vector3.UP * 1.2, b, a, Vector3.DOWN * 1.02]:
+			st.add_vertex(v)
+	st.generate_normals()
+	return st.commit()
 
 
 func _cyl(top: float, bottom: float, height: float, sides: int = 6) -> CylinderMesh:
@@ -196,12 +204,12 @@ func _tree_mesh(kind: int) -> ArrayMesh:
 	match kind:
 		Kind.PINE:
 			bark_parts.append([_cyl(0.12, 0.26, 6.0), Transform3D(Basis(), Vector3(0, 3.0, 0))])
-			var y := 2.2
+			var y := 1.85
 			var r := 1.9
-			for i in 4:
-				leaf_parts.append([_cone(r, 2.4, 7), Transform3D(Basis(Vector3.UP, i * 0.6), Vector3(0, y + 1.2, 0))])
-				y += 1.25
-				r *= 0.72
+			for i in 6:
+				leaf_parts.append([_boughs(r), Transform3D(Basis(Vector3.UP, i * 0.6), Vector3(0, y + 1.2, 0))])
+				y += 0.82
+				r *= 0.815
 		Kind.MAPLE:
 			bark_parts.append([_cyl(0.13, 0.24, 4.4), Transform3D(Basis(), Vector3(0, 2.2, 0))])
 			bark_parts.append([_cyl(0.05, 0.1, 1.6), Transform3D(Basis(Vector3.FORWARD, 0.7), Vector3(0.45, 3.4, 0))])
@@ -315,6 +323,13 @@ func _stream_bodies() -> void:
 		b.position = positions[i]
 		add_child(b)
 		bodies[i] = b
+
+
+# 풀에 반납한 충돌체는 트리에서 떨어져 있어 월드와 함께 자동으로 해제되지 않는다.
+func _exit_tree() -> void:
+	for body: StaticBody3D in body_pool:
+		body.free()
+	body_pool.clear()
 
 
 func _take_body() -> StaticBody3D:

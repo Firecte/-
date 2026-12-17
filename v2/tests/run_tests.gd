@@ -32,6 +32,7 @@ func _initialize() -> void:
 	crafting_rules()
 	controls_rules()
 	weather_rules()
+	desert_rules()
 	tutorial_rules()
 	records_rules()
 	fishing_rules()
@@ -43,8 +44,11 @@ func _initialize() -> void:
 	wraith_rules()
 	if not OS.get_cmdline_user_args().has("core"):
 		await smoke_scene()
+		await desert_scene()
 		await continue_after_death()
 		await new_game_confirm()
+		# 마지막 월드를 지운 뒤 오디오 스레드가 반복 재생 중인 소리를 놓도록 기다린다.
+		await create_timer(0.15).timeout
 	_clean_files()
 	print("%d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -927,5 +931,138 @@ func new_game_confirm() -> void:
 	world.menu._back_from_confirm()
 	await frames(2)
 	check(SaveGame.exists() and world.menu.current == "title", "cancel keeps the save")
+	world.queue_free()
+	await frames(2)
+
+
+func desert_rules() -> void:
+	check(is_equal_approx(DesertRules.HOUR * 24, SurvivalState.PERIOD), "the storm cycle divides the day into 24 hours")
+	for clock: float in [0.0, DesertRules.HOUR, SurvivalState.PERIOD]:
+		check(DesertRules.storm_level(clock + 5) == 1.0 and DesertRules.storm_level(clock + 13) == 0.0, "sandstorm rises and clears every hour")
+	check(is_equal_approx(DesertRules.until_storm(2 * DesertRules.HOUR - 4.5), 4.5), "warning follows the world clock")
+	check(not DesertRules.touches_cactus(Vector3(0, 3, 0), Vector3.ZERO, 1.0), "thorns cannot reach above a cactus")
+	check(not DesertRules.under_roof(Vector3(0, 5, 0), Vector3.ZERO), "standing on top of a tent is exposed")
+	check(DesertRules.nearest(Vector3.ZERO, []) == Vector3.INF, "empty shelter list has no marker")
+
+
+## 2.11에서 수직 이륙하던 작은 못을 포함해, 모든 오리 떼의 이륙과 착수를 추적한다.
+func duck_rules(world: Node) -> void:
+	var lakes := {}
+	for flock in world.birds.get_children():
+		if flock.kind != "duck":
+			continue
+		lakes[flock.lake.kind] = true
+		var afloat := true
+		var flight_ok := true
+		var horizontal := true
+		var touchdown := true
+		for step: float in [1.0 / 30.0, 1.0 / 60.0]:
+			var start: Vector3 = flock.center
+			for b in flock.birds:
+				afloat = afloat and DuckFlight.open_water(world.terrain, b.pos)
+			flock.take_off(start + Vector3(3, 0, 2))
+			flight_ok = flight_ok and flock.mode == "fly" and start.distance_to(flock.target) >= 5.0
+			var ticks := 0
+			while flock.mode == "fly" and ticks < 1500:
+				flock._process(step)
+				ticks += 1
+				for b in flock.birds:
+					flight_ok = flight_ok and absf(b.vel.y) < 10.0 and b.pos.y > world.terrain.height_at(b.pos.x, b.pos.z)
+					if b.pos.y > TerrainField.WATER_Y + 0.65:
+						horizontal = horizontal and Vector2(b.pos.x - b.start.x, b.pos.z - b.start.z).length() > 0.35
+			touchdown = touchdown and flock.mode == "rest" and flock.center == flock.target
+			for b in flock.birds:
+				touchdown = touchdown and absf(b.pos.y - DuckFlight.SURFACE) < 0.025 and absf(b.vel.y) < 0.5
+				touchdown = touchdown and DuckFlight.open_water(world.terrain, b.pos) and world.terrain.lake_at(b.pos.x, b.pos.z).id == flock.lake.id
+			flock._process(step)
+			for b in flock.birds:
+				touchdown = touchdown and absf(b.pos.y - DuckFlight.SURFACE) < 0.025
+		check(afloat and flight_ok, "ducks start on open water and clear the shore")
+		check(horizontal and touchdown, "ducks travel horizontally and slow to a floating landing")
+	check(lakes.has("big") and lakes.has("pond") and lakes.has("oasis"), "flights cover a small pond, the island lake and the oasis")
+
+
+func desert_scene() -> void:
+	var world: Node = await make_world("new", 20261216)
+	for i in 30:
+		if world.spawner.populated:
+			break
+		await frames(1)
+	duck_rules(world)
+	var sites: Array = world.plan.shelters
+	check(sites.size() >= 10, "both desert routes offer shelter")
+	check(sites == Landmarks.plan(world.terrain, world.world_seed).shelters, "shelters follow the seed")
+	var state: SurvivalState = world.state
+	var weather: Node = world.weather
+	var protected := true
+	state.clock = 2 * DesertRules.HOUR + 5.0
+	weather._process(0.1)
+	check(weather.sand == 0.0 and not weather.nearest_shelter.is_finite(), "camp is clear even when a desert storm is active")
+	for site: Vector3 in sites:
+		stand(world, site)
+		weather._process(0.1)
+		protected = protected and weather.in_shelter and state.sheltered and weather.sand > 0.8 and not weather.sand_fx.emitting
+	check(protected, "each tent stops exposure and blowing sand")
+	if not sites.is_empty():
+		var site: Vector3 = sites[0]
+		var safe_rate := state.decay_rate()
+		stand(world, site + Vector3.RIGHT * 6.0)
+		state.clock = 2 * DesertRules.HOUR - 5.0
+		weather._process(0.1)
+		check(weather.warning_seconds == 5 and weather.nearest_shelter == site and weather.sand == 0.0, "storm countdown points to the nearest tent")
+		state.clock += 10.0
+		weather._process(0.1)
+		check(not state.sheltered and weather.sand_fx.emitting and state.decay_rate() > safe_rate, "leaving shelter restores exposure")
+		stand(world, site)
+		weather._process(0.1)
+		check(is_equal_approx(state.decay_rate(), safe_rate), "shelter cancels the storm penalty")
+		world.scatter.show_now(site)
+	var cactus := {}
+	for key in world.scatter.shown:
+		for entry in world.scatter.entries(key):
+			if entry.type == "cactus" and world.scatter.available(entry):
+				cactus = entry
+				break
+		if not cactus.is_empty():
+			break
+	check(not cactus.is_empty(), "there is a visible cactus")
+	if not cactus.is_empty():
+		# 중심의 조준 구를 벗어난 꼭대기에도 몸체 충돌과 맞는 안내가 나와야 한다.
+		stand(world, cactus.pos + Vector3.RIGHT * 2.0)
+		await physics_frame
+		await physics_frame
+		face(world, cactus.pos + Vector3.UP * 1.86 * cactus.s)
+		world.interact.refresh()
+		var hint: Dictionary = world.interact.hint()
+		check(world.interact.aim.get("gid", -1) == cactus.gid and hint.get("title") == "선인장", "aiming at the cactus tip identifies the resource")
+		check(not hint.get("lines", []).is_empty(), "aiming at thorns offers a harvest action")
+		var feet: Vector3 = cactus.pos + Vector3.RIGHT * 0.83
+		var old_shake := Settings.hit_shake
+		Settings.hit_shake = true
+		state.life = 100.0
+		world.player.vehicle = world.vehicles.get_child(0)
+		world._check_thorns(0.1, feet)
+		check(state.life == 100.0, "a vehicle shields the player from thorns")
+		world.player.vehicle = null
+		world._check_thorns(0.1, feet)
+		check(state.life == 97.0 and world.player.hit_pulse > 0 and world.hurt_flash > 0, "nearby cactus hurts and triggers hit motion")
+		world.prick()
+		world._check_thorns(0.5, feet)
+		check(state.life == 97.0, "gathering and contact share one cooldown")
+		world._check_thorns(DesertRules.THORN_INTERVAL, feet)
+		check(state.life == 94.0, "prolonged contact hurts again")
+		state.tools["knife"] = true
+		var harvest: Dictionary = world.scatter.work(cactus.gid, state)
+		check(harvest.done and harvest.hurt == 0.0 and harvest.give.get("cactus") == 1, "using a knife can harvest in one motion without a hand injury")
+		world._check_thorns(DesertRules.THORN_INTERVAL, feet)
+		check(state.life == 94.0, "a harvested cactus cannot sting")
+		for i in 24:
+			await physics_frame
+		check(world.player.hit_pulse == 0.0 and is_zero_approx(world.player.camera.rotation.z), "hit motion returns to level")
+		Settings.hit_shake = false
+		state.life = 2.0
+		world.prick()
+		check(state.dead and state.life == 0.0 and world.player.hit_pulse == 0.0, "thorns still kill when hit motion is disabled")
+		Settings.hit_shake = old_shake
 	world.queue_free()
 	await frames(2)

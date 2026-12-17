@@ -42,6 +42,7 @@ var was_on_floor := true
 var mouse_sensitivity := 0.0025
 var base_fov := 75.0
 var shake := 0.0
+var hit_pulse := 0.0
 var pendulum := Vector2.ZERO
 var pendulum_v := Vector2.ZERO
 var last_velocity := Vector3.ZERO
@@ -248,8 +249,17 @@ func deep_water() -> bool:
 	return global_position.y < TerrainField.WATER_Y - 1.05 and world.terrain.is_water(global_position.x, global_position.z)
 
 
+## 반동과 별도로 기울기만 잠깐 바꾼다. 시선의 상하·좌우 각은 유지한다.
+func hit_reaction(strength: float) -> void:
+	if Settings.hit_shake:
+		hit_pulse = maxf(hit_pulse, strength)
+		shake = maxf(shake, strength * 0.8)
+
+
 func _physics_process(delta: float) -> void:
 	t += delta
+	hit_pulse = maxf(0.0, hit_pulse - delta * 3.2) if Settings.hit_shake else 0.0
+	camera.rotation.z = sin(t * 46.0) * 0.032 * hit_pulse
 	cooldown = maxf(0.0, cooldown - delta)
 	var state: SurvivalState = world.state
 	var can_move: bool = not state.dead and world.playing and not busy and not world.menu_open()

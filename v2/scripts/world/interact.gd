@@ -44,7 +44,7 @@ func refresh() -> void:
 		if d < best_d:
 			best_d = d
 			aim = {"type": "node", "node": node, "dist": d}
-	var sc: Dictionary = world.scatter.aim(origin, dir, minf(best_d, player.REACH))
+	var sc: Dictionary = world.scatter.aim(origin, dir, minf(best_d, player.REACH), player.ray)
 	if not sc.is_empty() and sc.dist < best_d:
 		best_d = sc.dist
 		aim = {"type": "scatter", "gid": sc.gid, "entry": sc.entry, "pos": sc.pos, "dist": sc.dist}
@@ -95,7 +95,7 @@ func hint() -> Dictionary:
 				lines2.assign(n.actions())
 			return {"title": n.describe(), "lines": lines2}
 		"scatter":
-			return {"title": world.scatter.describe(aim.entry), "lines": world.scatter.actions(aim.entry, s)}
+			return {"title": world.scatter.describe_entry(aim.entry), "lines": world.scatter.entry_actions(aim.entry, s)}
 		"pickup":
 			var p: Node = aim.node
 			if not is_instance_valid(p):
@@ -242,14 +242,14 @@ func _work_scatter() -> void:
 			s.note(r.msg)
 		return
 	if r.hurt > 0.0:
-		s.hurt(r.hurt, "선인장 가시에 찔렸습니다")
-		world.sound.play("ouch", -4.0, 0.1)
-		world.hurt_flash = maxf(world.hurt_flash, 0.4)
+		world.prick()
 	if not r.done:
 		if tool == "":
 			world.sound.play("rustle", -6.0, 0.1)
 		return
 	world.net.event("take", {"gid": aim.gid})
+	if s.dead:
+		return
 	if tool != "":
 		world.sound.play_at(world, aim.pos, "rock_break", 2.0, 40.0)
 		world.spawn_drops(aim.pos + Vector3(0, 0.4, 0), r.give, 1.2, "request")

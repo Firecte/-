@@ -4,6 +4,7 @@ shader_type spatial;
 
 uniform float wet : hint_range(0.0, 1.0) = 0.0;
 varying vec3 world_pos;
+varying vec3 slope;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -17,6 +18,7 @@ float vnoise(vec2 p) {
 }
 
 void vertex() {
+	slope = MODEL_NORMAL_MATRIX * NORMAL;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -25,9 +27,22 @@ void fragment() {
 	float big = vnoise(world_pos.xz * 0.045);
 	float mid = vnoise(world_pos.xz * 0.31);
 	float fine = vnoise(world_pos.xz * 2.3);
-	// 큰 얼룩은 색조를, 작은 얼룩은 밝기를 흔든다.
-	c *= 0.88 + 0.16 * big + 0.1 * mid + 0.05 * fine;
-	c = mix(c, c * vec3(1.05, 1.0, 0.86), clamp(big - 0.5, 0.0, 0.5));
+	float sand = smoothstep(0.3, 0.85, COLOR.a);
+	float near_detail = 1.0 - smoothstep(9.0, 48.0, length(VERTEX));
+	// 풀밭은 옅은 금빛과 그늘진 초록이 무리 지어 섞인다.
+	vec3 grass = mix(vec3(0.47, 0.71, 0.63), vec3(1.32, 1.1, 0.7), smoothstep(0.27, 0.82, big * 0.7 + mid * 0.3));
+	c *= mix(grass * (0.82 + 0.34 * fine), vec3(1.0), max(sand, smoothstep(12.0, 27.0, world_pos.y)));
+	if (sand > 0.0) {
+		// 바람을 받는 능선과 그 반대쪽의 적갈색 그늘. 먼 곳과 비스듬한 면은 잔무늬를 감춘다.
+		float face = smoothstep(-0.36, 0.32, dot(slope.xz, vec2(0.87, 0.49)));
+		vec3 dune = mix(vec3(0.57, 0.39, 0.48), vec3(1.22, 1.1, 0.88), face);
+		float phase = dot(world_pos.xz, vec2(23.0, 7.0)) + 8.0 * mid + 4.0 * big + world_pos.y * 2.2;
+		float ridge = sin(phase) + 0.4 * sin(2.0 * phase - 1.0);
+		float lines = ridge * (1.0 - smoothstep(0.6, 3.0, fwidth(phase)));
+		float grain = hash(floor(world_pos.xz * 55.0)) - 0.5;
+		dune *= 0.96 + 0.09 * big + near_detail * (0.075 * lines + 0.12 * grain);
+		c *= mix(vec3(1.0), dune, sand);
+	}
 	float puddle = smoothstep(0.62, 0.8, vnoise(world_pos.xz * 0.18)) * wet;
 	c = mix(c, c * 0.6, wet * 0.55);
 	c = mix(c, vec3(0.2, 0.24, 0.27), puddle * 0.45);

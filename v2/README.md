@@ -1,10 +1,20 @@
-# 불씨의 숲 2.11 · Ember Grove (Godot 4)
+# 불씨의 숲 2.12 · Ember Grove (Godot 4)
 
 허리에 찬 등불 속 마지막 불씨를 지키는 생존 게임입니다. 불씨는 빛이자 온기이고 모든 불의 씨앗입니다.
 맨손으로 시작해 가지를 줍고 도구를 만들고, 나무를 베고 사냥하며 불씨를 살려 두세요.
 꺼진 뒤 45초 안에 되살리지 못하면 죽습니다. 언덕·사막·섬의 봉화대 세 곳에 불을 옮기면 숲에 불이 돌아옵니다.
 
-[2.11에서 바뀐 점](#211에서-바뀐-점) · [2.1 변경 설계](../docs/2.1-DESIGN.ko.md) · [2.0 설계](../docs/2.0-DESIGN.ko.md) · 1.x 소스와 안내는 저장소 루트의 [README](../README.md)
+[2.12에서 바뀐 점](#212에서-바뀐-점) · [2.1 변경 설계](../docs/2.1-DESIGN.ko.md) · [2.0 설계](../docs/2.0-DESIGN.ko.md) · 1.x 소스와 안내는 저장소 루트의 [README](../README.md)
+
+## 2.12에서 바뀐 점
+
+- **물오리**가 연못 크기에 맞춰 수면을 박차고 날아오릅니다. 같은 물가에서 다른 착수 지점을 골라 활강하고, 내려앉을 때 날개를 접습니다. 가까이 다가가면 볼 수 있습니다.
+- **선인장**에 닿을 만큼 가까이 가면 생명이 3 줄고, 계속 닿아 있으면 1.25초마다 다시 다칩니다. 돌칼이 있으면 한 걸음 물러서서 좌클릭으로 한 번에 딸 수 있습니다. 가시에 직접 닿으면 돌칼이 있어도 다칩니다. 흔들림은 **설정 → 게임 → 피격 시 화면 흔들림**에서 끌 수 있습니다.
+- **모래폭풍**은 게임 속 한 시간(플레이 시간 50초)마다 12초간 붑니다. 12초 전부터 사막에서 남은 시간과 가장 가까운 대피소까지의 거리가 표시됩니다. 폭풍이 가장 강할 때 밖에 있으면 불씨가 평소보다 60% 빨리 줄어듭니다.
+- **대피소**는 M 지도와 나침반의 청록색 지붕으로 표시됩니다. 청록색 깃발을 찾아 천막 아래로 들어가면 불씨가 추가로 줄지 않고 시야가 맑아집니다. 별도 조작은 필요 없습니다.
+- 모래 언덕에 바람결과 노을을 더하고 오아시스에 야자수를 심었습니다. 초원의 풀잎과 숲의 색을 다듬고 호수에 잔물결과 햇빛을 표현했습니다. **그래픽 품질 → 높음**에서는 화면 안의 나무와 기슭도 수면에 비칩니다. 프레임이 느리면 **낮음 (빠름)**을 선택하세요.
+
+2.1·2.11의 저장 파일을 그대로 읽습니다. LAN은 모두 같은 2.12.0으로 접속하세요. [검증 범위와 남은 과제](../docs/2.12-QA.ko.md)
 
 ## 2.11에서 바뀐 점
 
@@ -73,7 +83,10 @@ Vulkan 1.0 이상(또는 Windows의 Direct3D 12)을 지원하는 그래픽 카�
 ## 검사
 
 ```sh
-# 스크립트 문법 검사 (모든 .gd를 불러 봄)
+# 처음 복제한 뒤에는 클래스 목록과 그림·소리를 먼저 가져옵니다.
+godot --headless --path v2 --import
+
+# 게임 스크립트 문법 검사
 godot --headless --path v2 --script res://tests/check_scripts.gd
 
 # 자동 검사 (규칙 + 실제 장면 연기 시험 + 버그 재현 검사). 규칙만: 끝에 -- core
@@ -83,7 +96,7 @@ godot --headless --path v2 --script res://tests/run_tests.gd
 GODOT=godot v2/tests/lan_test.sh
 
 # 장면 캡처 (실제 렌더링). 이름을 주면 그 장면만:
-# title camp lantern chop forest lake desert hills car boat plane animals birds night rain sand
+# title camp lantern chop forest meadow lake sunlit oasis dunes shelter refuge thorns desert hills car boat plane animals birds night rain sand
 # fishing rhythm kiln catch dig gun craft bag map settings death ending
 godot --path v2 --fixed-fps 60 --resolution 1280x720 --script res://tests/capture.gd -- /tmp/shots
 
@@ -117,7 +130,7 @@ python3 v2/tools/make_audio.py   # numpy 필요. audio/sfx(효과음·반복음)
 ## Windows 실행 파일 만들기
 
 ```sh
-godot --headless --path v2 --export-release "Windows Desktop" ../build/EmberGrove2_11.exe
+godot --headless --path v2 --export-release "Windows Desktop" ../build/EmberGrove2_12.exe
 ```
 
 Godot 4.8 내보내기 템플릿이 설치되어 있어야 합니다. 프리셋은 `export_presets.cfg`에 있고 pck를 실행 파일에 넣어 파일 하나로 만듭니다(`tests/`, `tools/`, 문서는 빠짐).
