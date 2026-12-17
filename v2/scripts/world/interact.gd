@@ -165,7 +165,7 @@ func _tree(i: int) -> void:
 	var player: Node = world.player
 	var forest: Node = world.forest
 	if player.held_auto_axe():
-		player.cooldown = 0.5
+		player.cooldown = 0.5 * Characters.tool_cooldown(world.state.character)
 		if player.held == "hand":
 			player.hands.use_tool_briefly("axe")
 		player.hands.chop()
@@ -199,7 +199,7 @@ func _split(log_body: Node) -> void:
 		player.hands.punch()
 		world.state.note("쓰러진 나무는 도끼로 잘라야 통나무가 됩니다")
 		return
-	player.cooldown = 0.55
+	player.cooldown = 0.55 * Characters.tool_cooldown(world.state.character)
 	if player.held == "hand":
 		player.hands.use_tool_briefly("axe")
 	player.hands.chop()
@@ -223,7 +223,7 @@ func _work_scatter() -> void:
 			world.sound.play("thump", -8.0)
 			world.state.note("%s 있어야 캘 수 있어요. 제작 창({craft})에서 만드세요" % Korean.josa(Items.label(tool), "이"))
 			return
-		player.cooldown = 0.55
+		player.cooldown = 0.55 * Characters.tool_cooldown(world.state.character)
 		if player.held == "hand":
 			player.hands.use_tool_briefly(tool)
 		player.hands.chop()

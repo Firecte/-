@@ -25,6 +25,9 @@ static var max_fps := 0
 static var show_tutorial := true
 static var hit_shake := true
 static var show_hints := true
+static var show_minimap := true
+## 마지막으로 고른 캐릭터 (새 숲·LAN 참가 때 먼저 골라 둔다)
+static var character := "dodam"
 static var binds := {}
 
 
@@ -52,6 +55,8 @@ static func load_settings() -> void:
 	hit_shake = bool(cfg.get_value("game", "hit_shake", true))
 	show_tutorial = bool(cfg.get_value("game", "show_tutorial", true))
 	show_hints = bool(cfg.get_value("game", "show_hints", true))
+	show_minimap = bool(cfg.get_value("game", "show_minimap", true))
+	character = Characters.valid(str(cfg.get_value("game", "character", "dodam")))
 
 
 static func save_settings() -> void:
@@ -73,6 +78,8 @@ static func save_settings() -> void:
 	cfg.set_value("game", "hit_shake", hit_shake)
 	cfg.set_value("game", "show_tutorial", show_tutorial)
 	cfg.set_value("game", "show_hints", show_hints)
+	cfg.set_value("game", "show_minimap", show_minimap)
+	cfg.set_value("game", "character", character)
 	cfg.save(path)
 
 

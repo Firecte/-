@@ -2,7 +2,8 @@ class_name DesertRules
 extends RefCounted
 ## 월드 시계를 쓰므로 이어하기·LAN 합류 때에도 다음 폭풍까지 남은 시간이 같다.
 const HOUR := SurvivalState.PERIOD / 24.0
-const STORM_DURATION := 12.0
+## 2.13: 사용자 요청으로 폭풍을 두 배 길게 (12초 → 24초, 한 게임 시간 50초 중)
+const STORM_DURATION := 24.0
 const WARNING := 12.0
 const CANOPY := 3.4
 const THORN_DAMAGE := 3.0

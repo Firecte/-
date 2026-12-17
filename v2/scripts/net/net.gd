@@ -12,7 +12,7 @@ extends Node
 
 const PORT := 31431
 const MAX_PEERS := 7
-const VERSION := "2.12.0"
+const VERSION := "2.13.0"
 const POSE_RATE := 0.1
 const CLOCK_RATE := 5.0
 const FIRE_RATE := 10.0
@@ -441,7 +441,7 @@ func _process(delta: float) -> void:
 		var pl: Node = world.player
 		var d := {"x": pl.global_position.x, "y": pl.global_position.y, "z": pl.global_position.z,
 			"yaw": pl.rotation.y, "pitch": pl.camera.rotation.x, "held": pl.held, "ember": world.state.ember,
-			"dead": world.state.dead}
+			"dead": world.state.dead, "ch": world.state.character}
 		if pl.vehicle != null:
 			var v: Node3D = pl.vehicle
 			d["veh"] = v.kind
@@ -490,6 +490,7 @@ func pose(id: int, d: Dictionary) -> void:
 	a.ember = float(d.get("ember", 50))
 	a.dead = bool(d.get("dead", false))
 	a.riding = d.has("veh")
+	a.set_character(str(d.get("ch", "dodam")))
 	if d.has("veh"):
 		var v := _vehicle(str(d["veh"]))
 		if v != null:

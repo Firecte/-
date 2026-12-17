@@ -24,6 +24,9 @@ var gust_loop: AudioStreamPlayer
 var t := 0.0
 ## 검사·캡처용으로 날씨를 강제로 켠다. 예: {"storm": 1.0}
 var forced := {}
+## 이번 모래폭풍 동안 대피소 아래에 있었던 시간 (임무 "모래폭풍 피하기")
+var shelter_time := 0.0
+var storm_seen := false
 
 
 func _ready() -> void:
@@ -149,6 +152,7 @@ func _process(delta: float) -> void:
 	s.rain = rain
 	s.sandstorm = sand
 	s.desert = desert
+	_track_storm(delta)
 	var cam: Camera3D = world.player.camera if world.player != null else null
 	if cam != null:
 		rain_fx.global_position = cam.global_position + Vector3(0, 9, 0) + world.player.velocity * 0.5
@@ -195,3 +199,16 @@ func label() -> String:
 	if wind > 0.5:
 		return "강풍"
 	return ""
+
+
+## 폭풍이 한창일 때 대피소 아래 8초 이상 있다가 폭풍이 지나가면 임무 사건을 보낸다.
+func _track_storm(delta: float) -> void:
+	if sand > 0.5:
+		storm_seen = true
+		if in_shelter and world.playing:
+			shelter_time += delta
+	elif sand < 0.05 and storm_seen:
+		if shelter_time >= 8.0 and world.playing:
+			world.tutorial_event("storm_sheltered")
+		storm_seen = false
+		shelter_time = 0.0

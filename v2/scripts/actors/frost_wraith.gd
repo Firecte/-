@@ -213,6 +213,7 @@ func banish(from: Vector3) -> void:
 	away.y = 0
 	banish_dir = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
 	world.state.stats["banished"] = int(world.state.stats.get("banished", 0)) + 1
+	world.tutorial_event("banish")
 	world.sound.play_at(world, global_position + Vector3(0, 1.5, 0), "wraith_banish", 2.0, 40.0)
 	Fx.burst(world, global_position + Vector3(0, 1.4, 0), "frost" if kind == "frost" else "ash")
 

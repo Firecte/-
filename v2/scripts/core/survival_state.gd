@@ -15,7 +15,8 @@ const EMBER_DECAY_NIGHT := 0.16
 const EMBER_RUN_FACTOR := 1.4
 const EMBER_DRENCH_FACTOR := 8.0
 const EMBER_RAIN_FACTOR := 0.7
-const EMBER_SANDSTORM_FACTOR := 0.6
+## 2.13: 모래폭풍 피해 두 배 (불씨가 +60% → +120% 더 빨리 닳는다)
+const EMBER_SANDSTORM_FACTOR := 1.2
 const EMBER_FIRE_RECHARGE := 4.0
 const EMBER_RELIGHT := 12.0
 const ASH_GRACE := 45.0
@@ -60,6 +61,9 @@ var upgrades := {"wick": 0, "glass": 0, "cloak": 0, "rod": 0, "net": 0, "bellows
 var stats := {"hunted": 0, "birds": 0, "fish": 0, "moths": 0, "minigames": 0, "fires": 0, "deaths": 0,
 	"felled": 0, "crafted": 0, "shots": 0}
 var notes: Array[String] = []
+## 2.13: 고른 캐릭터(Characters)와 임무 진행(Missions: 임무 id → 센 수, 끝낸 임무는 -1)
+var character := "dodam"
+var missions := {}
 
 
 func _init() -> void:
@@ -170,6 +174,7 @@ func decay_rate() -> float:
 		rate *= float(VEHICLE_FACTOR.get(vehicle, 1.0))
 	rate *= 1.0 - WICK_RELIEF * int(upgrades["wick"])
 	rate *= 1.0 - BEACON_DECAY_RELIEF * beacons_lit
+	rate *= Characters.ember_factor(character)
 	return rate
 
 
@@ -212,7 +217,7 @@ func _tick_ember(dt: float) -> void:
 		return
 	ash_timer -= dt
 	if ash_timer <= 0.0:
-		die("불씨가 완전히 꺼졌습니다")
+		die("%d초 안에 불씨를 되살리지 못했어요" % int(ASH_GRACE))
 
 
 func cold_relief() -> float:
@@ -431,6 +436,7 @@ func to_dict() -> Dictionary:
 		"ash_timer": ash_timer, "dead": dead, "death_reason": death_reason,
 		"beacons_lit": beacons_lit, "inventory": inventory.duplicate(), "tools": tools.duplicate(),
 		"upgrades": upgrades.duplicate(), "stats": stats.duplicate(), "torch_time": torch_time,
+		"character": character, "missions": missions.duplicate(),
 	}
 
 
@@ -460,3 +466,6 @@ func load_dict(d: Dictionary) -> void:
 	var st: Dictionary = d.get("stats", {})
 	for k in stats:
 		stats[k] = maxi(0, int(st.get(k, 0)))
+	# 2.12 이전 저장에는 없다: 처음 캐릭터(도담)와 빈 임무로 이어 한다.
+	character = Characters.valid(str(d.get("character", "dodam")))
+	missions = Missions.clean(d.get("missions", {}))

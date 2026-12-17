@@ -81,6 +81,7 @@ func step(delta: float) -> void:
 	if model.done():
 		if model.phase == FishingModel.Phase.CAUGHT:
 			world.state.stats["fish"] += 1
+			world.tutorial_event("fish")
 			finish(model.rewards(), model.message, true)
 		else:
 			finish({}, model.message, false)

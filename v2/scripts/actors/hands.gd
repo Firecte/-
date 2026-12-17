@@ -40,16 +40,28 @@ var fishing := false
 var look_down := 0.0
 var skin_mat: StandardMaterial3D
 var sleeve_mat: StandardMaterial3D
+var cuff_mat: StandardMaterial3D
 
 
 func _ready() -> void:
 	skin_mat = _mat(SKIN, 0.75)
 	sleeve_mat = _mat(SLEEVE, 0.95)
+	cuff_mat = _mat(CUFF, 0.9)
 	right = _make_hand(1)
 	left = _make_hand(-1)
 	_build_items()
 	_build_torch()
 	_no_shadow(self)
+
+
+## 고른 캐릭터(Characters)의 손·소매 색으로 바꾼다.
+func set_look(id: String) -> void:
+	var d := Characters.info(id)
+	if skin_mat == null:
+		return
+	skin_mat.albedo_color = d["skin"]
+	sleeve_mat.albedo_color = d["coat"]
+	cuff_mat.albedo_color = d["trim"]
 
 
 func _mat(c: Color, rough: float) -> StandardMaterial3D:
@@ -109,7 +121,7 @@ func _make_hand(side: int) -> Dictionary:
 	cuff.bottom_radius = 0.055
 	cuff.height = 0.05
 	cuff.radial_segments = 8
-	_piece(root, cuff, _mat(CUFF, 0.9), Vector3(0, 0, 0.045), Vector3(PI * 0.5, 0, 0))
+	_piece(root, cuff, cuff_mat, Vector3(0, 0, 0.045), Vector3(PI * 0.5, 0, 0))
 	var sleeve := MeshInstance3D.new()
 	var sm := CylinderMesh.new()
 	sm.top_radius = 0.046

@@ -534,6 +534,7 @@ func on_split(i: int, node: Node) -> void:
 	cutting.erase(i)
 	felled_day[i] = world.state.day_number()
 	world.state.stats["felled"] += 1
+	world.tutorial_event("felled")
 
 
 func _make_stump(i: int) -> void:

@@ -127,5 +127,11 @@ func draw_game(r: Rect2) -> void:
 				col2 = UiKit.COLD
 		var ex := r.position.x + float(e["x"]) * r.size.x
 		UiKit.text_center(self, label, ex, by - 18.0 - age * 40.0, 20, Color(col2, 1.0 - age / 0.8))
-	UiKit.text(self, "솔방울 %d   황금 %d   얼음 %d" % [model.cones, model.golden, model.frost], Vector2(r.position.x + 10, r.position.y + 84), 18, UiKit.TEXT)
-	UiKit.text(self, "남은 시간 %d초" % int(ceil(CatchModel.DURATION - model.t)), Vector2(r.end.x - 140, r.position.y + 84), 16, UiKit.TEXT)
+	# 떨어지는 얼음·솔방울이 글자를 가리지 않게 어두운 띠를 깐다
+	var score := "솔방울 %d   황금 %d   얼음 %d" % [model.cones, model.golden, model.frost]
+	var left := "남은 시간 %d초" % int(ceil(CatchModel.DURATION - model.t))
+	var lw := UiKit.text_width(left, 16)
+	draw_rect(Rect2(r.position.x + 4, r.position.y + 64, UiKit.text_width(score, 18) + 14, 28), Color(0.02, 0.03, 0.04, 0.7))
+	draw_rect(Rect2(r.end.x - lw - 18, r.position.y + 64, lw + 14, 28), Color(0.02, 0.03, 0.04, 0.7))
+	UiKit.text(self, score, Vector2(r.position.x + 10, r.position.y + 84), 18, UiKit.TEXT)
+	UiKit.text(self, left, Vector2(r.end.x - lw - 11, r.position.y + 84), 16, UiKit.TEXT)

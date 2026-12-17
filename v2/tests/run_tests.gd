@@ -36,6 +36,9 @@ func _initialize() -> void:
 	tutorial_rules()
 	records_rules()
 	korean_rules()
+	mission_rules()
+	character_rules()
+	backup_rules()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -82,7 +85,7 @@ func ember_rules() -> void:
 	var s := SurvivalState.new()
 	s.ember = 50.0
 	run(s, 100.0)
-	check(is_equal_approx(s.ember, 50.0 - SurvivalState.EMBER_DECAY_DAY * 100.0), "ember decays by day")
+	check(is_equal_approx(s.ember, 50.0 - SurvivalState.EMBER_DECAY_DAY * Characters.ember_factor(s.character) * 100.0), "ember decays by day")
 	var r := SurvivalState.new()
 	r.ember = 50.0
 	r.running = true
@@ -939,7 +942,9 @@ func new_game_confirm() -> void:
 func desert_rules() -> void:
 	check(is_equal_approx(DesertRules.HOUR * 24, SurvivalState.PERIOD), "the storm cycle divides the day into 24 hours")
 	for clock: float in [0.0, DesertRules.HOUR, SurvivalState.PERIOD]:
-		check(DesertRules.storm_level(clock + 5) == 1.0 and DesertRules.storm_level(clock + 13) == 0.0, "sandstorm rises and clears every hour")
+		check(DesertRules.storm_level(clock + 5) == 1.0 and DesertRules.storm_level(clock + 25) == 0.0, "sandstorm rises and clears every hour")
+		# 2.13: 두 배 길어진 폭풍 (예전에는 13초에 걷혔다)
+		check(DesertRules.storm_level(clock + 20) == 1.0, "2.13 sandstorm lasts twice as long")
 	check(is_equal_approx(DesertRules.until_storm(2 * DesertRules.HOUR - 4.5), 4.5), "warning follows the world clock")
 	check(not DesertRules.touches_cactus(Vector3(0, 3, 0), Vector3.ZERO, 1.0), "thorns cannot reach above a cactus")
 	check(not DesertRules.under_roof(Vector3(0, 5, 0), Vector3.ZERO), "standing on top of a tent is exposed")
@@ -1090,3 +1095,84 @@ func korean_rules() -> void:
 		var t := Korean.josa(n, "이")
 		check(not t.ends_with("이이") or n.ends_with("이이"), "이 겹침 " + n)
 		check(t.ends_with("이") or t.ends_with("가"), "조사 붙음 " + n)
+
+
+## 2.13 임무: 사건을 세고, 끝나면 보상을 한 번만 주고, 저장에서 살아난다
+func mission_rules() -> void:
+	var s := fresh()
+	var before := s.count("stone")
+	var got := Missions.event(s, "mine")
+	check(got.is_empty() and Missions.count(s, "quarry") == 1, "mission counts an event")
+	Missions.event(s, "mine")
+	got = Missions.event(s, "mine")
+	check(got.size() == 1 and Missions.done(s, "quarry"), "mission finishes at its goal")
+	check(s.count("stone") == before + 1, "mission reward goes into the bag")
+	Missions.event(s, "mine")
+	check(s.count("stone") == before + 1, "a finished mission never pays twice")
+	check(Missions.active(s, 2).size() == 2 and not Missions.active(s, 13).has(Missions.find("quarry")), "finished missions leave the HUD list")
+	var d := s.to_dict()
+	var s2 := fresh()
+	s2.load_dict(JSON.parse_string(JSON.stringify(d)))
+	check(Missions.done(s2, "quarry"), "mission progress survives a save")
+	check(Missions.clean({"quarry": 99, "nope": 3, "hunter": -5}) == {"quarry": 3, "hunter": -1}, "loaded mission values are clamped")
+	var old := fresh()
+	old.load_dict({"clock": 100.0})
+	check(old.missions.is_empty() and old.character == "dodam", "a 2.12 save starts with no missions as 도담")
+	var ids := {}
+	for m in Missions.LIST:
+		ids[m["id"]] = true
+		check(int(m["need"]) >= 1 and not (m["reward"] as Dictionary).is_empty(), "mission %s has a goal and a reward" % m["id"])
+		for k in m["reward"]:
+			check(Items.DATA.has(k), "mission reward %s is a real item" % k)
+	check(ids.size() == Missions.LIST.size(), "mission ids are unique")
+	var dead := fresh()
+	dead.dead = true
+	check(Missions.event(dead, "dawn").is_empty() and Missions.count(dead, "nights") == 0, "the dead do not finish missions")
+
+
+## 2.13 캐릭터: 셋, 장점, 저장
+func character_rules() -> void:
+	check(Characters.ORDER.size() == 3, "three characters to choose from")
+	check(Characters.valid("nobody") == "dodam", "unknown character falls back to 도담")
+	var a := fresh()
+	a.character = "dodam"
+	var b := fresh()
+	b.character = "saemi"
+	check(a.decay_rate() < b.decay_rate(), "도담's ember burns slower")
+	check(Characters.tool_cooldown("hangyeol") < 1.0 and Characters.tool_cooldown("saemi") == 1.0, "한결 swings tools faster")
+	check(Characters.run_factor("saemi") > 1.0 and Characters.reveal_factor("saemi") > 1.0, "새미 runs faster and sees farther")
+	b.character = "hangyeol"
+	var c := fresh()
+	c.load_dict(JSON.parse_string(JSON.stringify(b.to_dict())))
+	check(c.character == "hangyeol", "the chosen character survives a save")
+	for id in Characters.ORDER:
+		var made := Characters.build_body(id)
+		var root: Node3D = made["root"]
+		check((made["legs"] as Array).size() == 2 and (made["arms"] as Array).size() == 2, "%s has two legs and two arms" % id)
+		root.free()
+
+
+## 2.13 저장: 직전 저장을 .bak으로 두고, 본 파일이 망가지면 .bak에서 읽는다
+func backup_rules() -> void:
+	SaveGame.erase()
+	var f := FileAccess.open(SaveGame.path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"version": SaveGame.VERSION, "seed": 77}))
+	f.close()
+	f = FileAccess.open(SaveGame.backup_path(), FileAccess.WRITE)
+	f.store_string(JSON.stringify({"version": SaveGame.VERSION, "seed": 55}))
+	f.close()
+	check(SaveGame.peek_seed() == 77, "the main save is read first")
+	f = FileAccess.open(SaveGame.path, FileAccess.WRITE)
+	f.store_string("{broken")
+	f.close()
+	check(SaveGame.peek_seed() == 55, "a broken save falls back to the backup")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SaveGame.path))
+	check(SaveGame.exists() and SaveGame.peek_seed() == 55, "the backup alone still counts as a save")
+	SaveGame.erase()
+	check(not SaveGame.exists() and not FileAccess.file_exists(SaveGame.backup_path()), "new game erases the backup too")
+	# 한글 줄바꿈 도우미: 보이는 글자는 그대로
+	var w := UiKit.keep_words("숲은 다시 따뜻해졌어요")
+	check(w.replace(UiKit.JOIN, "") == "숲은 다시 따뜻해졌어요" and w.contains(UiKit.JOIN), "keep_words only adds invisible joiners")
+	var it := UiKit.keep_items("벤 나무 3  ·  사냥 2")
+	check(it.replace(UiKit.JOIN, "").replace(UiKit.NBSP, " ") == "벤 나무 3  ·  사냥 2", "keep_items keeps the visible text")
+

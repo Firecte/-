@@ -73,9 +73,10 @@ func draw_game(r: Rect2) -> void:
 	# 질그릇 단지에 송진이 차오른다.
 	var hits := model.perfects + model.goods
 	var fill := clampf(float(hits) / model.notes.size(), 0.0, 1.0)
-	var jc := Vector2(r.end.x - 70.0, r.position.y + 236.0)
-	_jar(jc, 92.0, 104.0, fill)
-	UiKit.text_center(self, "%d / %d" % [hits, model.notes.size()], jc.x, jc.y + 128.0, 16, UiKit.WARM)
+	# 단지와 개수는 패널 안 오른쪽 아래에 둔다 (예전에는 "0 / 10"이 화면 아래로 잘렸다)
+	var jc := Vector2(r.end.x - 60.0, r.end.y - 102.0)
+	_jar(jc, 64.0, 72.0, fill)
+	UiKit.text_center(self, "%d / %d" % [hits, model.notes.size()], jc.x, r.end.y - 6.0, 16, UiKit.WARM)
 	UiKit.text(self, "완벽 %d   좋아요 %d   놓침 %d   연속 %d" % [model.perfects, model.goods, model.misses, model.combo],
 		Vector2(r.position.x, r.position.y + 270), 18, UiKit.TEXT)
 	var left := 0

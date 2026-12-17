@@ -18,6 +18,8 @@ const FOG_SIZE := 128
 static var next_mode := ""
 static var next_seed := 0
 static var join_data := {}
+## LAN 화면에서 고른 캐릭터: 저장된 숲을 열 때도 이 캐릭터로 들어간다
+static var character_override := ""
 ## 검사·캡처용: 0이 아니면 타이틀 화면의 숲도 이 시드로 만든다.
 static var test_seed := 0
 
@@ -358,6 +360,12 @@ func start_game(load_save: bool) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	sound.play("ignite", -6.0)
 	if not load_save:
+		state.character = Characters.valid(Settings.character)
+	if character_override != "":
+		state.character = Characters.valid(character_override)
+		character_override = ""
+	player.hands.set_look(state.character)
+	if not load_save:
 		tutorial.reset()
 		state.note("등불 속 불씨가 꺼지면 죽어요. 떨어진 가지를 주워 불씨에 넣으세요 ({feed})")
 	if state.dead:
@@ -471,6 +479,8 @@ func _on_new_day() -> void:
 	if playing:
 		state.note("%d일차 아침이 밝았습니다. 새 송진 옹이와 빛나는 균열이 생겼어요" % last_day)
 		Records.note_day(last_day)
+		if not state.dead:
+			tutorial_event("dawn")
 		autosave()
 
 
@@ -523,6 +533,7 @@ func _notification(what: int) -> void:
 
 func _reveal(p: Vector3) -> void:
 	var r := 70.0 if player.vehicle == null or not player.vehicle.is_flying() else 140.0
+	r *= Characters.reveal_factor(state.character)
 	var cx := (p.x + TerrainField.HALF) / TerrainField.SIZE * FOG_SIZE
 	var cz := (p.z + TerrainField.HALF) / TerrainField.SIZE * FOG_SIZE
 	var rr := r / TerrainField.SIZE * FOG_SIZE
@@ -555,6 +566,28 @@ func map_image() -> ImageTexture:
 	if map_texture == null:
 		map_texture = ImageTexture.create_from_image(terrain.map_image(384))
 	return map_texture
+
+
+## 미니맵에 덮을 안개(가 보지 않은 곳은 어둡게). 안개가 걷힐 때만 다시 만든다.
+var _fog_texture: ImageTexture
+
+
+func fog_texture() -> ImageTexture:
+	if _fog_texture != null and not fog_dirty:
+		return _fog_texture
+	var src := fog.get_data()
+	var out := PackedByteArray()
+	out.resize(src.size() * 2)
+	for i in src.size():
+		out[i * 2] = 8
+		out[i * 2 + 1] = 255 - src[i]
+	var img := Image.create_from_data(FOG_SIZE, FOG_SIZE, false, Image.FORMAT_LA8, out)
+	if _fog_texture == null:
+		_fog_texture = ImageTexture.create_from_image(img)
+	else:
+		_fog_texture.update(img)
+	fog_dirty = false
+	return _fog_texture
 
 
 # ── 하늘, 소리, 화면 효과 ─────────────────────────────
@@ -661,6 +694,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		open_craft(near_bench())
 	elif event.is_action_pressed("map"):
 		menu.show_map()
+	elif event.is_action_pressed("missions"):
+		menu.show_missions()
 	elif event.is_action_pressed("feed"):
 		feed_lantern()
 	elif event.is_action_pressed("campfire"):
@@ -772,6 +807,7 @@ func light_beacon(b: Node) -> void:
 	if state.light_beacon():
 		b.ignite()
 		net.event("beacon", {"index": b.get_index()})
+		tutorial_event("beacon")
 		sound.play("ignite", 0.0)
 		sound.play("beacon", -2.0)
 		autosave()
@@ -968,6 +1004,10 @@ func nearest_moth() -> Node3D:
 
 func tutorial_event(id: String) -> void:
 	tutorial.event(self, id)
+	for m in Missions.event(state, id):
+		state.note("임무 완료: %s · 보상 %s" % [m["title"], Items.describe(m["reward"])])
+		hud.toast(m["reward"])
+		sound.play("objective", -4.0)
 
 
 # ── 미니게임 ─────────────────────────────────────────

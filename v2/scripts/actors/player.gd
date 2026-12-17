@@ -282,7 +282,7 @@ func _physics_process(delta: float) -> void:
 	state.running = running
 	state.drenched = swimming
 	var dir := transform.basis * Vector3(input.x, 0, input.y)
-	var speed := SWIM if swimming else (WADE if wading else (RUN if running else WALK))
+	var speed := SWIM if swimming else (WADE if wading else (RUN * Characters.run_factor(world.state.character) if running else WALK))
 	var accel := 12.0 if is_on_floor() or swimming else 3.0
 	velocity.x = move_toward(velocity.x, dir.x * speed, accel * speed * delta)
 	velocity.z = move_toward(velocity.z, dir.z * speed, accel * speed * delta)

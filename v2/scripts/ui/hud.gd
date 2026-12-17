@@ -11,6 +11,8 @@ var shown_ember := 80.0
 var ready_world := false
 
 
+var _compass_tags: Array = []
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -64,7 +66,9 @@ func _draw() -> void:
 		_draw_sand_warning(view)
 		_draw_hotbar(s, view)
 		_draw_aim(view)
-		_draw_tutorial(view)
+		var below := _draw_tutorial(view)
+		_draw_missions(below)
+		_draw_minimap(view)
 	else:
 		_draw_mini_vitals(s)
 	_draw_warning(s, view, mini)
@@ -182,6 +186,19 @@ func _draw_compass(view: Vector2) -> void:
 
 	if world.weather.nearest_shelter.is_finite() and not world.weather.in_shelter:
 		_marker(c, w, heading, pos, world.weather.nearest_shelter, Color("73f4dc"), "shelter")
+	# 거리 글자: 가까운 것부터, 이미 쓴 글자와 겹치면 건너뛴다 (예전에는 "1940m"과 "2042m"가 포개졌다)
+	_compass_tags.sort_custom(func(p, q): return p.dist < q.dist)
+	var used: Array[float] = []
+	for tag in _compass_tags:
+		var free := true
+		for ux in used:
+			if absf(ux - tag.x) < 44.0:
+				free = false
+				break
+		if free:
+			used.append(tag.x)
+			UiKit.text_center(self, "%dm" % int(tag.dist), tag.x, c.y + 28, 11, tag.col)
+	_compass_tags.clear()
 
 
 func _draw_sand_warning(view: Vector2) -> void:
@@ -236,7 +253,7 @@ func _marker(c: Vector2, w: float, heading: float, from: Vector3, to: Vector3, c
 		_:
 			draw_rect(Rect2(x - 5, y - 4, 10, 8), col)
 	if absf(dx) < PI * 0.5:
-		UiKit.text_center(self, "%dm" % int(dist), x, c.y + 28, 11, Color(col, 0.85))
+		_compass_tags.append({"x": x, "dist": dist, "col": Color(col, 0.85)})
 
 
 # ── 도구 칸 ──────────────────────────────────────────
@@ -283,7 +300,10 @@ func _draw_hotbar(s: SurvivalState, view: Vector2) -> void:
 	var label: String = player.SLOT_LABELS[player.SLOTS.find(player.held)]
 	if player.held == "hand":
 		label = "맨손 · 가진 도구를 알아서 꺼내 써요"
-	UiKit.text_center(self, label, view.x * 0.5, y - 8, 13, UiKit.DIM)
+	# 손에 든 총·풀숲 위에서도 읽히게 어두운 띠를 깐다
+	var lw := UiKit.text_width(label, 13)
+	UiKit.panel(self, Rect2(view.x * 0.5 - lw * 0.5 - 8, y - 25, lw + 16, 22), Color(0.03, 0.04, 0.05, 0.55), Color(0, 0, 0, 0), 8)
+	UiKit.text_center(self, label, view.x * 0.5, y - 8, 13, UiKit.TEXT)
 
 
 # ── 조준 ─────────────────────────────────────────────
@@ -322,17 +342,112 @@ func _draw_aim(view: Vector2) -> void:
 
 # ── 안내·경고·알림 ───────────────────────────────────
 
-func _draw_tutorial(_view: Vector2) -> void:
+## 첫날 안내. 그린 상자 아래쪽 y를 돌려준다 (임무 상자가 그 밑에 붙는다).
+func _draw_tutorial(_view: Vector2) -> float:
 	if not Settings.show_tutorial:
-		return
+		return 116.0
 	var text: String = Controls.fmt(world.tutorial.text())
 	if text == "":
-		return
+		return 116.0
 	var w := minf(UiKit.text_width(text, 14) + 36.0, 380.0)
 	var r := Rect2(14, 116, w, 52)
 	UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.6), Color(0.55, 0.9, 0.62, 0.35), 10)
 	UiKit.text(self, "할 일", r.position + Vector2(14, 20), 12, UiKit.GOOD)
 	UiKit.text(self, text, r.position + Vector2(14, 40), 14, UiKit.TEXT)
+	return r.end.y + 8.0
+
+
+# ── 임무 (2.13) ──────────────────────────────────────
+
+func _draw_missions(y: float) -> void:
+	if not Settings.show_tutorial:
+		return
+	var s: SurvivalState = world.state
+	var list := Missions.active(s, 2)
+	if list.is_empty():
+		return
+	var lines: Array[String] = []
+	var w := UiKit.text_width("임무", 12) + 120.0
+	for m in list:
+		var l := Controls.fmt(Missions.line(s, m))
+		lines.append(l)
+		w = maxf(w, UiKit.text_width(l, 13) + 36.0)
+	w = minf(w, 380.0)
+	var r := Rect2(14, y, w, 30 + lines.size() * 19)
+	UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.55), Color(1.0, 0.8, 0.42, 0.3), 10)
+	UiKit.text(self, Controls.fmt("임무  %d/%d  ·  전체 보기 ({missions})") % [Missions.done_count(s), Missions.LIST.size()], r.position + Vector2(14, 19), 12, UiKit.WARM)
+	for i in lines.size():
+		UiKit.text(self, lines[i], r.position + Vector2(14, 38 + i * 19), 13, UiKit.TEXT)
+
+
+# ── 미니맵 (2.13): 오른쪽 아래, 북쪽이 위, 내 위치와 방향 ─────
+
+const MINI_SIZE := 190.0
+const MINI_RANGE := 110.0   # 가운데에서 가장자리까지(m)
+
+
+func _draw_minimap(view: Vector2) -> void:
+	if not Settings.show_minimap or not world.built:
+		return
+	var r := Rect2(view.x - MINI_SIZE - 18.0, view.y - MINI_SIZE - 18.0, MINI_SIZE, MINI_SIZE)
+	UiKit.panel(self, r.grow(4), Color(0.03, 0.05, 0.06, 0.8), Color(1.0, 0.62, 0.28, 0.5), 10)
+	var me: Vector3 = world.player_position()
+	var half := MINI_RANGE
+	# 지도 끝에서는 창을 멈추고 내 표시가 가장자리로 간다
+	var cx := clampf(me.x, -TerrainField.HALF + half, TerrainField.HALF - half)
+	var cz := clampf(me.z, -TerrainField.HALF + half, TerrainField.HALF - half)
+	var origin := Vector2(cx - half, cz - half)
+	var tex: Texture2D = world.map_image()
+	var ts := tex.get_size()
+	var k := ts.x / TerrainField.SIZE
+	draw_texture_rect_region(tex, r, Rect2((origin + Vector2(TerrainField.HALF, TerrainField.HALF)) * k, Vector2(half * 2.0, half * 2.0) * k))
+	var fog: Texture2D = world.fog_texture()
+	var kf := float(World.FOG_SIZE) / TerrainField.SIZE
+	draw_texture_rect_region(fog, r, Rect2((origin + Vector2(TerrainField.HALF, TerrainField.HALF)) * kf, Vector2(half * 2.0, half * 2.0) * kf))
+	var to_mini := func(p: Vector3) -> Vector2:
+		return r.position + (Vector2(p.x, p.z) - origin) / (half * 2.0) * MINI_SIZE
+	var inner := r.grow(-6)
+	# 대피소, 야영지, 모닥불
+	for site: Vector3 in world.plan.shelters:
+		var sp: Vector2 = to_mini.call(site)
+		if inner.has_point(sp):
+			UiKit.shelter(self, sp, 0.42)
+	var camp: Vector2 = to_mini.call(Vector3.ZERO)
+	if inner.has_point(camp):
+		UiKit.flame(self, camp, 7.0, UiKit.EMBER, t)
+	for f in world.fires.get_children():
+		var fp: Vector2 = to_mini.call(f.global_position)
+		if f.lit() and inner.has_point(fp):
+			draw_circle(fp, 2.5, UiKit.EMBER_HOT)
+	for v in world.vehicles.get_children():
+		var vp: Vector2 = to_mini.call(v.global_position)
+		if inner.has_point(vp):
+			draw_rect(Rect2(vp - Vector2(4, 3), Vector2(8, 6)), Color(0.6, 0.85, 0.7) if v.repaired else Color(0.62, 0.62, 0.62))
+	# 봉화대는 창 밖이면 가장자리에 붙여 방향을 알려 준다
+	for b in world.beacons.get_children():
+		var bp: Vector2 = to_mini.call(b.global_position)
+		var col := UiKit.EMBER if b.lit else Color(0.85, 0.9, 1.0)
+		var edge := not inner.has_point(bp)
+		bp = bp.clamp(inner.position, inner.end)
+		var sz := 5.0 if edge else 7.0
+		draw_colored_polygon(PackedVector2Array([bp + Vector2(0, -sz), bp + Vector2(sz * 0.8, sz * 0.6), bp + Vector2(-sz * 0.8, sz * 0.6)]), Color(col, 0.75 if edge else 1.0))
+	if world.net != null and world.net.is_online():
+		for m in world.net.mate_positions():
+			var mp: Vector2 = to_mini.call(m)
+			if inner.has_point(mp):
+				draw_circle(mp, 4.0, Color(0.95, 0.85, 0.55))
+				draw_arc(mp, 5.5, 0, TAU, 12, Color(0, 0, 0, 0.6), 1.2)
+	# 나: 바라보는 쪽을 가리키는 화살표
+	var pp: Vector2 = (to_mini.call(me) as Vector2).clamp(inner.position, inner.end)
+	var yaw: float = world.player.rotation.y
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(-fwd.y, fwd.x)
+	draw_colored_polygon(PackedVector2Array([pp + fwd * 9, pp - fwd * 5 + right * 5.5, pp - fwd * 2.5, pp - fwd * 5 - right * 5.5]), Color(0, 0, 0, 0.5))
+	draw_colored_polygon(PackedVector2Array([pp + fwd * 8, pp - fwd * 4 + right * 4.5, pp - fwd * 2, pp - fwd * 4 - right * 4.5]), Color(1, 1, 1))
+	# 북쪽 표시와 전체 지도 키
+	UiKit.text_center(self, "북", r.position.x + MINI_SIZE * 0.5, r.position.y + 15, 11, Color(1, 1, 1, 0.8))
+	var hint := Controls.fmt("전체 지도 {map}")
+	UiKit.text(self, hint, Vector2(r.end.x - UiKit.text_width(hint, 11) - 4, r.position.y - 10), 11, UiKit.DIM)
 
 
 func _draw_warning(s: SurvivalState, view: Vector2, mini: bool) -> void:
@@ -394,3 +509,5 @@ func _draw_toasts(view: Vector2) -> void:
 		UiKit.icon(self, tt.id, r.position + Vector2(18, 16), 20)
 		UiKit.text(self, "+%d %s" % [int(tt.n), Items.label(tt.id)], r.position + Vector2(36, 21), 14, Color(UiKit.WARM, a))
 		shown += 1
+		if shown >= 4:
+			break

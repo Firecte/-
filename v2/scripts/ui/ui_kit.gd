@@ -57,6 +57,48 @@ static func panel_style(fill: Color = PANEL, edge: Color = PANEL_EDGE, radius: i
 	return s
 
 
+## 한글 낱말이 줄 끝에서 둘로 쪼개지지 않게 한다. 글자 사이에 보이지 않는 이음표(U+2060)를 넣어
+## 띄어쓰기에서만 줄이 바뀐다(Godot의 기본 줄바꿈은 한글 글자 사이 어디서나 끊는다).
+const JOIN := "\u2060"
+const NBSP := "\u00a0"
+
+
+static func keep_words(s: String) -> String:
+	if s.is_empty():
+		return s
+	var out := PackedStringArray()
+	var n := s.length()
+	for i in n:
+		var c := s[i]
+		out.append(c)
+		if i + 1 < n:
+			var a := s.unicode_at(i)
+			var b := s.unicode_at(i + 1)
+			if not _space(a) and not _space(b) and (_hangul(a) or _hangul(b)):
+				out.append(JOIN)
+	return "".join(out)
+
+
+## "벤 나무 0  ·  사냥 0"처럼 ·로 나눈 항목은 항목 안에서 줄이 바뀌지 않게 한다.
+static func keep_items(s: String) -> String:
+	var out := PackedStringArray()
+	for line in s.split("\n"):
+		var sep := "  ·  " if line.contains("  ·  ") else " · "
+		var parts := line.replace("  ·  ", " · ").split(" · ")
+		for i in parts.size():
+			parts[i] = keep_words(parts[i].strip_edges()).replace(" ", NBSP)
+		out.append(sep.join(parts))
+	return "\n".join(out)
+
+
+static func _hangul(c: int) -> bool:
+	return (c >= 0xAC00 and c <= 0xD7A3) or (c >= 0x3131 and c <= 0x318E)
+
+
+static func _space(c: int) -> bool:
+	return c == 32 or c == 10 or c == 9 or c == 0xA0
+
+
 static func panel(ci: CanvasItem, rect: Rect2, fill: Color = PANEL, edge: Color = PANEL_EDGE, radius: int = 14) -> void:
 	ci.draw_style_box(panel_style(fill, edge, radius), rect)
 
@@ -239,8 +281,10 @@ static func icon(ci: CanvasItem, id: String, c: Vector2, s: float) -> void:
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.42, -0.1) * s, c + Vector2(0.42, -0.1) * s, c + Vector2(0.3, 0.4) * s, c + Vector2(-0.3, 0.4) * s]), Color(0.68, 0.52, 0.3))
 			ci.draw_arc(c + Vector2(0, -0.1) * s, s * 0.32, PI, TAU, 12, Color(0.55, 0.4, 0.25), maxf(1.5, s * 0.07))
 		"gun":
-			ci.draw_line(c + Vector2(-0.46, 0.22) * s, c + Vector2(0.48, -0.2) * s, Color(0.25, 0.25, 0.27), s * 0.1, true)
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.48, 0.14) * s, c + Vector2(-0.1, 0.0) * s, c + Vector2(-0.06, 0.14) * s, c + Vector2(-0.4, 0.38) * s]), Color(0.45, 0.3, 0.18))
+			# 어두운 칸에서도 보이게 총신은 밝은 쇠색, 개머리판은 밝은 나무색 (2.12까지는 거의 검게 보였다)
+			ci.draw_line(c + Vector2(-0.46, 0.22) * s, c + Vector2(0.48, -0.2) * s, Color(0.72, 0.74, 0.78), s * 0.11, true)
+			ci.draw_line(c + Vector2(0.3, -0.12) * s, c + Vector2(0.3, -0.24) * s, Color(0.72, 0.74, 0.78), s * 0.06, true)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.48, 0.14) * s, c + Vector2(-0.1, 0.0) * s, c + Vector2(-0.06, 0.14) * s, c + Vector2(-0.4, 0.38) * s]), Color(0.78, 0.52, 0.3))
 		"hand":
 			ci.draw_rect(Rect2(c + Vector2(-0.24, -0.1) * s, Vector2(0.44, 0.42) * s), Color(0.86, 0.66, 0.52))
 			for i in 4:

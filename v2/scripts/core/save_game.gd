@@ -3,6 +3,7 @@ extends RefCounted
 ## 한 판의 저장. 내 PC의 user:// 폴더(EmberGrove2)에 JSON으로 남긴다.
 ## 2.1(버전 2)은 숲의 시드, 벤 나무, 캔 채집물, 떨어진 물건, 탈것, 지도 안개, 안내 단계까지 담는다.
 ## 쓰는 도중 꺼져도 망가지지 않게 임시 파일에 쓴 뒤 바꿔 끼운다.
+## 2.13: 바꿔 끼우기 전에 직전 저장을 .bak으로 남기고, 본 파일을 못 읽으면 .bak에서 이어 한다.
 
 const PATH := "user://ember_grove_2_1.json"
 const VERSION := 2
@@ -13,12 +14,17 @@ static var path := PATH
 
 
 static func exists() -> bool:
-	return FileAccess.file_exists(path)
+	return FileAccess.file_exists(path) or FileAccess.file_exists(backup_path())
+
+
+static func backup_path() -> String:
+	return path + ".bak"
 
 
 static func erase() -> void:
-	if exists():
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	for p in [path, backup_path(), path + ".tmp"]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 
 
 ## 저장된 숲의 시드. 없거나 읽을 수 없으면 0.
@@ -73,18 +79,38 @@ static func save_from(world: Node) -> bool:
 		return false
 	f.store_string(JSON.stringify(data))
 	f.close()
+	# 방금 쓴 임시 파일이 제대로 읽히는지 먼저 본다.
+	if _parse(tmp).is_empty():
+		return false
 	var dir := DirAccess.open("user://")
 	if dir == null:
 		return false
-	if dir.file_exists(path.get_file()):
-		dir.remove(path.get_file())
-	return dir.rename(tmp.get_file(), path.get_file()) == OK
+	var main := path.get_file()
+	var bak := backup_path().get_file()
+	if dir.file_exists(main):
+		if dir.file_exists(bak):
+			dir.remove(bak)
+		if dir.rename(main, bak) != OK:
+			return false
+	if dir.rename(tmp.get_file(), main) != OK:
+		# 바꿔 끼우기에 실패하면 직전 저장을 되돌려 놓는다.
+		if dir.file_exists(bak) and not dir.file_exists(main):
+			dir.copy(backup_path(), path)
+		return false
+	return true
 
 
 static func read() -> Dictionary:
-	if not exists():
+	var d := _parse(path)
+	if d.is_empty():
+		d = _parse(backup_path())
+	return d
+
+
+static func _parse(p: String) -> Dictionary:
+	if not FileAccess.file_exists(p):
 		return {}
-	var f := FileAccess.open(path, FileAccess.READ)
+	var f := FileAccess.open(p, FileAccess.READ)
 	if f == null:
 		return {}
 	var parsed: Variant = JSON.parse_string(f.get_as_text())

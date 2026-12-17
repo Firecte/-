@@ -347,6 +347,7 @@ func kill(i: int) -> void:
 	b.alive = false
 	b.vel = Vector3((b.vel as Vector3).x * 0.3, 1.0, (b.vel as Vector3).z * 0.3)
 	world.state.stats["birds"] += 1
+	world.tutorial_event("bird")
 	world.sound.play_at(world, b.pos, "bird_hit", 2.0, 40.0)
 	Fx.burst(world, b.pos + Vector3(0, 0.2, 0), "feather")
 	take_off(b.pos)
