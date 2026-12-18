@@ -64,7 +64,7 @@ func buttons(view: Vector2, m: String = "") -> Array:
 		row = [["map", "지도"], ["pause", "메뉴"]]
 	var bw := 54.0
 	var x := w - 18.0 - row.size() * bw - (row.size() - 1) * 6.0
-	var y := mini.end.y + 26.0
+	var y := mini.end.y + 12.0
 	for r in row:
 		out.append({"id": r[0], "label": r[1], "action": r[0], "rect": Rect2(x, y, bw, 38)})
 		x += bw + 6.0

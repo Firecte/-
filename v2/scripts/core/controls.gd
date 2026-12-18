@@ -168,6 +168,8 @@ static func key_label(action: String) -> String:
 
 
 static func hint(action: String, text: String) -> String:
+	if TouchMode.active:
+		return "%s  %s" % [TouchMode.tag(action), text]
 	return "%s  %s" % [key_label(action), text]
 
 

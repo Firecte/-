@@ -462,8 +462,7 @@ func _draw_minimap(view: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([pp + fwd * 8, pp - fwd * 4 + right * 4.5, pp - fwd * 2, pp - fwd * 4 - right * 4.5]), Color(1, 1, 1))
 	# 북쪽 표시와 전체 지도 키
 	UiKit.text_center(self, "북", r.position.x + size_px * 0.5, r.position.y + 15, 11, Color(1, 1, 1, 0.8))
-	if TouchMode.active:
-		UiKit.text_center(self, "눌러서 전체 지도", r.get_center().x, r.end.y + 16, 11, UiKit.DIM)
+	if TouchMode.active:  # 미니맵을 누르거나 [지도] 버튼으로 전체 지도
 		return
 	var hint := Controls.fmt("전체 지도 {map}")
 	UiKit.text(self, hint, Vector2(r.end.x - UiKit.text_width(hint, 11) - 4, r.position.y - 10), 11, UiKit.DIM)

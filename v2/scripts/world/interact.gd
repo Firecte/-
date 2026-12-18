@@ -80,7 +80,11 @@ func hint() -> Dictionary:
 	if world.player != null and world.player.vehicle != null:
 		var v: Node = world.player.vehicle
 		var lines: Array[String] = [Controls.hint("use", "내리기")]
-		if v.kind == "plane":
+		if TouchMode.active:
+			# 탈것에서는 버튼 이름이 [내리기]·[오르기]·[내려가기]로 바뀐다
+			lines = ["[내리기] 버튼으로 내리기"]
+			lines.append("스틱으로 속도와 방향 · [오르기]·[내려가기]로 높이" if v.kind == "plane" else "스틱 위·아래로 속도, 왼쪽·오른쪽으로 방향")
+		elif v.kind == "plane":
 			lines.append(Controls.fmt("{move_forward}/{move_back} 속도 · {move_left}/{move_right} 방향 · {jump} 오르기 · {descend} 내리기"))
 		else:
 			lines.append(Controls.fmt("{move_forward}/{move_back} 속도 · {move_left}/{move_right} 방향"))

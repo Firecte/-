@@ -495,9 +495,10 @@ func _build_settings() -> void:
 	list.add_theme_constant_override("separation", 8)
 	scroll.add_child(list)
 	_section(list, "화면")
-	_choice(list, "창 모드", Settings.WINDOW_LABELS, Settings.WINDOW_MODES.find(Settings.window_mode), func(i):
-		Settings.window_mode = Settings.WINDOW_MODES[i]
-		_apply())
+	if not TouchMode.is_mobile():  # 휴대폰은 늘 전체 화면
+		_choice(list, "창 모드", Settings.WINDOW_LABELS, Settings.WINDOW_MODES.find(Settings.window_mode), func(i):
+			Settings.window_mode = Settings.WINDOW_MODES[i]
+			_apply())
 	_slider(list, "3D 해상도", 50, 100, 5, Settings.render_scale * 100.0, func(x):
 		Settings.render_scale = x / 100.0
 		_apply(), "%s%%")
@@ -544,8 +545,8 @@ func _build_settings() -> void:
 	_toggle(list, "위아래 반전", Settings.invert_y, func(on):
 		Settings.invert_y = on
 		_apply())
-	_label(list, "키를 바꾸려면 오른쪽 단추를 누르고 새 키(또는 마우스 단추)를 누르세요. 게임패드는 늘 함께 쓸 수 있어요.", 13, UiKit.DIM)
-	for action in Controls.REBINDABLE:
+	_label(list, "키를 바꾸려면 오른쪽 단추를 누르고 새 키(또는 마우스 단추)를 누르세요. 게임패드는 늘 함께 쓸 수 있어요." if not TouchMode.is_mobile() else "휴대폰에서는 화면 버튼으로 조작해요. 블루투스 게임패드도 함께 쓸 수 있어요.", 13, UiKit.DIM)
+	for action in Controls.REBINDABLE if not TouchMode.is_mobile() else []:
 		var row := _row(list, Controls.label_of(action))
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(200, 36)
@@ -555,9 +556,10 @@ func _build_settings() -> void:
 			b.text = "새 키를 누르세요…")
 		row.add_child(b)
 		bind_buttons[action] = b
-	_button(list, "키를 처음대로", func():
-		Controls.reset()
-		_refresh_binds())
+	if not TouchMode.is_mobile():
+		_button(list, "키를 처음대로", func():
+			Controls.reset()
+			_refresh_binds())
 	_label(list, "게임패드: 왼쪽 막대 이동 · 오른쪽 막대 보기 · RT 쓰기 · LT 겨누기 · A 점프 · X 줍기 · Y 등불 · B 먹기 · LB/RB 도구 · 십자 위 모닥불 · 아래 제작 · 오른쪽 지도", 13, UiKit.DIM)
 	_section(list, "게임")
 	_toggle(list, "피격 시 화면 흔들림", Settings.hit_shake, func(on):

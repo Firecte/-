@@ -49,3 +49,9 @@
 - 캐릭터는 `scripts/core/characters.gd`(장점 수치와 `build_body`), 임무는 `scripts/core/missions.gd`(월드의 `tutorial_event`로 진행)에 있다. LAN 자세 데이터의 `"ch"`로 서로의 캐릭터를 맞춘다. 미니맵은 `hud.gd`의 `_draw_minimap`이다.
 - 한국어 조사는 `Korean.josa(낱말, "이")`로 붙인다. 줄바꿈되는 한글 글은 `UiKit.keep_words`(낱말 사이 U+2060)로 낱말 중간에서 끊기지 않게 한다.
 - 저장은 직전 파일을 `.bak`으로 남기고, 본 파일이 깨지면 백업에서 읽는다. 검증 기록은 [2.13 검증](docs/2.13-QA.ko.md).
+
+## 2.13 안드로이드 (feature/2.13-android)
+
+- 2.13에 터치 조작과 휴대폰 설정만 더한 판이다. `TouchMode.active`(안드로이드에서 켜짐, PC 시험은 `-- --touch`)일 때만 `scripts/ui/touch_controls.gd`가 생기고, 마우스를 붙잡지 않으며 흉내 낸 마우스 단추를 '쓰기'로 읽지 않는다. PC 동작은 바꾸지 않는다.
+- 화면 버튼은 `TouchMode.send(action, pressed)`로 키와 같은 동작을 보낸다. 새 조작 키를 만들면 `TouchMode.LABELS`와 버튼 배치(`touch_controls.gd`의 `buttons()`)도 함께 고친다. 버튼 겹침은 `tests/touch_test.gd`가 1280·1600 가로에서 검사한다.
+- 서명 키는 커밋하지 않는다. 같은 키로 서명해야 휴대폰에서 지우지 않고 업데이트된다.

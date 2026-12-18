@@ -6,12 +6,15 @@ extends RefCounted
 
 static var active := false
 
-## 안내 글의 {행동}에 키 대신 넣을 화면 버튼 이름
+## 화면 버튼 이름. 안내 글의 {행동}은 "줍기 버튼", 조준 안내는 "[줍기]  줍기"처럼 쓴다.
 const LABELS := {
+	"jump": "점프", "run": "달리기", "attack": "쓰기", "aim": "겨누기", "use": "줍기",
+	"feed": "연료", "campfire": "모닥불", "eat": "먹기", "craft": "제작", "inventory": "가방",
+	"map": "지도", "missions": "임무", "pause": "메뉴", "descend": "내려가기",
+}
+## 버튼이 아닌 조작
+const OTHER := {
 	"move_forward": "스틱 위", "move_back": "아래", "move_left": "스틱 왼쪽", "move_right": "오른쪽",
-	"jump": "[점프]", "run": "[달리기]", "attack": "[쓰기]", "aim": "[겨누기]", "use": "[줍기]",
-	"feed": "[연료]", "campfire": "[모닥불]", "eat": "[먹기]", "craft": "[제작]", "inventory": "[가방]",
-	"map": "[지도]", "missions": "[임무]", "pause": "[메뉴]", "descend": "[내려가기]",
 	"tool_next": "도구 칸", "tool_prev": "도구 칸", "fullscreen": "",
 }
 
@@ -30,10 +33,18 @@ static func capture_mouse() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## 안내 글 속 이름 ("줍기 버튼")
 static func label(action: String) -> String:
 	if action.begins_with("slot_"):
 		return "도구 칸 " + action.substr(5)
-	return LABELS.get(action, "")
+	if LABELS.has(action):
+		return "%s 버튼" % LABELS[action]
+	return OTHER.get(action, "")
+
+
+## 조준 안내 첫머리 ("[줍기]")
+static func tag(action: String) -> String:
+	return "[%s]" % LABELS.get(action, action)
 
 
 ## 화면 버튼이 눌린 것처럼 동작을 보낸다(_input·_unhandled_input까지 그대로 간다).

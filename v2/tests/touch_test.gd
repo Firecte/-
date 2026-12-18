@@ -81,7 +81,7 @@ func _initialize() -> void:
 		if ev is InputEventMouseButton:
 			mouse_bound = true
 	check(not mouse_bound, "a finger's emulated mouse click is not bound to attack")
-	check(Controls.key_label("use") == "[줍기]" and Controls.fmt("({feed})") == "([연료])", "hints name the touch buttons")
+	check(Controls.key_label("use") == "줍기 버튼" and Controls.fmt("({feed})") == "(연료 버튼)" and Controls.hint("attack", "베기") == "[쓰기]  베기", "hints name the touch buttons")
 	check(touch.mode() == "", "no touch buttons on the title screen")
 	world.menu.hide_all()
 	world.start_game(false)
