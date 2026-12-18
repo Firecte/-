@@ -116,8 +116,9 @@ func _draw() -> void:
 	var r := panel_rect()
 	UiKit.panel(self, r, Color(0.04, 0.07, 0.09, 0.8), Color(1.0, 0.62, 0.28, 0.45), 18)
 	UiKit.text(self, title, r.position + Vector2(24, 40), 28, UiKit.TEXT, UiKit.title_font())
-	UiKit.text(self, help, r.position + Vector2(24, 68), 15, UiKit.DIM)
-	UiKit.text(self, Controls.key_label("pause") + " 그만두기", r.position + Vector2(r.size.x - 110, 36), 14, UiKit.DIM)
+	UiKit.text(self, touch_help(help) if TouchMode.active else help, r.position + Vector2(24, 68), 15, UiKit.DIM)
+	if not TouchMode.active:  # 터치에서는 화면 오른쪽 위의 [그만두기] 버튼을 쓴다
+		UiKit.text(self, Controls.key_label("pause") + " 그만두기", r.position + Vector2(r.size.x - 110, 36), 14, UiKit.DIM)
 	var inner := Rect2(r.position + Vector2(24, 84), r.size - Vector2(48, 104))
 	draw_game(inner)
 	if finished:
@@ -125,3 +126,8 @@ func _draw() -> void:
 		UiKit.panel(self, card, Color(0.06, 0.05, 0.04, 0.96), UiKit.EMBER if result_good else Color(0.6, 0.6, 0.6, 0.6), 16)
 		UiKit.text_center(self, result_text, card.get_center().x, card.position.y + 44, 22, UiKit.EMBER_HOT if result_good else UiKit.TEXT)
 		UiKit.text_center(self, Items.describe(result), card.get_center().x, card.position.y + 80, 18, UiKit.WARM)
+
+
+## 터치 화면에서는 '클릭'·'Space'·'마우스' 대신 손가락 말로 안내한다.
+static func touch_help(text: String) -> String:
+	return text.replace("마우스나 A·D로", "화면을 좌우로 끌어").replace("클릭 또는 Space", "화면 누르기").replace("칸을 클릭해", "칸을 눌러").replace("클릭!", "화면을 눌러요!").replace("클릭", "누르기")

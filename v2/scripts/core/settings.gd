@@ -26,12 +26,18 @@ static var show_tutorial := true
 static var hit_shake := true
 static var show_hints := true
 static var show_minimap := true
+## 터치로 둘러보는 빠르기 (안드로이드)
+static var touch_look := 1.0
+## 터치 버튼 크기 배율
+static var touch_size := 1.0
 ## 마지막으로 고른 캐릭터 (새 숲·LAN 참가 때 먼저 골라 둔다)
 static var character := "dodam"
 static var binds := {}
 
 
 static func load_settings() -> void:
+	if TouchMode.is_mobile():
+		mobile_defaults()
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
 		return
@@ -45,18 +51,28 @@ static func load_settings() -> void:
 	sfx = clampf(float(cfg.get_value("audio", "sfx", 0.9)), 0.0, 1.0)
 	ambience = clampf(float(cfg.get_value("audio", "ambience", 0.8)), 0.0, 1.0)
 	fov = clampf(float(cfg.get_value("video", "fov", 75.0)), 60.0, 100.0)
-	quality = "low" if str(cfg.get_value("video", "quality", "high")) == "low" else "high"
+	quality = "low" if str(cfg.get_value("video", "quality", quality)) == "low" else "high"
 	var wm := str(cfg.get_value("video", "window_mode", "windowed"))
 	window_mode = wm if wm in WINDOW_MODES else "windowed"
-	render_scale = clampf(float(cfg.get_value("video", "render_scale", 1.0)), 0.5, 1.0)
+	render_scale = clampf(float(cfg.get_value("video", "render_scale", render_scale)), 0.5, 1.0)
 	vsync = bool(cfg.get_value("video", "vsync", true))
-	var cap := int(cfg.get_value("video", "max_fps", 0))
+	var cap := int(cfg.get_value("video", "max_fps", max_fps))
 	max_fps = cap if cap in FPS_CAPS else 0
 	hit_shake = bool(cfg.get_value("game", "hit_shake", true))
 	show_tutorial = bool(cfg.get_value("game", "show_tutorial", true))
 	show_hints = bool(cfg.get_value("game", "show_hints", true))
 	show_minimap = bool(cfg.get_value("game", "show_minimap", true))
 	character = Characters.valid(str(cfg.get_value("game", "character", "dodam")))
+	touch_look = clampf(float(cfg.get_value("input", "touch_look", 1.0)), 0.3, 3.0)
+	touch_size = clampf(float(cfg.get_value("input", "touch_size", 1.0)), 0.8, 1.3)
+
+
+## 휴대폰 첫 실행: 가벼운 그래픽, 3D 75%, 60프레임 (설정에서 바꿀 수 있다)
+static func mobile_defaults() -> void:
+	quality = "low"
+	render_scale = 0.75
+	max_fps = 60
+	window_mode = "fullscreen"
 
 
 static func save_settings() -> void:
@@ -80,6 +96,8 @@ static func save_settings() -> void:
 	cfg.set_value("game", "show_hints", show_hints)
 	cfg.set_value("game", "show_minimap", show_minimap)
 	cfg.set_value("game", "character", character)
+	cfg.set_value("input", "touch_look", touch_look)
+	cfg.set_value("input", "touch_size", touch_size)
 	cfg.save(path)
 
 
@@ -87,7 +105,10 @@ static func save_settings() -> void:
 static func apply_display(viewport: Viewport) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	match window_mode:
+	# 휴대폰은 늘 전체 화면이라 창 모드를 건드리지 않는다.
+	match "fullscreen_mobile" if TouchMode.is_mobile() else window_mode:
+		"fullscreen_mobile":
+			pass
 		"fullscreen":
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
 		"borderless":

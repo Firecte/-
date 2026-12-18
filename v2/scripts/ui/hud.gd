@@ -258,6 +258,20 @@ func _marker(c: Vector2, w: float, heading: float, from: Vector3, to: Vector3, c
 
 # ── 도구 칸 ──────────────────────────────────────────
 
+## 도구 칸 자리 (터치로 누를 때도 같은 자리를 쓴다)
+func hotbar_rects(view: Vector2) -> Array:
+	var slot := 50.0
+	var gap := 6.0
+	var n: int = world.player.SLOTS.size()
+	var w := n * slot + (n - 1) * gap
+	var x0 := (view.x - w) * 0.5
+	var y := view.y - slot - 16
+	var out := []
+	for i in n:
+		out.append(Rect2(x0 + i * (slot + gap), y, slot, slot))
+	return out
+
+
 func _draw_hotbar(s: SurvivalState, view: Vector2) -> void:
 	var player: Node = world.player
 	if player.vehicle != null:
@@ -383,13 +397,15 @@ func _draw_missions(y: float) -> void:
 # ── 미니맵 (2.13): 오른쪽 아래, 북쪽이 위, 내 위치와 방향 ─────
 
 const MINI_SIZE := 190.0
+const TOUCH_MINI := 150.0
 const MINI_RANGE := 110.0   # 가운데에서 가장자리까지(m)
 
 
 func _draw_minimap(view: Vector2) -> void:
 	if not Settings.show_minimap or not world.built:
 		return
-	var r := Rect2(view.x - MINI_SIZE - 18.0, view.y - MINI_SIZE - 18.0, MINI_SIZE, MINI_SIZE)
+	var r := minimap_rect(view)
+	var size_px := r.size.x
 	UiKit.panel(self, r.grow(4), Color(0.03, 0.05, 0.06, 0.8), Color(1.0, 0.62, 0.28, 0.5), 10)
 	var me: Vector3 = world.player_position()
 	var half := MINI_RANGE
@@ -405,7 +421,7 @@ func _draw_minimap(view: Vector2) -> void:
 	var kf := float(World.FOG_SIZE) / TerrainField.SIZE
 	draw_texture_rect_region(fog, r, Rect2((origin + Vector2(TerrainField.HALF, TerrainField.HALF)) * kf, Vector2(half * 2.0, half * 2.0) * kf))
 	var to_mini := func(p: Vector3) -> Vector2:
-		return r.position + (Vector2(p.x, p.z) - origin) / (half * 2.0) * MINI_SIZE
+		return r.position + (Vector2(p.x, p.z) - origin) / (half * 2.0) * size_px
 	var inner := r.grow(-6)
 	# 대피소, 야영지, 모닥불
 	for site: Vector3 in world.plan.shelters:
@@ -445,9 +461,19 @@ func _draw_minimap(view: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([pp + fwd * 9, pp - fwd * 5 + right * 5.5, pp - fwd * 2.5, pp - fwd * 5 - right * 5.5]), Color(0, 0, 0, 0.5))
 	draw_colored_polygon(PackedVector2Array([pp + fwd * 8, pp - fwd * 4 + right * 4.5, pp - fwd * 2, pp - fwd * 4 - right * 4.5]), Color(1, 1, 1))
 	# 북쪽 표시와 전체 지도 키
-	UiKit.text_center(self, "북", r.position.x + MINI_SIZE * 0.5, r.position.y + 15, 11, Color(1, 1, 1, 0.8))
+	UiKit.text_center(self, "북", r.position.x + size_px * 0.5, r.position.y + 15, 11, Color(1, 1, 1, 0.8))
+	if TouchMode.active:
+		UiKit.text_center(self, "눌러서 전체 지도", r.get_center().x, r.end.y + 16, 11, UiKit.DIM)
+		return
 	var hint := Controls.fmt("전체 지도 {map}")
 	UiKit.text(self, hint, Vector2(r.end.x - UiKit.text_width(hint, 11) - 4, r.position.y - 10), 11, UiKit.DIM)
+
+
+## 미니맵 자리. PC는 오른쪽 아래, 터치는 오른쪽 아래에 버튼이 있어 시계 밑 오른쪽 위로 올린다.
+func minimap_rect(view: Vector2) -> Rect2:
+	if TouchMode.active:
+		return Rect2(view.x - TOUCH_MINI - 18.0, 88.0, TOUCH_MINI, TOUCH_MINI)
+	return Rect2(view.x - MINI_SIZE - 18.0, view.y - MINI_SIZE - 18.0, MINI_SIZE, MINI_SIZE)
 
 
 func _draw_warning(s: SurvivalState, view: Vector2, mini: bool) -> void:
@@ -476,6 +502,8 @@ func _draw_warning(s: SurvivalState, view: Vector2, mini: bool) -> void:
 
 func _draw_notes(view: Vector2, mini: bool) -> void:
 	var y := view.y - 150.0 if not mini else 160.0
+	if TouchMode.active and not mini:
+		y = view.y * 0.5 + 60.0
 	var shown := 0
 	for i in range(notes.size() - 1, -1, -1):
 		var n: Dictionary = notes[i]
@@ -494,7 +522,7 @@ func _draw_notes(view: Vector2, mini: bool) -> void:
 
 
 func _draw_toasts(view: Vector2) -> void:
-	var y := view.y * 0.5 - 40
+	var y := view.y * 0.5 - 40 if not TouchMode.active else 96.0
 	var shown := 0
 	for i in range(toasts.size() - 1, -1, -1):
 		var tt: Dictionary = toasts[i]
@@ -504,6 +532,8 @@ func _draw_toasts(view: Vector2) -> void:
 		var a := clampf(2.6 - age, 0.0, 1.0)
 		var slide := clampf(age * 6.0, 0.0, 1.0)
 		var x := view.x - 190 + (1.0 - slide) * 40
+		if TouchMode.active:
+			x = view.x - TOUCH_MINI - 18.0 - 196.0 + (1.0 - slide) * 40
 		var r := Rect2(x, y + shown * 38, 176, 32)
 		UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.7 * a), Color(1.0, 0.62, 0.28, 0.3 * a), 8)
 		UiKit.icon(self, tt.id, r.position + Vector2(18, 16), 20)

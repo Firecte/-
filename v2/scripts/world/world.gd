@@ -39,6 +39,8 @@ var interact: Node
 var net: Node
 var sound: SoundBank
 var hud: Control
+## 터치 화면 버튼 (안드로이드·`--touch`에서만)
+var touch: Control
 var vignette: ColorRect
 var menu: Control
 var minigame_layer: Control
@@ -86,6 +88,7 @@ func _ready() -> void:
 	sound = SoundBank.new()
 	sound.name = "Sound"
 	add_child(sound)
+	TouchMode.detect()
 	Settings.load_settings()
 	Controls.setup()
 	Settings.apply_audio()
@@ -339,6 +342,12 @@ func _build_ui() -> void:
 	minigame_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	minigame_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(minigame_layer)
+	if TouchMode.active:
+		touch = Control.new()
+		touch.name = "Touch"
+		touch.set_script(load("res://scripts/ui/touch_controls.gd"))
+		touch.world = self
+		layer.add_child(touch)
 	menu = Control.new()
 	menu.set_script(load("res://scripts/ui/menu.gd"))
 	menu.world = self
@@ -357,7 +366,7 @@ func start_game(load_save: bool) -> void:
 	playing = true
 	death_shown = false
 	menu.hide_all()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	TouchMode.capture_mouse()
 	sound.play("ignite", -6.0)
 	if not load_save:
 		state.character = Characters.valid(Settings.character)
@@ -503,7 +512,7 @@ func respawn() -> void:
 	for w in wraiths.get_children():
 		w.queue_free()
 	menu.hide_all()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	TouchMode.capture_mouse()
 	sound.play("ignite", -4.0)
 	player.select("hand")
 
@@ -522,11 +531,6 @@ func autosave() -> void:
 	if has_meta("skip_save") or not playing or not built or (net != null and net.is_client()):
 		return
 	SaveGame.save_from(self)
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		autosave()
 
 
 # ── 지도 안개 ────────────────────────────────────────
@@ -655,7 +659,8 @@ func apply_settings() -> void:
 	var high := Settings.quality == "high"
 	if water_mat != null:
 		water_mat.set_shader_parameter("reflections", high)
-	env.ssao_enabled = high
+	# 휴대폰(모바일 렌더러)에는 SSAO가 없다.
+	env.ssao_enabled = high and RenderingServer.get_current_rendering_method() == "forward_plus"
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 1.4
 	sun.directional_shadow_max_distance = 90.0 if high else 50.0
@@ -664,6 +669,21 @@ func apply_settings() -> void:
 
 
 # ── 입력 ─────────────────────────────────────────────
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_CLOSE_REQUEST:
+			autosave()
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			# 안드로이드 뒤로 가기 = Esc (일시정지, 창 닫기, 미니게임 그만두기)
+			TouchMode.send_escape()
+		NOTIFICATION_APPLICATION_PAUSED:
+			# 휴대폰에서 다른 앱으로 넘어가면 저장하고 멈춘다(다시 오면 일시정지 화면).
+			if built and playing and not state.dead:
+				autosave()
+				if active_minigame == null and not menu_open():
+					menu.show_pause()
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("fullscreen"):
@@ -677,8 +697,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if menu_open():
 		return
+	# 터치에서는 손가락이 흉내 낸 마우스 단추를 무시한다(화면 버튼이 동작을 따로 보낸다).
+	if event is InputEventMouseButton and TouchMode.active:
+		return
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		TouchMode.capture_mouse()
 		return
 	if event.is_action_pressed("attack"):
 		interact.primary()
@@ -1062,7 +1085,7 @@ func close_minigame(rewards: Dictionary) -> void:
 		sound.play("coin" if rewards.get("stone", 0) > 0 else "success", -4.0)
 		tutorial_event("minigame")
 	if not menu_open() and not state.dead:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		TouchMode.capture_mouse()
 
 
 func _physics_process(delta: float) -> void:

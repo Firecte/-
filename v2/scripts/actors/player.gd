@@ -229,9 +229,18 @@ func held_auto(tool: String) -> bool:
 # ── 입력 ─────────────────────────────────────────────
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not busy:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not busy and not TouchMode.active:
 		_look(event.relative.x * mouse_sensitivity, event.relative.y * mouse_sensitivity)
 		sway += Vector2(event.relative.x, event.relative.y) * 0.0006
+
+
+## 터치: 오른쪽 화면을 끈 만큼 둘러본다 (화면 기준 1280×720 좌표의 이동량).
+func touch_look(rel: Vector2) -> void:
+	if busy:
+		return
+	var k := 0.0045 * Settings.touch_look
+	_look(rel.x * k, rel.y * k)
+	sway += rel * 0.0004
 
 
 func _look(dx: float, dy: float) -> void:

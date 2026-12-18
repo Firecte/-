@@ -528,6 +528,13 @@ func _build_settings() -> void:
 		Settings.ambience = x
 		_apply(), "pct")
 	_section(list, "조작")
+	if TouchMode.active:
+		_slider(list, "터치 둘러보기 감도", 0.3, 3.0, 0.1, Settings.touch_look, func(x):
+			Settings.touch_look = x
+			_apply())
+		_slider(list, "터치 버튼 크기", 0.8, 1.3, 0.05, Settings.touch_size, func(x):
+			Settings.touch_size = x
+			_apply(), "pct")
 	_slider(list, "마우스 감도", 0.2, 3.0, 0.1, Settings.sensitivity, func(x):
 		Settings.sensitivity = x
 		_apply())
@@ -1065,6 +1072,8 @@ func show_title(has_save: bool) -> void:
 	continue_button.visible = has_save
 	records_label.text = UiKit.keep_items("  ·  ".join(Records.lines()))
 	title_help.text = UiKit.keep_items(Controls.fmt("{move_forward}{move_left}{move_back}{move_right} 이동 · {attack} 쓰기 · {use} 줍기·살피기 · {feed} 등불에 연료 · {craft} 제작 · {map} 지도 · 1~6 도구 · {fullscreen} 전체 화면"))
+	if TouchMode.active:
+		title_help.text = UiKit.keep_items("왼쪽 화면 끌어 이동 · 오른쪽 화면 끌어 둘러보기 · 오른쪽 아래 [쓰기]·[줍기]·[점프] · 도구 칸을 눌러 바꾸기 · 뒤로 가기 = 메뉴")
 	_show("title")
 
 
@@ -1140,7 +1149,7 @@ func resume() -> void:
 	waiting_bind = ""
 	_show("")
 	if world.playing and not world.state.dead:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		TouchMode.capture_mouse()
 
 
 func _input(event: InputEvent) -> void:

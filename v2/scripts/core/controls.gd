@@ -59,7 +59,9 @@ static func setup() -> void:
 		var ev := event_from(code)
 		if ev == null:
 			ev = event_from(a[2])
-		InputMap.action_add_event(action, ev)
+		# 터치에서는 손가락이 흉내 낸 마우스 단추가 '쓰기·겨누기'로 읽히지 않게 마우스 묶음을 뺀다.
+		if not (TouchMode.active and ev is InputEventMouseButton):
+			InputMap.action_add_event(action, ev)
 		for b in PAD.get(action, []):
 			var jb := InputEventJoypadButton.new()
 			jb.button_index = b
@@ -135,6 +137,10 @@ static func label_of(action: String) -> String:
 
 ## 화면에 보여 줄 키 이름
 static func key_label(action: String) -> String:
+	if TouchMode.active:
+		var touch := TouchMode.label(action)
+		if touch != "":
+			return touch
 	var code := current_code(action)
 	var parts := code.split(":")
 	if parts.size() != 2:
