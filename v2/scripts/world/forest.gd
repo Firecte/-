@@ -5,7 +5,8 @@ extends Node3D
 
 enum Kind { PINE, MAPLE, DEAD }
 
-const MAX_BRANCHES := 2
+## 2.14: 나무마다 0~3개의 곁가지가 실제로 달려 있다(Twigs). 꺾으면 그 자리가 비고 하루에 하나씩 다시 난다.
+const MAX_BRANCHES := Twigs.MAX
 const REGROW_DAYS := 4
 const KIND_NAMES := ["소나무", "단풍나무", "불탄 고목"]
 const CELL := 128.0
@@ -24,6 +25,14 @@ var yaws := PackedFloat32Array()
 var leafs := PackedColorArray()
 var tints := PackedColorArray()
 var branches := PackedInt32Array()
+## 나무마다 달릴 수 있는 가지 수(0~3)와 지금 달린 자리(비트 k = k번째 자리)
+var branch_max := PackedByteArray()
+var twig_bits := PackedByteArray()
+var twig_mm := {}
+var twig_inst := PackedInt32Array()
+## 지금 그려지는 가지 자리 (검사용: 헤드리스에서는 MultiMesh 변환을 읽을 수 없다)
+var twig_drawn := PackedByteArray()
+var forest_seed := 0
 var felled_day := PackedInt32Array()
 var shaken_day := PackedInt32Array()
 var cell_key := PackedInt32Array()
@@ -50,6 +59,7 @@ func setup(world_node: Node, field: TerrainField, seed_value: int, keep_clear: A
 	world = world_node
 	terrain = field
 	rng.seed = seed_value
+	forest_seed = seed_value
 	exclusions = keep_clear
 
 
@@ -58,6 +68,7 @@ func _ready() -> void:
 	for k in 3:
 		meshes.append(_tree_mesh(k))
 	_build_multimeshes()
+	_build_twigs()
 	_build_colliders()
 	knot_mat = StandardMaterial3D.new()
 	knot_mat.albedo_color = Color(1.0, 0.62, 0.18)
@@ -130,7 +141,11 @@ func _place_trees() -> void:
 			yaws.append(rng.randf() * TAU)
 			leafs.append(_leaf_color(kind))
 			tints.append(Color(1, 1, 1).lerp(Color(0.8, 0.75, 0.7), rng.randf()))
-			branches.append(MAX_BRANCHES)
+			# 가지 수는 따로 정한다(숲 배치에 쓰는 rng를 건드리면 같은 시드의 숲이 달라진다)
+			var twig_n := Twigs.count_for(i, forest_seed)
+			branch_max.append(twig_n)
+			twig_bits.append((1 << twig_n) - 1)
+			branches.append(twig_n)
 			felled_day.append(-1)
 			shaken_day.append(0)
 			var g := Vector2i(int(floor(px / GRID)), int(floor(pz / GRID)))
@@ -357,6 +372,123 @@ func _set_visible(i: int, on: bool) -> void:
 		mm.set_instance_transform(inst_of[i], _transform(i))
 	else:
 		mm.set_instance_transform(inst_of[i], Transform3D(Basis().scaled(Vector3.ZERO), positions[i]))
+	_show_twigs(i)
+
+
+# ── 곁가지 (2.14) ────────────────────────────────────
+
+## k번째 가지의 월드 자리
+func twig_transform(i: int, k: int) -> Transform3D:
+	return _transform(i) * Twigs.slot(i, forest_seed, k, kinds[i])
+
+
+func has_twig(i: int, k: int) -> bool:
+	return k >= 0 and k < branch_max[i] and (twig_bits[i] & (1 << k)) != 0
+
+
+func _build_twigs() -> void:
+	twig_inst.resize(kinds.size() * Twigs.MAX)
+	twig_inst.fill(-1)
+	twig_drawn.resize(kinds.size() * Twigs.MAX)
+	twig_drawn.fill(0)
+	var counts := {}
+	for i in kinds.size():
+		var key := cell_key[i]
+		for k in branch_max[i]:
+			var n: int = counts.get(key, 0)
+			twig_inst[i * Twigs.MAX + k] = n
+			counts[key] = n + 1
+	for key in counts:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.use_custom_data = true
+		mm.mesh = Twigs.mesh(key % 3)
+		mm.instance_count = counts[key]
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 150.0
+		mmi.visibility_range_end_margin = 20.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		add_child(mmi)
+		twig_mm[key] = mm
+	for i in kinds.size():
+		for k in branch_max[i]:
+			var mm: MultiMesh = twig_mm[cell_key[i]]
+			var n := twig_inst[i * Twigs.MAX + k]
+			mm.set_instance_color(n, tints[i])
+			mm.set_instance_custom_data(n, leafs[i])
+		_show_twigs(i)
+
+
+## 서 있는 나무면 달린 가지만 보이고, 베는 중이거나 벤 나무면 모두 숨긴다.
+func _show_twigs(i: int) -> void:
+	if twig_inst.is_empty() or branch_max[i] == 0:
+		return
+	var mm: MultiMesh = twig_mm[cell_key[i]]
+	var up := standing(i)
+	for k in branch_max[i]:
+		var n := twig_inst[i * Twigs.MAX + k]
+		if up and has_twig(i, k):
+			mm.set_instance_transform(n, twig_transform(i, k))
+			twig_drawn[i * Twigs.MAX + k] = 1
+		else:
+			mm.set_instance_transform(n, Transform3D(Basis().scaled(Vector3.ZERO), positions[i]))
+			twig_drawn[i * Twigs.MAX + k] = 0
+
+
+func _set_twigs(i: int, bits: int) -> void:
+	bits &= (1 << branch_max[i]) - 1
+	twig_bits[i] = bits
+	var n := 0
+	for k in branch_max[i]:
+		if bits & (1 << k):
+			n += 1
+	branches[i] = n
+	_show_twigs(i)
+
+
+## 가지 수만 알 때(2.13 저장): 앞자리부터 n개가 달린 것으로 본다.
+func _bits_for_count(i: int, n: int) -> int:
+	return (1 << clampi(n, 0, branch_max[i])) - 1
+
+
+## 카메라가 바라보는 쪽에 가장 가까운, 아직 달린 가지. 없으면 -1.
+func pick_twig(i: int, eye: Vector3, forward: Vector3) -> int:
+	var best := -1
+	var best_dot := -2.0
+	for k in branch_max[i]:
+		if not has_twig(i, k):
+			continue
+		var mid := twig_transform(i, k) * Twigs.MID
+		var d := forward.dot((mid - eye).normalized())
+		if d > best_dot:
+			best_dot = d
+			best = k
+	return best
+
+
+## 가지 하나를 꺾는다. 그 자리를 비우고 꺾이는 모습을 보여 준다.
+## to_hand가 참이면(내가 꺾음) 꺾인 가지가 내 손으로 오고 얻을 물건을 돌려준다. 동료가 꺾었으면 떨어져 사라진다.
+func snap_twig(i: int, k: int, to_hand: bool, on_break: Callable = Callable()) -> Dictionary:
+	if not has_twig(i, k) or not standing(i):
+		return {}
+	var at := twig_transform(i, k)
+	_set_twigs(i, twig_bits[i] & ~(1 << k))
+	if world != null and not restoring:
+		var node := Node3D.new()
+		node.set_script(load("res://scripts/world/twig_snap.gd"))
+		node.setup(world, kinds[i], at, leafs[i], to_hand, on_break)
+		add_child(node)
+	if not to_hand:
+		return {}
+	match kinds[i]:
+		Kind.PINE:
+			return {"branch": 1, "resin": 1} if rng.randf() < 0.08 else {"branch": 1}
+		Kind.DEAD:
+			return {"branch": 2} if rng.randf() < 0.4 else {"branch": 1}
+	return {"branch": 1}
 
 
 func _set_solid(i: int, on: bool) -> void:
@@ -403,8 +535,10 @@ func describe(i: int) -> String:
 	if knots.has(i):
 		return label + " · 송진 옹이"
 	if branches[i] > 0:
-		return "%s · 꺾을 가지 %d" % [label, branches[i]]
-	return label
+		return "%s · 꺾을 곁가지 %d" % [label, branches[i]]
+	if branch_max[i] == 0:
+		return label + " · 곁가지 없음"
+	return label + " · 가지를 다 꺾음"
 
 
 func actions(i: int) -> Array[String]:
@@ -413,7 +547,7 @@ func actions(i: int) -> Array[String]:
 	if s.has_tool("axe") and world.player.held_auto_axe():
 		out.append(Controls.hint("attack", "도끼로 베기"))
 	elif branches[i] > 0:
-		out.append(Controls.hint("attack", "가지 꺾기"))
+		out.append(Controls.hint("attack", "곁가지 잡아 꺾기"))
 	if knots.has(i):
 		out.append("E  송진 받기" if s.has_tool("knife") else "송진을 받으려면 돌칼이 필요해요")
 	elif kinds[i] == Kind.PINE and not cutting.has(i):
@@ -424,17 +558,12 @@ func actions(i: int) -> Array[String]:
 	return out
 
 
-## 맨손으로 가지를 꺾는다. 하루에 한 그루에서 두 개까지.
-func snap(i: int) -> Dictionary:
-	if branches[i] <= 0 or cutting.has(i):
-		return {}
-	branches[i] -= 1
-	match kinds[i]:
-		Kind.PINE:
-			return {"branch": 1, "resin": 1} if rng.randf() < 0.08 else {"branch": 1}
-		Kind.DEAD:
-			return {"branch": 2} if rng.randf() < 0.4 else {"branch": 1}
-	return {"branch": 1}
+## 맨손으로 가지를 꺾는다(어느 가지인지 모를 때: 맨 위의 것). 2.14부터는 pick_twig·snap_twig를 쓴다.
+func snap(i: int, to_hand: bool = true) -> Dictionary:
+	for k in range(branch_max[i] - 1, -1, -1):
+		if has_twig(i, k):
+			return snap_twig(i, k, to_hand)
+	return {}
 
 
 ## 도끼질. 첫 도끼질에 나무를 MultiMesh에서 떼어 낸다. 다 베면 true.
@@ -449,6 +578,14 @@ func chop(i: int, from: Vector3) -> bool:
 		node.set_script(load("res://scripts/world/felled_tree.gd"))
 		var hits := maxi(2, int(round(HITS[kinds[i]] * scales[i])))
 		node.setup(self, i, kinds[i], scales[i], yaws[i], leafs[i], meshes[kinds[i]], hits)
+		# 달려 있던 곁가지도 줄기와 함께 기울고 쓰러진다
+		for k in branch_max[i]:
+			if has_twig(i, k):
+				var tw := MeshInstance3D.new()
+				tw.mesh = Twigs.mesh(kinds[i])
+				tw.transform = Twigs.slot(i, forest_seed, k, kinds[i])
+				tw.set_instance_shader_parameter("solo_leaf", Color(leafs[i].r, leafs[i].g, leafs[i].b, 1.0))
+				node.visual.add_child(tw)
 		add_child(node)
 		node.global_position = positions[i]
 		cutting[i] = node
@@ -579,8 +716,12 @@ func _make_stump(i: int) -> void:
 ## grow가 거짓이면(저장을 불러올 때) 가지는 늘리지 않고 옹이와 다시 자람만 맞춘다.
 func new_day(day: int, grow: bool = true) -> void:
 	for i in kinds.size():
-		if grow and branches[i] < MAX_BRANCHES:
-			branches[i] += 1
+		if grow and branches[i] < branch_max[i]:
+			# 빈 자리 중 가장 낮은 곳에 하나가 다시 난다
+			for k in branch_max[i]:
+				if not has_twig(i, k):
+					_set_twigs(i, twig_bits[i] | (1 << k))
+					break
 		if felled_day[i] >= 0 and day - felled_day[i] >= REGROW_DAYS and not cutting.has(i):
 			_regrow(i)
 	for i in knots.keys():
@@ -605,7 +746,8 @@ func new_day(day: int, grow: bool = true) -> void:
 
 func _regrow(i: int) -> void:
 	felled_day[i] = -1
-	branches[i] = MAX_BRANCHES
+	twig_bits[i] = (1 << branch_max[i]) - 1
+	branches[i] = branch_max[i]
 	if stumps.has(i):
 		stumps[i].queue_free()
 		stumps.erase(i)
@@ -613,8 +755,9 @@ func _regrow(i: int) -> void:
 	_set_solid(i, true)
 
 
-## 저장한 상태로 되돌린다: 벤 나무는 그루터기만, 덜 꺾인 가지 수.
-func apply_saved(felled: Dictionary, branch_left: Dictionary) -> void:
+## 저장한 상태로 되돌린다: 벤 나무는 그루터기만, 꺾인 가지.
+## twig_left(2.14, 달린 자리 비트)가 있으면 그것을, 없으면(2.13 저장) 가지 수로 맞춘다.
+func apply_saved(felled: Dictionary, branch_left: Dictionary, twig_left: Dictionary = {}) -> void:
 	for key in felled:
 		var i := int(key)
 		if i < 0 or i >= kinds.size():
@@ -625,8 +768,12 @@ func apply_saved(felled: Dictionary, branch_left: Dictionary) -> void:
 		_make_stump(i)
 	for key in branch_left:
 		var i := int(key)
+		if i >= 0 and i < kinds.size() and not twig_left.has(key):
+			_set_twigs(i, _bits_for_count(i, int(branch_left[key])))
+	for key in twig_left:
+		var i := int(key)
 		if i >= 0 and i < kinds.size():
-			branches[i] = clampi(int(branch_left[key]), 0, MAX_BRANCHES)
+			_set_twigs(i, clampi(int(twig_left[key]), 0, 7))
 
 
 func saved_felled() -> Dictionary:
@@ -679,8 +826,17 @@ func apply_cutting(d: Dictionary) -> void:
 func saved_branches() -> Dictionary:
 	var out := {}
 	for i in kinds.size():
-		if branches[i] < MAX_BRANCHES:
+		if branches[i] < branch_max[i]:
 			out[str(i)] = branches[i]
+	return out
+
+
+## 꺾인 자리가 있는 나무의 달린 가지 비트
+func saved_twigs() -> Dictionary:
+	var out := {}
+	for i in kinds.size():
+		if branches[i] < branch_max[i]:
+			out[str(i)] = twig_bits[i]
 	return out
 
 

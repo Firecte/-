@@ -39,6 +39,8 @@ func _initialize() -> void:
 	mission_rules()
 	character_rules()
 	backup_rules()
+	fix_rules_2_14()
+	twig_rules()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -51,6 +53,7 @@ func _initialize() -> void:
 		await desert_scene()
 		await continue_after_death()
 		await new_game_confirm()
+		await scene_2_14()
 		# 마지막 월드를 지운 뒤 오디오 스레드가 반복 재생 중인 소리를 놓도록 기다린다.
 		await create_timer(0.15).timeout
 	_clean_files()
@@ -717,7 +720,7 @@ func smoke_scene() -> void:
 	var bd := 1e9
 	for i in forest.positions.size():
 		var d: float = forest.positions[i].distance_to(Vector3.ZERO)
-		if forest.standing(i) and forest.kinds[i] != 2 and d > 8.0 and d < bd and world.terrain.normal_at(forest.positions[i].x, forest.positions[i].z).y > 0.95:
+		if forest.standing(i) and forest.kinds[i] != 2 and forest.branches[i] > 0 and d > 8.0 and d < bd and world.terrain.normal_at(forest.positions[i].x, forest.positions[i].z).y > 0.95:
 			bd = d
 			best = i
 	var tp: Vector3 = forest.positions[best]
@@ -1176,3 +1179,195 @@ func backup_rules() -> void:
 	var it := UiKit.keep_items("벤 나무 3  ·  사냥 2")
 	check(it.replace(UiKit.JOIN, "").replace(UiKit.NBSP, " ") == "벤 나무 3  ·  사냥 2", "keep_items keeps the visible text")
 
+
+
+
+## 2.14: 2.13에서 찾은 버그 (규칙만)
+func fix_rules_2_14() -> void:
+	var s := fresh()
+	s.ember = 0.01
+	for k in 3:
+		s.tick(0.1)
+	check(s.ember_out() and s.ash_left() == int(SurvivalState.ASH_GRACE), "the ash countdown starts at 45 seconds")
+	for k in 100:
+		s.tick(0.1)
+	check(s.ash_left() == int(ceil(s.ash_timer)) and s.ash_left() >= 34 and s.ash_left() <= 35, "10 seconds later it shows about 35 seconds left, not 10 (%d)" % s.ash_left())
+	var a := fresh()
+	a.stats["banished"] = 3
+	var b := fresh()
+	b.load_dict(JSON.parse_string(JSON.stringify(a.to_dict())))
+	check(int(b.stats.get("banished", 0)) == 3, "banished shadows survive a save for the ending screen")
+
+
+## 2.14: 나무마다 0~3개의 곁가지 (사용자 요청)
+func twig_rules() -> void:
+	var counts := [0, 0, 0, 0]
+	var same := true
+	for i in 2000:
+		var n := Twigs.count_for(i, 4242)
+		counts[n] += 1
+		if n != Twigs.count_for(i, 4242):
+			same = false
+	check(same, "the same forest always grows the same branches")
+	check(counts.min() > 300, "trees carry 0, 1, 2 or 3 branches at random (%s)" % str(counts))
+	var t0 := Twigs.slot(10, 4242, 0, 0)
+	var t2 := Twigs.slot(10, 4242, 2, 0)
+	check(t0.origin.y > 0.9 and t2.origin.y < 1.7 and t2.origin.y > t0.origin.y, "branches hang within arm's reach, one above another")
+	check(Twigs.mesh(0) != null and Twigs.mesh(1) != null and Twigs.mesh(2) != null, "pine, maple and dead trees each have a branch model")
+
+
+func _twig_tree(world: Node, n: int, kind: int = -1) -> int:
+	var forest: Node = world.forest
+	var best := -1
+	var bd := 1e9
+	for i in forest.tree_count():
+		if not forest.standing(i) or forest.branch_max[i] != n or forest.branches[i] != n or (kind >= 0 and forest.kinds[i] != kind):
+			continue
+		var d: float = forest.positions[i].length()
+		if d > 25.0 and d < bd and world.terrain.normal_at(forest.positions[i].x, forest.positions[i].z).y > 0.95:
+			bd = d
+			best = i
+	return best
+
+
+func _twig_hidden(world: Node, i: int, k: int) -> bool:
+	return world.forest.twig_drawn[i * Twigs.MAX + k] == 0
+
+
+## 2.14: 곁가지 꺾기와 2.13 버그 수정 (월드)
+func scene_2_14() -> void:
+	var world: Node = await make_world("new", 5353)
+	await frames(5)
+	var s: SurvivalState = world.state
+	var forest: Node = world.forest
+	world.player.select("hand")
+	# 곁가지: 줄기에 보이고, 두 손으로 잡아 꺾어야 얻는다
+	var i := _twig_tree(world, 3, 1)
+	check(i >= 0, "a maple with three branches")
+	check(not _twig_hidden(world, i, 0) and not _twig_hidden(world, i, 2), "its branches are drawn on the trunk")
+	var mid: Vector3 = forest.twig_transform(i, 1) * Twigs.MID
+	var tp: Vector3 = forest.positions[i]
+	var away := Vector3(mid.x - tp.x, 0, mid.z - tp.z).normalized()
+	stand(world, tp + away * 1.5)
+	await frames(3)
+	face(world, tp + Vector3(0, 1.3, 0) + away * 0.2)
+	await frames(2)
+	world.interact.refresh()
+	check(world.interact.aim.get("type", "") == "node", "aim at the branchy tree")
+	var b0 := s.count("branch")
+	world.interact.primary()
+	var gone := -1
+	for k in 3:
+		if not forest.has_twig(i, k):
+			gone = k
+	check(s.count("branch") == b0 + 1 and forest.branches[i] == 2, "bare hands snap one branch off")
+	check(gone >= 0 and _twig_hidden(world, i, gone), "the snapped branch disappears from the trunk")
+	check(world.player.hands.anim == "snap", "the hands play the snapping motion")
+	var snapping := 0
+	for c in forest.get_children():
+		if c.get_script() == load("res://scripts/world/twig_snap.gd"):
+			snapping += 1
+	check(snapping == 1, "the branch bends and breaks off on screen")
+	await create_timer(1.0).timeout
+	snapping = 0
+	for c in forest.get_children():
+		if c.get_script() == load("res://scripts/world/twig_snap.gd"):
+			snapping += 1
+	check(snapping == 0, "the broken branch is gone after the motion")
+	# 저장: 어느 자리가 꺾였는지까지 남는다 (2.13 저장은 개수로)
+	var snap_d: Dictionary = SaveGame.snapshot(world)
+	forest._set_twigs(i, 7)
+	forest.apply_saved({}, snap_d["branches"], snap_d["twigs"])
+	check(not forest.has_twig(i, gone) and forest.branches[i] == 2, "a save remembers which branch was snapped")
+	forest.apply_saved({}, {str(i): 1}, {})
+	check(forest.branches[i] == 1 and forest.has_twig(i, 0), "a 2.13 save (count only) still loads")
+	forest.new_day(s.day_number() + 1)
+	check(forest.branches[i] == 2, "a branch grows back each day")
+	# 동료가 꺾은 가지: 내 가방은 그대로, 나무에서는 사라진다
+	var b1 := s.count("branch")
+	var k2: int = forest.pick_twig(i, world.player.camera.global_position, -world.player.camera.global_transform.basis.z)
+	world.net._apply("snap", {"i": i, "k": k2}, 77)
+	check(not forest.has_twig(i, k2) and s.count("branch") == b1, "a mate's snapped branch leaves my bag alone")
+	# 가지 없는 나무
+	var bare := _twig_tree(world, 0)
+	if bare >= 0:
+		stand(world, forest.positions[bare] + Vector3(1.4, 0, 0.4))
+		await frames(3)
+		face(world, forest.positions[bare] + Vector3(0, 1.2, 0))
+		await frames(2)
+		world.interact.refresh()
+		world.player.cooldown = 0.0
+		var b2 := s.count("branch")
+		world.interact.primary()
+		check(s.count("branch") == b2, "a tree with no branches gives nothing to bare hands")
+	# 도끼로 베면 달린 곁가지도 줄기와 함께 쓰러진다
+	var j := _twig_tree(world, 3)
+	s.tools["axe"] = true
+	forest.chop(j, forest.positions[j] + Vector3(1, 0, 0))
+	var node: Node = forest.cutting[j]
+	check(node.visual.get_child_count() >= 2 + 3 and _twig_hidden(world, j, 0), "a chopped tree takes its branches with it")
+	# 죽고 다시 시작해 맞은 아침은 '세 번의 밤'으로 세지 않는다
+	var n0 := Missions.count(s, "nights")
+	s.die("검사")
+	await frames(2)
+	world.respawn()
+	await frames(3)
+	check(Missions.count(s, "nights") == n0, "a respawn morning does not count as a night survived")
+	s.clock = (s.day_number()) * SurvivalState.PERIOD + 1.0
+	await frames(3)
+	check(Missions.count(s, "nights") == n0 + 1, "a morning reached alive still counts")
+	s.clock -= SurvivalState.PERIOD * 0.5
+	await frames(3)
+	s.clock += SurvivalState.PERIOD * 0.5
+	await frames(3)
+	check(Missions.count(s, "nights") == n0 + 1, "a LAN clock pulled back and forth does not count twice")
+	# 일시정지 메뉴에서 연 창은 닫으면 메뉴로
+	world.menu.show_pause()
+	world.menu.from_pause = true
+	world.menu.show_inventory()
+	world.menu.resume()
+	check(world.menu.current == "pause", "closing the bag opened from the menu goes back to the menu")
+	world.menu.resume()
+	check(world.menu.current == "" and not paused, "closing the menu returns to the game")
+	# LAN: 창을 열어도 게임이 멈추지 않고, 동료가 자른 통나무는 내 임무에 세지 않는다
+	Net.test_port = 31588
+	check(world.net.start_host(), "open the forest on LAN")
+	for name in ["show_inventory", "show_map", "show_shop"]:
+		world.menu.call(name)
+		check(not paused, "on LAN %s does not freeze the game" % name)
+		world.menu.resume()
+	world.menu.show_craft(false)
+	check(not paused, "on LAN the craft window does not freeze the game")
+	var c0 := s.clock
+	await create_timer(0.5).timeout
+	check(s.clock > c0 + 0.3, "on LAN the clock keeps running while a window is open")
+	world.menu.resume()
+	var t := _twig_tree(world, 2)
+	for k in 14:
+		forest.chop(t, forest.positions[t] + Vector3(1, 0, 0))
+		if forest.cutting.has(t) and forest.cutting[t].phase != 0:
+			break
+	var tree: Node = forest.cutting[t]
+	for k in 900:
+		if tree.phase == 4:
+			break
+		tree._process(1.0 / 60.0)
+	var lumber0 := Missions.count(s, "lumber")
+	var felled0: int = s.stats["felled"]
+	for k in 12:
+		if not forest.cutting.has(t):
+			break
+		world.net._apply("split", {"i": t}, 77)
+	check(not forest.cutting.has(t) and Missions.count(s, "lumber") == lumber0 and s.stats["felled"] == felled0, "a mate's split log does not count for my lumber mission")
+	world.net.shutdown()
+	# LAN 들어가기에 실패한 뒤 이어하면 저장된 캐릭터 그대로
+	world.menu.hide_all()
+	s.character = "dodam"
+	SaveGame.save_from(world)
+	World.character_override = "saemi"
+	world.continue_game()
+	await frames(3)
+	check(s.character == "dodam" and World.character_override == "", "continuing after a failed LAN join keeps the saved character")
+	SaveGame.erase()
+	world.queue_free()
+	await frames(3)

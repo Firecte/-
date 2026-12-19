@@ -305,7 +305,11 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 		"snap":
 			var i2 := int(d.get("i", -1))
 			if i2 >= 0 and i2 < forest.tree_count():
-				forest.snap(i2)
+				var k2 := int(d.get("k", -1))
+				if forest.has_twig(i2, k2):
+					forest.snap_twig(i2, k2, false)
+				else:
+					forest.snap(i2, false)
 		"split":
 			var i3 := int(d.get("i", -1))
 			if forest.cutting.has(i3) and is_instance_valid(forest.cutting[i3]):

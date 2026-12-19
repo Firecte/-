@@ -177,18 +177,25 @@ func _tree(i: int) -> void:
 		world.net.event("chop", {"i": i, "from": [at.x, at.y, at.z]})
 		world.tutorial_event("chop")
 		return
-	player.cooldown = 0.4
-	var got: Dictionary = forest.snap(i)
-	if got.is_empty():
+	# 2.14: 줄기에 실제로 달린 곁가지를 두 손으로 잡아 아래로 꺾는다. 꺾여야 가방에 들어온다.
+	var cam: Camera3D = player.camera
+	var k: int = forest.pick_twig(i, cam.global_position, -cam.global_transform.basis.z)
+	if k < 0:
+		player.cooldown = 0.4
 		player.hands.punch()
 		world.sound.play("thump", -8.0, 0.1)
-		world.state.note("꺾을 가지가 없습니다. 돌도끼가 있으면 나무를 벨 수 있어요")
+		if forest.branch_max[i] == 0:
+			world.state.note("이 나무에는 꺾을 곁가지가 없어요. 가지가 달린 나무를 찾아보세요")
+		else:
+			world.state.note("이 나무의 가지는 다 꺾었어요. 하루가 지나면 하나씩 다시 나요")
 		return
-	player.hands.grab()
-	world.net.event("snap", {"i": i})
-	world.sound.play("snap_branch", -4.0, 0.1)
+	player.cooldown = 0.62
+	# 얻은 것은 바로 가방에 넣고, 가지가 뚝 부러지는 순간 화면에 보여 준다
+	var got := {}
+	got.merge(forest.snap_twig(i, k, true, func(): world.hud.toast(got)))
+	player.hands.snap_branch()
+	world.net.event("snap", {"i": i, "k": k})
 	world.state.grant(got)
-	world.hud.toast(got)
 	world.tutorial_event("branch")
 
 

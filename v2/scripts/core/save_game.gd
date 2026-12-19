@@ -61,6 +61,7 @@ static func snapshot(world: Node) -> Dictionary:
 		"felled": world.forest.saved_felled(),
 		"cutting": world.forest.saved_cutting(),
 		"branches": world.forest.saved_branches(),
+		"twigs": world.forest.saved_twigs(),
 		"gathered": world.scatter.saved(),
 		"pickups": pickups,
 		"vehicles": vehicles,
@@ -170,7 +171,8 @@ static func apply_world(world: Node, d: Dictionary) -> void:
 	for i in bs.size():
 		bs[i].lit = i < lit.size() and bool(lit[i])
 		bs[i]._refresh()
-	world.forest.apply_saved(d.get("felled", {}), d.get("branches", {}))
+	var twigs: Variant = d.get("twigs", {})
+	world.forest.apply_saved(d.get("felled", {}), d.get("branches", {}), twigs if twigs is Dictionary else {})
 	var cut: Variant = d.get("cutting", {})
 	if cut is Dictionary:
 		world.forest.apply_cutting(cut)

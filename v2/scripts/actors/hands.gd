@@ -279,6 +279,11 @@ func grab() -> void:
 	_start("grab", 0.38, side)
 
 
+## 2.14: 곁가지를 두 손으로 잡아 아래로 꺾는다 (뻗기 → 쥐기 → 확 당기기 → 가져오기)
+func snap_branch() -> void:
+	_start("snap", 0.62, 1)
+
+
 func chop() -> void:
 	_start("chop", 0.42, 1)
 
@@ -404,6 +409,12 @@ func _right_pose(tool: String) -> Array:
 				p = p.lerp(Vector3(0.1, -0.62, -0.62), reach)
 				r = r.lerp(Vector3(-0.9, 0.0, -0.2), reach)
 				curl = 0.15 if anim_t < 0.55 else 1.0
+		"snap":
+			var reach := smoothstep(0.0, 0.22, anim_t) * (1.0 - smoothstep(0.72, 1.0, anim_t))
+			var pull := smoothstep(0.3, 0.42, anim_t) * (1.0 - smoothstep(0.62, 0.95, anim_t))
+			p = p.lerp(Vector3(0.1, -0.12, -0.64), reach) + Vector3(0.02, -0.2, 0.1) * pull
+			r = r.lerp(Vector3(0.45, 0.1, -0.35), reach) + Vector3(-0.85, 0.0, 0.15) * pull
+			curl = 0.2 if anim_t < 0.2 else 1.0
 		"chop":
 			# 뒤로 들었다가(0~0.35) 앞아래로 내려친다(0.35~0.6) 뒤 돌아온다.
 			var up := smoothstep(0.0, 0.3, anim_t) * (1.0 - smoothstep(0.32, 0.55, anim_t))
@@ -474,6 +485,12 @@ func _left_pose(tool: String) -> Array:
 				p = p.lerp(Vector3(-0.1, -0.62, -0.62), reach)
 				r = r.lerp(Vector3(-0.9, 0.0, 0.2), reach)
 				curl = 0.15 if anim_t < 0.55 else 1.0
+		"snap":
+			var reach2 := smoothstep(0.0, 0.22, anim_t) * (1.0 - smoothstep(0.72, 1.0, anim_t))
+			var pull2 := smoothstep(0.3, 0.42, anim_t) * (1.0 - smoothstep(0.62, 0.95, anim_t))
+			p = p.lerp(Vector3(-0.06, -0.08, -0.7), reach2) + Vector3(-0.02, -0.18, 0.1) * pull2
+			r = r.lerp(Vector3(0.45, -0.1, 0.35), reach2) + Vector3(-0.85, 0.0, -0.15) * pull2
+			curl = 0.2 if anim_t < 0.2 else 1.0
 		"chop":
 			var down := smoothstep(0.32, 0.55, anim_t) * (1.0 - smoothstep(0.7, 1.0, anim_t))
 			p += Vector3(0.12, 0.02, -0.16) * down

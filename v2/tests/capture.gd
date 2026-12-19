@@ -55,6 +55,8 @@ func _initialize() -> void:
 		await shot("02_belt_lantern_night")
 	if wants("chop"):
 		await chop_scene()
+	if wants("twigs"):
+		await twig_scene()
 	if wants("forest"):
 		var p := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) > 0.7, 80.0, 220.0)
 		await look(p, p + Vector3(30, 2, -10), 420.0)
@@ -313,6 +315,50 @@ func _initialize() -> void:
 
 
 # ── 나무 베기 ────────────────────────────────────────
+
+## 2.14: 줄기에 달린 곁가지(소나무·단풍·고목)와 맨손으로 꺾는 모습
+func twig_scene() -> void:
+	var forest: Node = world.forest
+	world.player.select("hand")
+	var names := ["pine", "maple", "dead"]
+	var first := -1
+	for kind in 3:
+		var best := -1
+		var bd := 1e9
+		for i in forest.positions.size():
+			if not forest.standing(i) or forest.kinds[i] != kind or forest.branch_max[i] != 3:
+				continue
+			var d: float = forest.positions[i].distance_to(Vector3(0, 0, 0))
+			var n: Vector3 = world.terrain.normal_at(forest.positions[i].x, forest.positions[i].z)
+			if d < bd and d > 20.0 and n.y > 0.96:
+				bd = d
+				best = i
+		if best < 0:
+			continue
+		if kind == 1:
+			first = best
+		var tp: Vector3 = forest.positions[best]
+		var mid: Vector3 = forest.twig_transform(best, 1) * Twigs.MID
+		var away := Vector3(mid.x - tp.x, 0, mid.z - tp.z).normalized()
+		var side := Vector3(-away.z, 0, away.x)
+		await look(tp + away * 2.2 + side * 1.4, tp + Vector3(0, 1.3 * forest.scales[best], 0), 300.0)
+		await shot("03_twigs_%s" % names[kind])
+	if first < 0:
+		return
+	var t2: Vector3 = forest.positions[first]
+	var m2: Vector3 = forest.twig_transform(first, 1) * Twigs.MID
+	var dir := Vector3(m2.x - t2.x, 0, m2.z - t2.z).normalized()
+	await look(t2 + dir * 1.9 + Vector3(-dir.z, 0, dir.x) * 0.9, m2, 300.0)
+	world.player.cooldown = 0.0
+	world.interact.refresh()
+	world.interact.primary()
+	await frames(11)
+	await shot("03_twig_snap_bend")
+	await frames(12)
+	await shot("03_twig_snap_to_hand")
+	await frames(30)
+	await shot("03_twig_snap_after")
+
 
 func chop_scene() -> void:
 	var s: SurvivalState = world.state

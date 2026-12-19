@@ -222,6 +222,11 @@ func _tick_ember(dt: float) -> void:
 		die("%d초 안에 불씨를 되살리지 못했어요" % int(ASH_GRACE))
 
 
+## 잿불일 때 죽기까지 남은 초 (화면에 보이는 숫자). 2.13까지는 0부터 거꾸로 올라갔다.
+func ash_left() -> int:
+	return int(ceil(ash_timer)) if ember_out() else 0
+
+
 func cold_relief() -> float:
 	return (1.0 - CLOAK_RELIEF * int(upgrades["cloak"])) * (1.0 - SCARF_RELIEF * int(upgrades["scarf"]))
 
