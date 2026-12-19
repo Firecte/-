@@ -285,6 +285,30 @@ static func icon(ci: CanvasItem, id: String, c: Vector2, s: float) -> void:
 			ci.draw_line(c + Vector2(-0.46, 0.22) * s, c + Vector2(0.48, -0.2) * s, Color(0.72, 0.74, 0.78), s * 0.11, true)
 			ci.draw_line(c + Vector2(0.3, -0.12) * s, c + Vector2(0.3, -0.24) * s, Color(0.72, 0.74, 0.78), s * 0.06, true)
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.48, 0.14) * s, c + Vector2(-0.1, 0.0) * s, c + Vector2(-0.06, 0.14) * s, c + Vector2(-0.4, 0.38) * s]), Color(0.78, 0.52, 0.3))
+		"carrot_seed", "seed_potato", "corn_seed", "pumpkin_seed":
+			# 씨앗 주머니
+			_ellipse(ci, c + Vector2(0, 0.1) * s, Vector2(0.34, 0.32) * s, Color(0.78, 0.66, 0.46))
+			ci.draw_rect(Rect2(c + Vector2(-0.14, -0.36) * s, Vector2(0.28, 0.2) * s), Color(0.7, 0.58, 0.4))
+			ci.draw_line(c + Vector2(-0.18, -0.18) * s, c + Vector2(0.18, -0.18) * s, Color(0.45, 0.3, 0.18), maxf(1.5, s * 0.06))
+			ci.draw_circle(c + Vector2(0, 0.12) * s, s * 0.14, col)
+		"carrot":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.12, -0.2) * s, c + Vector2(0.12, -0.2) * s, c + Vector2(0.0, 0.46) * s]), col)
+			for o in [-0.12, 0.0, 0.12]:
+				ci.draw_line(c + Vector2(0, -0.2) * s, c + Vector2(o, -0.46) * s, Color(0.3, 0.6, 0.25), maxf(1.5, s * 0.07), true)
+		"potato", "baked_potato":
+			_ellipse(ci, c, Vector2(0.4, 0.28) * s, col)
+			for o in [Vector2(-0.15, -0.05), Vector2(0.12, 0.08), Vector2(0.02, -0.12)]:
+				ci.draw_circle(c + o * s, s * 0.035, col.darkened(0.35))
+		"corn", "roast_corn":
+			_ellipse(ci, c + Vector2(0.04, 0) * s, Vector2(0.18, 0.4) * s, col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.2, 0.45) * s, c + Vector2(-0.16, -0.1) * s, c + Vector2(0.0, 0.3) * s]), Color(0.45, 0.65, 0.25))
+		"pumpkin", "pumpkin_roast":
+			for o in [-0.16, 0.0, 0.16]:
+				_ellipse(ci, c + Vector2(o, 0.06) * s, Vector2(0.2, 0.32) * s, col.darkened(absf(o)))
+			ci.draw_line(c + Vector2(0, -0.24) * s, c + Vector2(0.06, -0.42) * s, Color(0.35, 0.4, 0.15), maxf(1.5, s * 0.08), true)
+		"hoe":
+			ci.draw_line(c + Vector2(-0.38, 0.42) * s, c + Vector2(0.25, -0.3) * s, Color(0.55, 0.4, 0.25), s * 0.11, true)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.18, -0.36) * s, c + Vector2(0.46, -0.3) * s, c + Vector2(0.44, -0.04) * s, c + Vector2(0.3, -0.2) * s]), Color(0.6, 0.6, 0.62))
 		"hand":
 			ci.draw_rect(Rect2(c + Vector2(-0.24, -0.1) * s, Vector2(0.44, 0.42) * s), Color(0.86, 0.66, 0.52))
 			for i in 4:

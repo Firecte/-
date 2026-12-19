@@ -4,6 +4,7 @@ extends RefCounted
 ## 2.1(버전 2)은 숲의 시드, 벤 나무, 캔 채집물, 떨어진 물건, 탈것, 지도 안개, 안내 단계까지 담는다.
 ## 쓰는 도중 꺼져도 망가지지 않게 임시 파일에 쓴 뒤 바꿔 끼운다.
 ## 2.13: 바꿔 끼우기 전에 직전 저장을 .bak으로 남기고, 본 파일을 못 읽으면 .bak에서 이어 한다.
+## 2.16: "builds"(지은 집·밭: 자리, 방향, 단계, 문, 작물, 심은 시각)가 더해졌다. 형식 번호는 그대로(없으면 빈 목록).
 
 const PATH := "user://ember_grove_2_1.json"
 const VERSION := 2
@@ -65,6 +66,7 @@ static func snapshot(world: Node) -> Dictionary:
 		"gathered": world.scatter.saved(),
 		"pickups": pickups,
 		"vehicles": vehicles,
+		"builds": world.builds.to_save(),
 		"fog": world.fog_bytes(),
 		"tutorial": world.tutorial.to_dict(),
 		"ended": world.ended,
@@ -186,5 +188,7 @@ static func apply_world(world: Node, d: Dictionary) -> void:
 				v.repaired = bool(vd.get("repaired", false))
 				v._refresh_look()
 				break
+	# 2.16 지은 집과 밭(2.15 이전 저장에는 없다)
+	world.builds.apply_saved(d.get("builds", []))
 	world.ended = bool(d.get("ended", false))
 	world.ending_shown = world.ended

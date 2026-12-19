@@ -14,6 +14,9 @@ var craft_list: VBoxContainer
 var craft_msg: Label
 var craft_head: Label
 var craft_bench := false
+## 2.16 짓기 창
+var build_list: VBoxContainer
+var build_msg: Label
 var death_reason: Label
 var death_stats: Label
 var ending_stats: Label
@@ -146,6 +149,7 @@ func _ready() -> void:
 	_build_shop()
 	_build_bag()
 	_build_craft()
+	_build_build()
 	_build_map()
 	_build_death()
 	_build_ending()
@@ -733,8 +737,9 @@ func _refresh_bag() -> void:
 	for e in Shop.CATALOG:
 		if not e.get("repeat", false) and Shop.level(s, e["id"]) > 0:
 			ups.append("%s %d단계" % [e["name"], Shop.level(s, e["id"])])
-	bag_info.text = UiKit.keep_items("연료 비축 %d  ·  벤 나무 %d  ·  사냥 %d  ·  새 %d  ·  물고기 %d  ·  만든 것 %d\n강화: %s" % [
+	bag_info.text = UiKit.keep_items("연료 비축 %d  ·  벤 나무 %d  ·  사냥 %d  ·  새 %d  ·  물고기 %d  ·  만든 것 %d  ·  지은 집 %d  ·  거둔 작물 %d\n강화: %s" % [
 		int(s.fuel_reserve()), int(s.stats.get("felled", 0)), s.stats["hunted"], int(s.stats.get("birds", 0)), s.stats["fish"], int(s.stats.get("crafted", 0)),
+		int(s.stats.get("built", 0)), int(s.stats.get("harvests", 0)),
 		", ".join(ups) if not ups.is_empty() else "없음 (불지기 제단에서 불씨석으로 강화)"])
 
 
@@ -824,6 +829,75 @@ func _refresh_craft() -> void:
 			world.sound.play("fail" if msg != "" else "ui", -8.0)
 			_refresh_craft())
 		row.add_child(b)
+
+
+# ── 짓기 (2.16) ──────────────────────────────────────
+
+func _build_build() -> void:
+	var box := _screen("build", 820)
+	_label(box, "짓기", 36, UiKit.TEXT, true)
+	_label(box, "나뭇가지·돌·통나무·풀줄기로 집을 짓고, 돌괭이로 밭을 일궈요. 고른 뒤 몸 앞에 보이는 터가 초록이면 놓을 수 있어요.", 15, UiKit.DIM)
+	build_list = VBoxContainer.new()
+	build_list.add_theme_constant_override("separation", 8)
+	box.add_child(build_list)
+	build_msg = _label(box, "", 16, UiKit.WARM)
+	_button(box, "닫기", func(): resume())
+
+
+func show_build() -> void:
+	get_tree().paused = not world.net.is_online()
+	build_msg.text = ""
+	_refresh_build()
+	_show("build")
+
+
+func _refresh_build() -> void:
+	var s: SurvivalState = world.state
+	for c in build_list.get_children():
+		c.queue_free()
+	var counts := {"house": world.builds.houses().size(), "plot": world.builds.plots().size()}
+	for kind in Building.KINDS:
+		var info: Dictionary = Building.KINDS[kind]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		build_list.add_child(row)
+		var ic := IconView.new()
+		ic.id = "log" if kind == "house" else "hoe"
+		ic.custom_minimum_size = Vector2(40, 40)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(ic)
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(col)
+		var cap := Building.MAX_HOUSES if kind == "house" else Building.MAX_PLOTS
+		_label(col, "%s  (%d / %d)" % [info["name"], counts[kind], cap], 18, UiKit.TEXT, false, false)
+		var cost := Building.place_cost(kind)
+		var parts: Array[String] = []
+		for k in cost:
+			parts.append("%s %d/%d" % [Items.label(k), mini(s.count(k), int(cost[k])), int(cost[k])])
+		var line := "놓기: " + "  ".join(parts)
+		if kind == "house":
+			var rest: Array[String] = []
+			for st in range(2, Cabin.STAGES + 1):
+				rest.append("%s %s" % [Cabin.STAGE_NAMES[st], Items.describe(Building.stage_cost(st))])
+			line += "\n그다음 바라보고 {use}: " + " → ".join(rest)
+		_label(col, Controls.fmt(line + "\n" + str(info["desc"])), 14, UiKit.DIM)
+		var why := Building.why_not_kind(s, kind, counts["house"], counts["plot"])
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(150, 46)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.text = "자리 고르기" if why == "" else "부족"
+		b.disabled = why != ""
+		b.tooltip_text = Controls.fmt(why)
+		b.pressed.connect(func():
+			resume()
+			var msg: String = world.builds.begin(kind)
+			if msg != "":
+				world.state.note(msg))
+		row.add_child(b)
+		if why != "":
+			var w := _label(build_list, Controls.fmt(why), 13, UiKit.WARM)
+			w.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 
 # ── 지도 ─────────────────────────────────────────────
@@ -1087,7 +1161,7 @@ func _show(id: String) -> void:
 	for k in screens:
 		screens[k].visible = k == id
 	current = id
-	if not (id in ["pause", "bag", "craft", "map", "missions", "settings"]):
+	if not (id in ["pause", "bag", "craft", "build", "map", "missions", "settings"]):
 		from_pause = false
 	mouse_filter = Control.MOUSE_FILTER_STOP if id != "" else Control.MOUSE_FILTER_IGNORE
 	if id != "":
@@ -1196,7 +1270,7 @@ func show_ending() -> void:
 
 
 func resume() -> void:
-	if from_pause and current in ["bag", "craft", "map", "missions"]:
+	if from_pause and current in ["bag", "craft", "build", "map", "missions"]:
 		from_pause = false
 		show_pause()
 		return
@@ -1250,6 +1324,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		"craft":
 			if event.is_action_pressed("pause") or event.is_action_pressed("craft"):
+				resume()
+				get_viewport().set_input_as_handled()
+		"build":
+			if event.is_action_pressed("pause") or event.is_action_pressed("build"):
 				resume()
 				get_viewport().set_input_as_handled()
 		"map":

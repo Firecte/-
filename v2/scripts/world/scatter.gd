@@ -35,6 +35,8 @@ var grass_mesh: ArrayMesh
 var grass_mat: ShaderMaterial
 var timer := 0.0
 var day := 1
+## 2.16: 집과 밭 자리(x, z, 반지름). 그 안의 풀과 채집물은 걷어 낸다(바닥을 뚫고 나오지 않게).
+var cleared: Array[Vector3] = []
 
 
 func setup(world_node: Node, field: TerrainField, seed_in: int) -> void:
@@ -168,10 +170,31 @@ func touches_cactus(p: Vector3) -> bool:
 
 
 func available(e: Dictionary) -> bool:
+	if not cleared.is_empty() and is_cleared(e.pos.x, e.pos.z):
+		return false
 	if not taken.has(e.gid):
 		return true
 	var regrow: int = TYPES[e.type].regrow
 	return regrow > 0 and day - int(taken[e.gid]) >= regrow
+
+
+func is_cleared(x: float, z: float) -> bool:
+	for c in cleared:
+		if (x - c.x) * (x - c.x) + (z - c.y) * (z - c.y) < c.z * c.z:
+			return true
+	return false
+
+
+## 집·밭을 놓은 자리를 걷어 내고, 이미 보이는 칸은 다시 그린다.
+func clear_area(p: Vector3, r: float) -> void:
+	cleared.append(Vector3(p.x, p.z, r))
+	var lo := _key_of(p - Vector3(r, 0, r))
+	var hi := _key_of(p + Vector3(r, 0, r))
+	for z in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			var key := Vector2i(x, z)
+			if shown.has(key):
+				_refresh(key)
 
 
 # ── 보이기 ───────────────────────────────────────────
@@ -245,6 +268,8 @@ func _show(key: Vector2i, focus: Vector3) -> void:
 	var berries := []
 	for e in entries(key):
 		var ok := available(e)
+		if not cleared.is_empty() and is_cleared(e.pos.x, e.pos.z):
+			continue
 		if e.type == "bush":
 			if not groups.has("bush"):
 				groups["bush"] = []
@@ -328,6 +353,8 @@ func _add_grass(node: Node3D, key: Vector2i) -> void:
 		var s := r.randf_range(0.6, 1.25)
 		var h := terrain.height_at(x, z)
 		if h < TerrainField.WATER_Y + 0.25 or Vector2(x, z).length() < 3.5:
+			continue
+		if not cleared.is_empty() and is_cleared(x, z):
 			continue
 		var desert := terrain.desert_at(x, z)
 		var high := terrain.high_at(x, z)

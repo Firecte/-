@@ -1,0 +1,257 @@
+extends StaticBody3D
+## 2.16 밭 한 칸(1.8m 네모, 아홉 포기). 돌괭이로 일구고, 씨앗을 심으면 월드 시계를 따라 자란다.
+## 바라보고 E: 심기 / 남은 시간 보기 / 거두기. 빈 밭에서 좌클릭: 심을 씨앗 바꾸기.
+## 몸은 지나다닐 수 있고(충돌 층 4), 조준 광선만 닿는다.
+
+const SIZE := 1.8
+const LAYER := 8
+
+var world: Node
+var crop := ""
+var planted := 0.0
+## 빈 밭에서 고른 씨앗(Farming.ORDER 안의 이름)
+var choice := ""
+var _shown_stage := -2
+var _crop_mesh: MeshInstance3D
+var _timer := 0.0
+
+
+func _ready() -> void:
+	add_to_group("plot")
+	collision_layer = LAYER
+	collision_mask = 0
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(SIZE, 0.3, SIZE)
+	col.shape = box
+	col.position = Vector3(0, 0.1, 0)
+	add_child(col)
+	var soil := MeshInstance3D.new()
+	soil.mesh = _soil_mesh()
+	soil.material_override = Shapes.material(0.97)
+	soil.visibility_range_end = 220.0
+	add_child(soil)
+	_crop_mesh = MeshInstance3D.new()
+	_crop_mesh.material_override = Shapes.material(0.85)
+	_crop_mesh.visibility_range_end = 200.0
+	add_child(_crop_mesh)
+	_refresh()
+
+
+func _soil_mesh() -> Mesh:
+	var st := Shapes.begin()
+	var dirt := Color(0.36, 0.25, 0.16)
+	var terrain: TerrainField = world.terrain
+	# 밭이랑 세 줄(땅을 따라 높이를 맞춘다)
+	for k in 3:
+		var x := (k - 1) * SIZE / 3.0
+		for j in 3:
+			var z := (j - 1) * SIZE / 3.0
+			var p := global_transform * Vector3(x, 0, z) if is_inside_tree() else position + Vector3(x, 0, z)
+			var y := terrain.height_at(p.x, p.z) - position.y
+			Shapes.box(st, Vector3(SIZE / 3.0 - 0.08, 0.16, SIZE / 3.0 + 0.02), Shapes.xf(Vector3(x, y + 0.02, z)), dirt.lerp(dirt.darkened(0.15), float((k + j) % 2)))
+	# 모서리 말뚝과 낮은 가지 울타리
+	var wood := Color(0.45, 0.31, 0.19)
+	var h := SIZE * 0.5 + 0.08
+	var corners := [Vector3(-h, 0, -h), Vector3(h, 0, -h), Vector3(h, 0, h), Vector3(-h, 0, h)]
+	for i in 4:
+		var a: Vector3 = corners[i]
+		var b: Vector3 = corners[(i + 1) % 4]
+		var pa := global_transform * a if is_inside_tree() else position + a
+		var pb := global_transform * b if is_inside_tree() else position + b
+		a.y = terrain.height_at(pa.x, pa.z) - position.y
+		b.y = terrain.height_at(pb.x, pb.z) - position.y
+		Shapes.stick(st, a - Vector3(0, 0.1, 0), a + Vector3(0, 0.42, 0), 0.035, 0.028, wood)
+		Shapes.stick(st, a + Vector3(0, 0.3, 0), b + Vector3(0, 0.3, 0), 0.018, 0.018, wood.darkened(0.1))
+	return Shapes.finish(st)
+
+
+func growth() -> float:
+	return Farming.growth(crop, planted, world.state.clock) if crop != "" else 0.0
+
+
+func ripe() -> bool:
+	return crop != "" and growth() >= 1.0
+
+
+func describe() -> String:
+	if crop == "":
+		return "밭 · 비어 있음"
+	var name: String = Farming.CROPS[crop]["name"]
+	if ripe():
+		return "%s · 다 익었어요!" % name
+	return "%s · 자라는 중 %d%%" % [name, int(growth() * 100.0)]
+
+
+func actions() -> Array[String]:
+	var s: SurvivalState = world.state
+	if crop == "":
+		var owned := Farming.seeds_owned(s)
+		if owned.is_empty():
+			return ["심을 씨앗이 없어요 · 풀·갈대·덤불을 뜯으면 가끔 나와요"]
+		var pick := _pick(owned)
+		var seed_id: String = Farming.CROPS[pick]["seed"]
+		var lines: Array[String] = [Controls.hint("use", "%s 심기 (%d개 있음)" % [Items.label(seed_id), s.count(seed_id)])]
+		if owned.size() > 1:
+			lines.append(Controls.hint("attack", "다른 씨앗 고르기"))
+		return lines
+	if ripe():
+		return [Controls.hint("use", "거두기")]
+	var left := Farming.seconds_left(crop, planted, s.clock)
+	return ["다 익기까지 약 %d분 %02d초" % [int(left) / 60, int(left) % 60]]
+
+
+func _pick(owned: Array[String]) -> String:
+	if choice in owned:
+		return choice
+	return owned[0]
+
+
+## 좌클릭: 심을 씨앗을 바꾼다
+func cycle_choice() -> void:
+	var owned := Farming.seeds_owned(world.state)
+	if owned.size() < 2:
+		return
+	var i := owned.find(_pick(owned))
+	choice = owned[(i + 1) % owned.size()]
+	world.state.note("심을 씨앗: %s" % Items.label(Farming.CROPS[choice]["seed"]))
+
+
+## E. 한 일이 있으면 true
+func use() -> bool:
+	var s: SurvivalState = world.state
+	if crop == "":
+		var owned := Farming.seeds_owned(s)
+		if owned.is_empty():
+			s.note("심을 씨앗이 없어요 · 풀·갈대·덤불을 뜯으면 가끔 나와요")
+			return false
+		var pick := _pick(owned)
+		s.spend(Farming.CROPS[pick]["seed"])
+		plant(pick, s.clock, true)
+		s.note("%s 심었어요 · 다 익으면 거둬요" % Korean.josa(Items.label(Farming.CROPS[pick]["seed"]), "을"))
+		world.tutorial_event("plant")
+		return true
+	if ripe():
+		var got := Farming.harvest(crop, hash([snappedf(global_position.x, 0.1), snappedf(global_position.z, 0.1), int(planted)]))
+		s.grant(got)
+		world.hud.toast(got)
+		world.sound.play_at(world, global_position, "harvest", 0.0, 20.0)
+		Fx.burst(world, global_position + Vector3(0, 0.4, 0), "leaf")
+		s.stats["harvests"] = int(s.stats.get("harvests", 0)) + 1
+		world.tutorial_event("harvest")
+		clear(true)
+		return true
+	s.note("%s 아직 자라는 중이에요 (%d%%)" % [Korean.josa(Farming.CROPS[crop]["name"], "이"), int(growth() * 100.0)])
+	return false
+
+
+func plant(what: String, at_clock: float, by_me: bool) -> void:
+	crop = what
+	planted = at_clock
+	world.sound.play_at(world, global_position, "plant", 0.0, 20.0)
+	_refresh()
+	if by_me and world.net != null:
+		world.net.event("plot", {"at": _at(), "crop": crop, "planted": planted})
+
+
+func clear(by_me: bool) -> void:
+	crop = ""
+	planted = 0.0
+	_refresh()
+	if by_me and world.net != null:
+		world.net.event("plot", {"at": _at(), "crop": "", "planted": 0.0})
+
+
+func _at() -> Array:
+	return [snappedf(global_position.x, 0.01), snappedf(global_position.y, 0.01), snappedf(global_position.z, 0.01)]
+
+
+func _process(delta: float) -> void:
+	_timer -= delta
+	if _timer > 0.0:
+		return
+	_timer = 1.0
+	var st := -1 if crop == "" else Farming.stage(growth())
+	if st != _shown_stage:
+		_refresh()
+
+
+func _refresh() -> void:
+	var st := -1 if crop == "" else Farming.stage(growth())
+	_shown_stage = st
+	if st < 0:
+		_crop_mesh.mesh = null
+		return
+	_crop_mesh.mesh = _plants(crop, st)
+
+
+## 아홉 포기의 모양(단계마다 다르다)
+func _plants(what: String, st: int) -> Mesh:
+	var m := Shapes.begin()
+	var info: Dictionary = Farming.CROPS[what]
+	var leaf: Color = info["leaf"]
+	var fruit: Color = info["fruit"]
+	var terrain: TerrainField = world.terrain
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([what, int(planted)])
+	for k in 3:
+		for j in 3:
+			var x := (k - 1) * SIZE / 3.0 + rng.randf_range(-0.05, 0.05)
+			var z := (j - 1) * SIZE / 3.0 + rng.randf_range(-0.05, 0.05)
+			var p := global_transform * Vector3(x, 0, z)
+			var y := terrain.height_at(p.x, p.z) - position.y + 0.1
+			var base := Vector3(x, y, z)
+			var yaw := rng.randf() * TAU
+			match st:
+				0:
+					Shapes.ball(m, 0.05, Shapes.xf(base, Vector3.ZERO, Vector3(1.4, 0.5, 1.4)), Color(0.3, 0.2, 0.12), 6, 3)
+				1:
+					for a in [yaw, yaw + PI]:
+						var tip := base + Vector3(cos(a) * 0.08, 0.1, sin(a) * 0.08)
+						Shapes.stick(m, base, tip, 0.012, 0.004, leaf, 4)
+						Shapes.ball(m, 0.035, Shapes.xf(tip, Vector3(0, -a, 0), Vector3(1.6, 0.3, 0.9)), leaf.lightened(0.1), 5, 3)
+				_:
+					_grown(m, what, base, yaw, st == 3, leaf, fruit, rng)
+	return Shapes.finish(m)
+
+
+func _grown(m: SurfaceTool, what: String, base: Vector3, yaw: float, ripe_now: bool, leaf: Color, fruit: Color, rng: RandomNumberGenerator) -> void:
+	var grow := 1.0 if ripe_now else 0.6
+	match what:
+		"carrot":
+			for i in 5:
+				var a := yaw + i * TAU / 5.0
+				Shapes.stick(m, base, base + Vector3(cos(a) * 0.1, 0.28 * grow, sin(a) * 0.1), 0.012, 0.006, leaf, 4)
+			if ripe_now:
+				Shapes.cyl(m, 0.035, 0.045, 0.06, Shapes.xf(base + Vector3(0, -0.01, 0)), fruit, 6)
+		"potato":
+			for i in 6:
+				var a := yaw + i * TAU / 6.0
+				var tip := base + Vector3(cos(a) * 0.16, 0.2 * grow, sin(a) * 0.16)
+				Shapes.stick(m, base, tip, 0.015, 0.008, leaf, 4)
+				Shapes.ball(m, 0.06 * grow, Shapes.xf(tip, Vector3.ZERO, Vector3(1.2, 0.5, 1.2)), leaf.lightened(0.08), 5, 3)
+			if ripe_now:
+				for i in 3:
+					Shapes.ball(m, 0.025, Shapes.xf(base + Vector3(rng.randf_range(-0.1, 0.1), 0.24, rng.randf_range(-0.1, 0.1))), Color(0.95, 0.95, 0.9), 4, 2)
+		"corn":
+			var top := base + Vector3(0, 1.4 * grow, 0)
+			Shapes.stick(m, base, top, 0.028, 0.015, leaf.darkened(0.05), 5)
+			for i in 4:
+				var a := yaw + i * 1.7
+				var at := base.lerp(top, 0.25 + i * 0.17)
+				Shapes.stick(m, at, at + Vector3(cos(a) * 0.3 * grow, 0.12, sin(a) * 0.3 * grow), 0.02, 0.004, leaf, 4)
+			Shapes.stick(m, top, top + Vector3(0, 0.15, 0), 0.01, 0.003, Color(0.85, 0.75, 0.45), 4)
+			if ripe_now:
+				var cob := base.lerp(top, 0.55) + Vector3(cos(yaw) * 0.05, 0, sin(yaw) * 0.05)
+				Shapes.ball(m, 0.045, Shapes.xf(cob, Vector3(0, 0, 0.4), Vector3(1.0, 2.6, 1.0)), fruit, 6, 4)
+				Shapes.ball(m, 0.05, Shapes.xf(cob + Vector3(0, -0.04, 0), Vector3(0, 0, 0.4), Vector3(1.0, 2.0, 1.0)), leaf.lightened(0.2), 6, 4)
+		"pumpkin":
+			for i in 3:
+				var a := yaw + i * 2.1
+				var tip := base + Vector3(cos(a) * 0.22, 0.12 * grow, sin(a) * 0.22)
+				Shapes.stick(m, base, tip, 0.012, 0.008, leaf.darkened(0.1), 4)
+				Shapes.ball(m, 0.09 * grow, Shapes.xf(tip, Vector3.ZERO, Vector3(1.3, 0.35, 1.3)), leaf, 6, 3)
+			if ripe_now:
+				var pc := base + Vector3(cos(yaw + 1.0) * 0.08, 0.06, sin(yaw + 1.0) * 0.08)
+				Shapes.ball(m, 0.15, Shapes.xf(pc, Vector3.ZERO, Vector3(1.15, 0.85, 1.15)), fruit, 9, 6, true)
+				Shapes.stick(m, pc + Vector3(0, 0.12, 0), pc + Vector3(0.02, 0.18, 0), 0.015, 0.012, Color(0.35, 0.3, 0.15), 4)

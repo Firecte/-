@@ -505,6 +505,33 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 					v2.set_driver(_avatar(from))
 				elif v2.driver != null and v2.driver.get_meta("peer", -1) == from:
 					v2.set_driver(null)
+		# 2.16 짓기·문·밭
+		"build":
+			var at2 := _v3(d.get("at", [0, 0, 0]))
+			var b: Node = world.builds
+			if b.near(at2, "house", 0.5) == null and b.near(at2, "plot", 0.5) == null:
+				if str(d.get("kind", "")) == "house" and b.houses().size() < Building.MAX_HOUSES:
+					b.add_house(at2, float(d.get("yaw", 0.0)), 1, false)
+				elif str(d.get("kind", "")) == "plot" and b.plots().size() < Building.MAX_PLOTS:
+					b.add_plot(at2, float(d.get("yaw", 0.0)), "", 0.0)
+		"house":
+			var h: Node = world.builds.near(_v3(d.get("at", [0, 0, 0])), "house", 1.0)
+			if h != null:
+				world.builds.set_stage(h, clampi(int(d.get("stage", 1)), 1, Cabin.STAGES))
+		"door":
+			var dp := _v3(d.get("at", [0, 0, 0]))
+			for door in get_tree().get_nodes_in_group("door"):
+				if (door as Node3D).global_position.distance_to(dp) < 0.6:
+					door.set_open(bool(d.get("open", false)), false)
+					break
+		"plot":
+			var pl: Node = world.builds.near(_v3(d.get("at", [0, 0, 0])), "plot", 0.6)
+			if pl != null:
+				var crop := str(d.get("crop", ""))
+				if Farming.CROPS.has(crop):
+					pl.plant(crop, float(d.get("planted", world.state.clock)), false)
+				else:
+					pl.clear(false)
 		"clock":
 			if is_client():
 				var c := float(d.get("clock", world.state.clock))

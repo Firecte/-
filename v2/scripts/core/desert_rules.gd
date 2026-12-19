@@ -5,7 +5,8 @@ const HOUR := SurvivalState.PERIOD / 24.0
 ## 2.13: 사용자 요청으로 폭풍을 두 배 길게 (12초 → 24초, 한 게임 시간 50초 중)
 const STORM_DURATION := 24.0
 const WARNING := 12.0
-const CANOPY := 3.4
+## 2.16: 대피소가 천막(3.4m)에서 오두막으로 바뀌었다. 오두막 안쪽 절반 너비(Cabin.INNER와 같다).
+const CANOPY := 2.51
 const THORN_DAMAGE := 3.0
 const THORN_INTERVAL := 1.25
 

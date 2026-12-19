@@ -25,6 +25,8 @@ const RECIPES := [
 		"desc": "빛나는 균열을 파서 불씨석을 찾습니다"},
 	{"id": "basket", "name": "바구니", "needs": {"fiber": 5, "branch": 1}, "tool": "basket",
 		"desc": "소나무를 흔들어 떨어지는 솔방울을 받습니다"},
+	{"id": "hoe", "name": "돌괭이", "needs": {"branch": 2, "rock": 2, "fiber": 1}, "tool": "hoe",
+		"desc": "짓기 창({build})에서 밭을 일궈 씨앗을 심습니다"},
 	{"id": "gun", "name": "화승총", "needs": {"scrap": 5, "log": 2, "resin": 2}, "tool": "gun", "bench": true,
 		"desc": "불씨로 심지를 당겨 쏘는 총. 화약과 탄환이 한 발씩 듭니다"},
 	{"id": "powder", "name": "화약 3개", "needs": {"charcoal": 1, "sulfur": 1}, "gives": {"powder": 3}, "bench": true,

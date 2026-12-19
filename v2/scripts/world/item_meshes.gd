@@ -10,6 +10,7 @@ const RADIUS := {
 	"hide": 0.05, "feather": 0.04, "scrap": 0.1, "sulfur": 0.12, "charcoal": 0.08, "resin": 0.07,
 	"meat": 0.08, "cooked": 0.08, "fish": 0.07, "grilled_fish": 0.07, "fish_oil": 0.08, "tallow": 0.08,
 	"spark": 0.06, "stone": 0.08, "cactus": 0.1, "powder": 0.08, "bullet": 0.04, "spear": 0.05, "torch": 0.06,
+	"pumpkin": 0.13, "pumpkin_roast": 0.13, "potato": 0.07, "baked_potato": 0.07, "corn": 0.06, "roast_corn": 0.06,
 }
 ## 물에 뜨는 물건
 const FLOATS := ["log", "branch", "pinecone", "berry", "fiber", "hide", "feather", "resin", "cactus", "spear", "torch", "charcoal"]
@@ -126,6 +127,21 @@ static func mesh(id: String) -> Mesh:
 		"torch":
 			Shapes.stick(st, Vector3(-0.3, 0.03, 0), Vector3(0.22, 0.04, 0), 0.022, 0.026, Color(0.45, 0.32, 0.2))
 			Shapes.cyl(st, 0.045, 0.04, 0.12, Shapes.xf(Vector3(0.26, 0.04, 0), Vector3(0, 0, PI * 0.5)), Color(0.32, 0.22, 0.12), 7)
+		"carrot_seed", "seed_potato", "corn_seed", "pumpkin_seed":
+			Shapes.ball(st, 0.07, Shapes.xf(Vector3(0, 0.06, 0), Vector3.ZERO, Vector3(1, 0.85, 1)), Color(0.78, 0.66, 0.46), 7, 4)
+			Shapes.cyl(st, 0.025, 0.04, 0.05, Shapes.xf(Vector3(0, 0.13, 0)), Color(0.7, 0.58, 0.4), 6)
+			Shapes.ball(st, 0.025, Shapes.xf(Vector3(0.05, 0.1, 0.03)), c, 5, 3)
+		"carrot":
+			Shapes.stick(st, Vector3(-0.12, 0.04, 0), Vector3(0.1, 0.04, 0), 0.04, 0.008, c, 6)
+			Shapes.stick(st, Vector3(-0.12, 0.04, 0), Vector3(-0.2, 0.08, 0.02), 0.012, 0.006, Color(0.3, 0.6, 0.25), 4)
+		"potato", "baked_potato":
+			Shapes.ball(st, 0.07, Shapes.xf(Vector3(0, 0.05, 0), Vector3(0, 0.4, 0), Vector3(1.3, 0.8, 1.0)), c, 7, 4)
+		"corn", "roast_corn":
+			Shapes.ball(st, 0.05, Shapes.xf(Vector3(0, 0.05, 0), Vector3(0, 0, PI * 0.5), Vector3(1, 2.8, 1)), c, 7, 4)
+			Shapes.ball(st, 0.045, Shapes.xf(Vector3(0.1, 0.05, 0), Vector3(0, 0, PI * 0.5), Vector3(1, 1.6, 1.1)), Color(0.5, 0.68, 0.3), 6, 3)
+		"pumpkin", "pumpkin_roast":
+			Shapes.ball(st, 0.13, Shapes.xf(Vector3(0, 0.1, 0), Vector3.ZERO, Vector3(1.15, 0.8, 1.15)), c, 9, 6, true)
+			Shapes.stick(st, Vector3(0, 0.19, 0), Vector3(0.02, 0.25, 0), 0.015, 0.012, Color(0.35, 0.3, 0.15), 4)
 		_:
 			Shapes.box(st, Vector3(0.12, 0.08, 0.1), Shapes.xf(Vector3(0, 0.04, 0)), c)
 	var m := Shapes.finish(st)

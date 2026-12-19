@@ -77,6 +77,13 @@ func hint() -> Dictionary:
 	if aim.has("node") and not is_instance_valid(aim["node"]):
 		aim = {}
 	var s: SurvivalState = world.state
+	var b: Node = world.builds
+	if b != null and b.placing != "":
+		var head: String = "%s 짓기 · 자리 고르기" % Building.KINDS[b.placing]["name"]
+		var lines0: Array[String] = []
+		lines0.append(b.why if b.why != "" else Controls.hint("attack", "여기에 짓기 (%s)" % Items.describe(Building.place_cost(b.placing))))
+		lines0.append(Controls.fmt("{tool_next} 돌리기 · {aim} 그만두기"))
+		return {"title": head, "lines": lines0}
 	if world.player != null and world.player.vehicle != null:
 		var v: Node = world.player.vehicle
 		var lines: Array[String] = [Controls.hint("use", "내리기")]
@@ -145,6 +152,9 @@ func primary() -> void:
 				player.hands.grab()
 				player.cooldown = 0.4
 				world.tend_fire(n)
+			elif n.is_in_group("plot") and n.crop == "":
+				player.cooldown = 0.3
+				n.cycle_choice()
 			else:
 				_swing_empty()
 		_:
@@ -267,8 +277,13 @@ func _work_scatter() -> void:
 	var sfx := {"stick": "pickup_stick", "pebble": "pickup_stone", "reed": "pickup_grass", "tuft": "pickup_grass",
 		"bush": "pick_berry", "cactus": "pick_berry", "scrap": "pickup_scrap"}
 	world.sound.play(sfx.get(r.type, "pickup"), -4.0, 0.08)
-	s.grant(r.give)
-	world.hud.toast(r.give)
+	# 2.16: 풀·갈대·덤불에서 가끔 씨앗이 함께 나온다
+	var got: Dictionary = r.give.duplicate()
+	var seeds := Farming.forage(r.type, randf())
+	for id in seeds:
+		got[id] = int(got.get(id, 0)) + int(seeds[id])
+	s.grant(got)
+	world.hud.toast(got)
 	world.tutorial_event("gather_" + r.type)
 
 
@@ -618,5 +633,20 @@ func _use_node(t: Node) -> void:
 		return
 	if t.is_in_group("animal"):
 		s.note("때리기 ({attack}) · 창은 눌렀다 떼면 던져요 ({aim})")
+		return
+	# 2.16: 문, 짓는 집, 밭
+	if t.is_in_group("door"):
+		if t.toggle():
+			world.player.hands.grab()
+		return
+	if t.is_in_group("cabin"):
+		if t.style == "wood" and t.stage < Cabin.STAGES:
+			world.builds.raise(t)
+		else:
+			s.note("문을 열고 들어가면 비와 모래폭풍을 피해요")
+		return
+	if t.is_in_group("plot"):
+		if t.use():
+			world.player.hands.grab()
 		return
 	s.note("이것으로는 할 수 있는 일이 없습니다")

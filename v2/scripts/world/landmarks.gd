@@ -114,8 +114,9 @@ static func _dock(terrain: TerrainField, lake: Dictionary) -> Dictionary:
 static func build(world: Node, p: Dictionary) -> void:
 	var terrain: TerrainField = world.terrain
 	_oasis_palms(world, terrain.lake_of_kind("oasis"))
+	# 2.16: 사막 대피소는 문을 열고 들어가는 오두막(문은 사막 가운데 쪽)
 	for site: Vector3 in p.shelters:
-		world.props.add_child(DesertShelter.build(terrain, site))
+		world.props.add_child(Cabin.desert(world, site, Cabin.face_yaw(site, terrain.desert_c)))
 	# 야영지
 	var fire_pos: Vector3 = p.fire
 	world.add_campfire(fire_pos)

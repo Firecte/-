@@ -70,6 +70,8 @@ func _ready() -> void:
 	ray = RayCast3D.new()
 	ray.target_position = Vector3(0, 0, -REACH)
 	ray.add_exception(self)
+	# 2.16: 밭(층 4)은 몸으로는 지나가고 조준만 닿는다
+	ray.collision_mask = 1 | 8
 	camera.add_child(ray)
 	view = Node3D.new()
 	camera.add_child(view)

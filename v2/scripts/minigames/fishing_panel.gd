@@ -16,7 +16,9 @@ func begin() -> void:
 	var wp: Variant = world.player.water_point()
 	water_at = wp if wp != null else world.player_position() + Vector3(0, 0, -4)
 	world.player.hands.fishing = true
-	model.start(rng.randi(), int(world.state.upgrades["rod"]))
+	# 2.16: 작은 못에는 대형 어종이 없다
+	var lake: Dictionary = world.terrain.lake_at(water_at.x, water_at.z)
+	model.start(rng.randi(), int(world.state.upgrades["rod"]), str(lake.get("kind", "big")))
 	bobber = Node3D.new()
 	var white := StandardMaterial3D.new()
 	white.albedo_color = Color(0.95, 0.95, 0.92)
@@ -73,7 +75,7 @@ func step(delta: float) -> void:
 		var reeled: Vector3 = water_at + pull.normalized() * minf(pull.length() - 1.5, model.progress * pull.length() * 0.7)
 		jitter = Vector3(sin(t * 31.0), 0, cos(t * 27.0)) * 0.05 * model.thrash
 		bobber.global_position = Vector3(reeled.x, TerrainField.WATER_Y - 0.05, reeled.z) + jitter
-		if rng.randf() < model.thrash * 0.05:
+		if rng.randf() < model.thrash * (0.09 if model.big() else 0.05):
 			Fx.burst(world, bobber.global_position, "splash")
 	else:
 		bobber.global_position = water_at + Vector3(0, bob - model.dip * 0.14, 0)
@@ -82,6 +84,11 @@ func step(delta: float) -> void:
 		if model.phase == FishingModel.Phase.CAUGHT:
 			world.state.stats["fish"] += 1
 			world.tutorial_event("fish")
+			if model.big():
+				world.state.stats["big_fish"] = int(world.state.stats.get("big_fish", 0)) + 1
+				world.tutorial_event("big_fish")
+				world.sound.play_at(world, bobber.global_position, "big_splash", 2.0, 40.0)
+				Fx.burst(world, bobber.global_position, "splash")
 			finish(model.rewards(), model.message, true)
 		else:
 			finish({}, model.message, false)

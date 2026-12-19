@@ -12,6 +12,7 @@ var nearest_shelter := Vector3.INF
 var in_shelter := false
 ## 2.16: 벽과 지붕이 있는 곳(사막 오두막, 지은 집) 안. 새·짐승이 덤비지 않는다.
 var indoors := false
+var door_shut := false
 var warning_seconds := 0
 var wet := 0.0
 var events: Array[Dictionary] = []
@@ -143,13 +144,17 @@ func _process(delta: float) -> void:
 	# 일반 강풍과 분리한다. 모래폭풍은 한 게임 시간마다 사막 안에서만 분다.
 	var exposure := smoothstep(0.4, 0.75, desert)
 	nearest_shelter = DesertRules.nearest(p, world.plan.shelters) if exposure > 0.0 else Vector3.INF
-	in_shelter = nearest_shelter.is_finite() and DesertRules.under_roof(p, nearest_shelter)
+	# 2.16: 오두막·지은 집 안(지붕 아래). 사막 오두막이면 폭풍 임무도 센다.
+	var cabin: Node = world.cabin_at(p)
+	indoors = cabin != null
+	door_shut = cabin != null and cabin.door_closed()
+	in_shelter = cabin != null and cabin.style == "desert"
 	var remaining := DesertRules.until_storm(s.clock)
 	warning_seconds = ceili(remaining) if exposure > 0.0 and remaining <= DesertRules.WARNING else 0
 	sand = float(forced.get("sand", DesertRules.storm_level(s.clock))) * exposure
 	wet = move_toward(wet, 1.0 if rain > 0.2 else 0.0, delta * (0.05 if rain > 0.2 else 0.01))
 	var covered_vehicle: bool = world.player != null and world.player.vehicle != null and world.player.vehicle.kind != "boat"
-	var sheltered: bool = in_shelter or covered_vehicle or world.forest.sheltered(p)
+	var sheltered: bool = indoors or covered_vehicle or world.forest.sheltered(p)
 	s.sheltered = sheltered
 	s.rain = rain
 	s.sandstorm = sand
@@ -183,12 +188,18 @@ func _process(delta: float) -> void:
 		rain_loop.volume_db -= 5.0
 	gust_loop.volume_db = lerpf(-40.0, -8.0, clampf(maxf(wind - 0.15, sand) * 1.2, 0.0, 1.0)) if on else -80.0
 	if on and sheltered and sand > 0.0:
-		gust_loop.volume_db -= sand * 14.0
+		gust_loop.volume_db -= sand * (22.0 if indoors and door_shut else 14.0)
 
 
 ## 하늘·안개에 더할 값: x=어두워짐, y=번개, z=모래 안개
 func sky_mod() -> Vector3:
-	return Vector3(clampf(rain * 0.55 + storm * 0.25, 0.0, 0.8), flash, sand * (0.22 if world.state.sheltered else 1.0))
+	# 문을 닫은 오두막 안에는 모래 안개가 거의 들지 않는다.
+	var keep := 1.0
+	if indoors:
+		keep = 0.06 if door_shut else 0.22
+	elif world.state.sheltered:
+		keep = 0.22
+	return Vector3(clampf(rain * 0.55 + storm * 0.25, 0.0, 0.8), flash, sand * keep)
 
 
 func label() -> String:

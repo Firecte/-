@@ -253,6 +253,72 @@ func _initialize() -> void:
 		eb.wings[1].rotation.z = 0.25
 		await frames(5)
 		await shot("41_birds_2_16")
+	if wants("hut216"):
+		# 2.16 사막 오두막: 밖에서 본 모습과 문을 연 안쪽
+		var site: Vector3 = world.plan.shelters[0]
+		var hut: Node = null
+		for c in world.props.get_children():
+			if c is Cabin and Vector2(c.global_position.x - site.x, c.global_position.z - site.z).length() < 0.5:
+				hut = c
+		var front: Vector3 = hut.global_transform * Vector3(2.5, 0, -Cabin.HALF - 7.5)
+		await look(front, hut.global_position + Vector3(0, 1.8, 0), 330.0)
+		await shot("42_desert_hut")
+		hut.door.set_open(true, false)
+		await frames(40)
+		var door_view: Vector3 = hut.global_transform * Vector3(0.0, 0, -Cabin.HALF - 2.6)
+		await look(door_view, hut.global_transform * Vector3(0, 1.2, 1.0), 330.0)
+		await shot("43_desert_hut_door")
+		world.weather.forced = {"sand": 1.0}
+		world.state.clock = 2 * DesertRules.HOUR + 6.0
+		hut.door.set_open(false, false)
+		await frames(40)
+		var inside: Vector3 = hut.global_transform * Vector3(1.4, 0, 1.6)
+		world.player.global_position = inside + Vector3(0, hut.floor_y + 0.1, 0)
+		await frames(2)
+		var eye: Vector3 = world.player.camera.global_position
+		var to: Vector3 = (hut.global_transform * Vector3(-0.5, hut.floor_y + 1.2, -Cabin.HALF)) - eye
+		world.player.rotation.y = atan2(-to.x, -to.z)
+		world.player.camera.rotation.x = atan2(to.y, Vector2(to.x, to.z).length())
+		await frames(30)
+		await shot("44_desert_hut_inside_storm")
+		world.weather.forced = {}
+	if wants("house216"):
+		# 2.16 집 짓기: 단계별 집과 밭
+		var spot := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) < 0.08 and world.terrain.desert_at(v.x, v.z) < 0.25 and world.terrain.normal_at(v.x, v.z).y > 0.985 and world.forest.trees_near(v, 14.0).is_empty(), 30.0, 220.0)
+		var b: Node = world.builds
+		var row := [[Vector3(-7.0, 0, -4.0), 1], [Vector3(0.0, 0, -6.5), 2], [Vector3(7.5, 0, -4.0), 4]]
+		for r in row:
+			var at4: Vector3 = spot + (r[0] as Vector3) * 1.0
+			at4.y = world.terrain.height_at(at4.x, at4.z)
+			b.add_house(at4, 0.0, int(r[1]), false)
+		var crops := ["carrot", "potato", "corn", "pumpkin"]
+		for i in 4:
+			var pa: Vector3 = spot + Vector3(-3.0 + i * 2.1, 0, 4.0)
+			pa.y = world.terrain.height_at(pa.x, pa.z)
+			var plot: Node = b.add_plot(pa, 0.0, crops[i], world.state.clock - Farming.grow_seconds(crops[i]) * (1.0 if i != 1 else 0.6))
+		await look(spot + Vector3(0, 0, 12.5), spot + Vector3(0, 1.0, -3.0), 330.0)
+		await shot("45_houses_and_farm")
+		world.builds.houses()[1].stage = 3
+		world.builds.houses()[1].rebuild()
+		var last: Node = world.builds.houses()[2]
+		last.door.set_open(true, false)
+		await frames(40)
+		await look(last.global_transform * Vector3(-1.2, 0, -Cabin.HALF - 4.5), last.global_transform * Vector3(0, 1.4, 0), 330.0)
+		await shot("46_house_door")
+		var plot2: Node = world.builds.plots()[2]
+		await look(plot2.global_position + Vector3(-2.2, 0, 2.6), plot2.global_position + Vector3(0.6, 0.2, 0), 330.0)
+		await shot("47_farm_close")
+	if wants("build_menu"):
+		world.state.grant({"rock": 9, "branch": 5})
+		world.state.tools["hoe"] = true
+		world.menu.show_build()
+		await frames(10)
+		await shot("48_build_menu")
+		world.menu.resume()
+		world.builds.begin("house")
+		await frames(10)
+		await shot("49_build_ghost")
+		world.builds.cancel()
 	if wants("birds"):
 		var lake2: Dictionary = world.terrain.lake_of_kind("mid")
 		var shore3 := shore_of(lake2, Vector2(-1, 0.3))

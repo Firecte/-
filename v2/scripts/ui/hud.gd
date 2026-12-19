@@ -224,12 +224,12 @@ func _draw_sand_warning(view: Vector2) -> void:
 	if not notice.is_empty():
 		notice += "   ·   "
 	if inside:
-		notice += "대피소 안은 안전해요"
+		notice += "오두막 안은 안전해요" if weather.door_shut else "오두막 안 · 문을 닫으면 모래가 안 들어와요"
 	elif protected:
 		notice += "바람을 피하고 있어요"
 	else:
-		notice += "대피소 %dm" % ceili(world.player_position().distance_to(site))
-	var box := Rect2(view.x * 0.5 - 132, 68, 264, 31)
+		notice += "대피 오두막 %dm" % ceili(world.player_position().distance_to(site))
+	var box := Rect2(view.x * 0.5 - 180, 68, 360, 31)
 	var color := Color("73f4dc") if protected else UiKit.EMBER_HOT
 	UiKit.panel(self, box, Color(0.045, 0.07, 0.08, 0.88), Color(color, 0.6), 9)
 	UiKit.shelter(self, box.position + Vector2(19, 15))

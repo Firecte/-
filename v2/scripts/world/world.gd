@@ -58,6 +58,8 @@ var dig_sites: Node3D
 var pickups: Node3D
 var vehicles: Node3D
 var props: Node3D
+## 2.16: 지은 집과 밭(builder.gd)
+var builds: Node3D
 var altar: Node3D
 var workbench: Node3D
 var plan := {}
@@ -156,6 +158,11 @@ func _build_world() -> void:
 	pickups = _group_node("Pickups")
 	vehicles = _group_node("Vehicles")
 	props = _group_node("Props")
+	builds = Node3D.new()
+	builds.name = "Builds"
+	builds.set_script(load("res://scripts/world/builder.gd"))
+	builds.world = self
+	add_child(builds)
 	plan = Landmarks.plan(terrain, world_seed)
 	forest = Node3D.new()
 	forest.name = "Forest"
@@ -375,6 +382,7 @@ func start_game(load_save: bool) -> void:
 	dawn_day = state.day_number()
 	if not load_save:
 		tutorial.reset()
+		state.grant(Farming.STARTER)
 		state.note("등불 속 불씨가 꺼지면 죽어요. 떨어진 가지를 주워 불씨에 넣으세요 ({feed})")
 	if state.dead:
 		_on_death()
@@ -699,6 +707,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
+	# 2.16 짓기: 자리를 고르는 동안에는 좌클릭이 놓기, 휠이 돌리기, 우클릭·Esc·짓기 키가 그만두기다.
+	if builds.placing != "":
+		if event.is_action_pressed("attack"):
+			builds.confirm()
+			return
+		if event.is_action_pressed("aim") or event.is_action_pressed("pause") or event.is_action_pressed("build"):
+			builds.cancel()
+			state.note("짓기를 그만뒀어요")
+			return
+		if event.is_action_pressed("tool_next"):
+			builds.turn(1)
+			return
+		if event.is_action_pressed("tool_prev"):
+			builds.turn(-1)
+			return
 	if event.is_action_pressed("attack"):
 		interact.primary()
 	elif event.is_action_pressed("aim"):
@@ -711,6 +734,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		menu.show_inventory()
 	elif event.is_action_pressed("craft"):
 		open_craft(near_bench())
+	elif event.is_action_pressed("build"):
+		open_build()
 	elif event.is_action_pressed("map"):
 		menu.show_map()
 	elif event.is_action_pressed("missions"):
@@ -991,6 +1016,20 @@ func player_struck(from: Vector3, damage: float, reason: String, knock: float = 
 ## 지붕과 벽이 있는 곳(사막 오두막, 지은 집) 안에 있는지. 새와 짐승이 들어오지 못한다.
 func indoors() -> bool:
 	return weather != null and weather.indoors
+
+
+## p가 들어 있는 오두막·집(지붕까지 올린 것). 없으면 null.
+func cabin_at(p: Vector3) -> Node:
+	for c in get_tree().get_nodes_in_group("cabin"):
+		var d: Vector3 = c.global_position - p
+		if d.x * d.x + d.z * d.z < 16.0 and c.contains(p):
+			return c
+	return null
+
+
+func open_build() -> void:
+	sound.play("ui", -6.0)
+	menu.show_build()
 
 
 func player_crushed(dir: Vector3) -> void:

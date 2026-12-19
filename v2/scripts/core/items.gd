@@ -56,12 +56,37 @@ const DATA := {
 		"color": Color(0.82, 0.6, 0.35), "desc": "생명과 체온을 회복"},
 	"stone": {"name": "불씨석", "kind": "currency", "color": Color(1.0, 0.45, 0.25),
 		"desc": "불지기 제단에서 등불을 강화하는 재화"},
+	# 2.16 농사: 씨앗(seed)과 거둔 작물
+	"carrot_seed": {"name": "당근 씨앗", "kind": "seed", "color": Color(0.9, 0.62, 0.3),
+		"desc": "억센 풀을 뜯으면 가끔 나와요. 밭에 심어요"},
+	"seed_potato": {"name": "씨감자", "kind": "seed", "color": Color(0.7, 0.55, 0.35),
+		"desc": "산딸기 덤불 둘레에서 가끔 나와요. 밭에 심어요"},
+	"corn_seed": {"name": "옥수수 씨앗", "kind": "seed", "color": Color(0.98, 0.84, 0.32),
+		"desc": "갈대를 뜯으면 가끔 나와요. 밭에 심어요"},
+	"pumpkin_seed": {"name": "호박씨", "kind": "seed", "color": Color(0.95, 0.9, 0.7),
+		"desc": "산딸기 덤불에서 드물게 나와요. 밭에 심어요"},
+	"carrot": {"name": "당근", "kind": "food", "life": 8.0, "warmth": 0.0, "color": Color(0.95, 0.5, 0.12),
+		"desc": "밭에서 거둔 당근. 날로 먹어요"},
+	"potato": {"name": "감자", "kind": "food", "life": 4.0, "warmth": 0.0, "cooks_to": "baked_potato",
+		"color": Color(0.76, 0.6, 0.38), "desc": "모닥불에 구우면 든든해요 ({eat})"},
+	"baked_potato": {"name": "군감자", "kind": "food", "life": 24.0, "warmth": 10.0, "color": Color(0.62, 0.42, 0.22),
+		"desc": "생명과 체온을 회복"},
+	"corn": {"name": "옥수수", "kind": "food", "life": 6.0, "warmth": 0.0, "cooks_to": "roast_corn",
+		"color": Color(0.98, 0.82, 0.25), "desc": "모닥불에 구워 먹어요 ({eat})"},
+	"roast_corn": {"name": "구운 옥수수", "kind": "food", "life": 20.0, "warmth": 8.0, "color": Color(0.85, 0.62, 0.2),
+		"desc": "생명과 체온을 회복"},
+	"pumpkin": {"name": "호박", "kind": "food", "life": 10.0, "warmth": 0.0, "cooks_to": "pumpkin_roast",
+		"color": Color(0.95, 0.55, 0.12), "desc": "모닥불에 구우면 가장 든든한 음식이 돼요 ({eat})"},
+	"pumpkin_roast": {"name": "구운 호박", "kind": "food", "life": 40.0, "warmth": 18.0, "color": Color(0.82, 0.4, 0.12),
+		"desc": "생명과 체온을 크게 회복"},
 }
 
 const FUEL_ORDER := ["branch", "pinecone", "spark", "charcoal", "resin", "fish_oil", "tallow"]
 const CAMP_ORDER := ["log", "branch", "pinecone", "charcoal", "resin", "fish_oil", "tallow"]
-const FOOD_ORDER := ["berry", "cactus", "fish", "meat", "grilled_fish", "cooked"]
-const RAW_FOODS := ["meat", "fish"]
+const FOOD_ORDER := ["potato", "berry", "corn", "carrot", "cactus", "fish", "meat", "pumpkin", "roast_corn", "baked_potato",
+	"grilled_fish", "cooked", "pumpkin_roast"]
+const RAW_FOODS := ["meat", "fish", "potato", "corn", "pumpkin"]
+const SEED_ORDER := ["carrot_seed", "seed_potato", "corn_seed", "pumpkin_seed"]
 const MATERIAL_ORDER := ["log", "rock", "fiber", "hide", "feather", "scrap", "sulfur", "powder", "bullet", "spear", "torch"]
 
 ## 손에 드는 도구와 무기. 맨손은 언제나 있다.
@@ -74,6 +99,7 @@ const TOOLS := {
 	"shovel": {"name": "나무 삽", "desc": "빛나는 균열을 팝니다"},
 	"basket": {"name": "바구니", "desc": "소나무를 흔들어 솔방울을 받습니다"},
 	"gun": {"name": "화승총", "desc": "멀리 있는 짐승과 새를 쏩니다. 화약과 탄환이 필요합니다"},
+	"hoe": {"name": "돌괭이", "desc": "짓기 창({build})에서 밭을 일굽니다"},
 }
 
 

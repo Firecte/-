@@ -42,6 +42,7 @@ func _initialize() -> void:
 	fix_rules_2_14()
 	twig_rules()
 	online_rules()
+	rules_2_16()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -55,6 +56,7 @@ func _initialize() -> void:
 		await continue_after_death()
 		await new_game_confirm()
 		await scene_2_14()
+		await scene_2_16()
 		# 마지막 월드를 지운 뒤 오디오 스레드가 반복 재생 중인 소리를 놓도록 기다린다.
 		await create_timer(0.15).timeout
 	_clean_files()
@@ -1418,5 +1420,213 @@ func scene_2_14() -> void:
 	await frames(3)
 	check(s.character == "dodam" and World.character_override == "", "continuing after a failed LAN join keeps the saved character")
 	SaveGame.erase()
+	world.queue_free()
+	await frames(3)
+
+
+## 2.16: 짓기·농사·새 어종 규칙(노드 없이)
+func rules_2_16() -> void:
+	check(Building.total_house_cost() == {"rock": 8, "log": 8, "branch": 22, "fiber": 10}, "a whole house costs stones, logs, branches and grass fibre")
+	var s := fresh()
+	check(Building.why_not_kind(s, "plot", 0, 0).contains("돌괭이"), "a field needs a stone hoe")
+	s.tools["hoe"] = true
+	s.grant({"branch": 3})
+	check(Building.why_not_kind(s, "plot", 0, 0) == "", "with a hoe and three branches a field can be dug")
+	check(Building.why_not_kind(s, "plot", 0, Building.MAX_PLOTS) != "", "fields have a limit")
+	check(Building.why_not_kind(s, "house", 0, 0).contains("재료"), "a house needs eight stones for its base first")
+	s.grant({"rock": 8})
+	check(Building.why_not_kind(s, "house", 0, 0) == "" and Building.why_not_kind(s, "house", Building.MAX_HOUSES, 0) != "", "eight stones start a house, up to the house limit")
+	var flat := [3.0, 3.1, 3.2, 3.0]
+	check(Building.why_not_site("house", flat, false, 0.0, "") == "", "flat dry ground is a building site")
+	check(Building.why_not_site("house", flat, true, 0.0, "") != "", "no building on water")
+	check(Building.why_not_site("house", [3.0, 5.0], false, 0.0, "") != "", "no building on a steep slope")
+	check(Building.why_not_site("plot", flat, false, 0.8, "") != "" and Building.why_not_site("house", flat, false, 0.8, "") == "", "no fields on desert sand, but houses are fine")
+	check(Building.why_not_site("house", flat, false, 0.0, "나무가 있어요") == "나무가 있어요", "the reason a site is blocked is shown")
+	check(not Crafting.recipe("hoe").is_empty() and Items.TOOLS.has("hoe"), "the stone hoe can be crafted")
+	# 농사
+	var grow := Farming.grow_seconds("corn")
+	check(Farming.growth("corn", 100.0, 100.0) == 0.0 and Farming.growth("corn", 100.0, 100.0 + grow) == 1.0, "crops grow with the world clock")
+	check(Farming.stage(0.0) == 0 and Farming.stage(0.2) == 1 and Farming.stage(0.6) == 2 and Farming.stage(1.0) == 3, "seed, sprout, growing, ripe")
+	var ok_all := true
+	for c in Farming.ORDER:
+		var h := Farming.harvest(c, 77)
+		if h != Farming.harvest(c, 77) or int(h.get(Farming.CROPS[c]["seed"], 0)) < 1 or h.size() < 2 or not Items.FOOD_ORDER.has(c):
+			ok_all = false
+	check(ok_all, "every crop gives food and at least one seed back, the same each time")
+	check(Farming.CROPS["carrot"]["days"] < Farming.CROPS["pumpkin"]["days"], "pumpkins take longer than carrots")
+	check(Farming.forage("tuft", 0.1) == {"carrot_seed": 1} and Farming.forage("tuft", 0.9).is_empty() and Farming.forage("rock", 0.0).is_empty(), "pulling grass sometimes finds a carrot seed")
+	var cooked_ok := true
+	for raw in ["potato", "corn", "pumpkin"]:
+		if not Items.RAW_FOODS.has(raw):
+			cooked_ok = false
+	check(cooked_ok, "potatoes, corn and pumpkins can be roasted at the fire")
+	# 새 어종: 작은 못에는 대형 어종이 없고, 큰 호수에서는 가끔 걸린다
+	var ids := {}
+	for sp in FishingModel.SPECIES:
+		ids[sp["id"]] = sp.get("big", false)
+	check(ids.size() == 10 and ids.has("crucian") and ids.has("catfish") and ids.has("eel") and ids["pike"] and ids["sturgeon"] and ids["pirarucu"], "six new fish, three of them big")
+	var pond_big := 0
+	var lake_big := 0
+	for i in 600:
+		var a := FishingModel.new()
+		a.start(i, 0, "pond")
+		if a.big():
+			pond_big += 1
+		var b := FishingModel.new()
+		b.start(i, 0, "big")
+		if b.big():
+			lake_big += 1
+	check(pond_big == 0 and lake_big > 10, "big fish live in big lakes, not in small ponds (%d)" % lake_big)
+	var landed := 0
+	var tries := 0
+	var longest := 0.0
+	for i in 3000:
+		var f := FishingModel.new()
+		f.start(9000 + i, 1, "big")
+		if not f.big():
+			continue
+		tries += 1
+		var steps := 0
+		while not f.done() and steps < 10000:
+			steps += 1
+			if f.phase == FishingModel.Phase.BITE and f.bite_t > 0.2:
+				f.press()
+			var hold := f.phase == FishingModel.Phase.REEL and f.tension < 0.55 and f.thrash < 0.35
+			f.update(0.02, hold)
+		if f.phase == FishingModel.Phase.CAUGHT:
+			landed += 1
+			longest = maxf(longest, steps * 0.02)
+			if landed == 1:
+				check(f.length_cm >= 70 and f.message.contains("cm"), "a big catch tells its length")
+		if tries >= 12:
+			break
+	check(tries >= 12 and landed >= 10 and longest < 150.0, "a careful angler lands big fish too, in a long but fair fight (%d/%d, longest %.0fs)" % [landed, tries, longest])
+
+
+## 2.16 장면: 벌꿀오소리는 물고 물러나고, 온순한 짐승은 안 덤빈다. 사막 오두막 문, 집 짓기, 밭.
+func scene_2_16() -> void:
+	var world: Node = await make_world("new", 4242)
+	await frames(5)
+	var s: SurvivalState = world.state
+	check(s.count("carrot_seed") == Farming.STARTER["carrot_seed"], "a new game starts with a few carrot seeds")
+	var spot := Vector3.INF
+	for r in range(30, 200, 7):
+		for a in 16:
+			var p := Vector3(cos(a * TAU / 16) * r, 0, sin(a * TAU / 16) * r)
+			p.y = world.terrain.height_at(p.x, p.z)
+			if world.builds.site_problem("house", p + Vector3(0, 0, -Building.KINDS["house"]["ahead"]), 0.0) == "":
+				spot = p
+				break
+		if spot != Vector3.INF:
+			break
+	check(spot != Vector3.INF, "an open meadow for a house")
+	# 벌꿀오소리
+	stand(world, spot)
+	await frames(2)
+	var badger: Node = null
+	for a in world.animals.get_children():
+		if a.kind == "badger" and a.alive():
+			badger = a
+			break
+	var life0: float = s.life
+	badger.global_position = world.player_position() + Vector3(4.0, 0.3, 0.0)
+	var bit := 0
+	for k in 900:
+		await physics_frame
+		if badger.mode == "rest":
+			break
+	bit = badger.bites
+	check(bit >= 1 and s.life < life0, "a honey badger rushes in and bites (%d bites, life %.0f → %.0f)" % [bit, life0, s.life])
+	check(badger.mode == "rest" and bit <= badger.BITES, "after a few bites it backs off")
+	badger.global_position = spot + Vector3(80, 0, 80)
+	# 온순한 짐승
+	var gentle_ok := true
+	var life1: float = s.life
+	for kind_name in ["turtle", "horse", "elephant", "armadillo"]:
+		var g: Node = null
+		for a in world.animals.get_children():
+			if a.kind == kind_name and a.alive():
+				g = a
+				break
+		if g == null:
+			gentle_ok = false
+			continue
+		var back: Vector3 = g.global_position
+		g.global_position = world.player_position() + Vector3(2.5, 0.3, 0.5)
+		for k in 60:
+			await physics_frame
+		if kind_name in ["turtle", "armadillo"]:
+			g.hit(1, world.player_position())
+			await physics_frame
+			check(g.curl > 0.0, "a hit %s curls up" % kind_name)
+		g.global_position = back
+	check(gentle_ok and s.life >= life1 - 0.01, "turtles, horses, elephants and armadillos never attack")
+	# 사막 오두막
+	var huts := get_nodes_in_group("cabin")
+	check(huts.size() == world.plan.shelters.size() and huts.size() > 0, "every desert shelter is now a hut with a door")
+	var hut: Node = huts[0]
+	var site: Vector3 = hut.global_position
+	world.player.global_position = site + Vector3(0, hut.floor_y + 0.2, 0)
+	world.player.velocity = Vector3.ZERO
+	s.clock = 2 * DesertRules.HOUR + 5.0
+	for k in 3:
+		await physics_frame
+	world.weather._process(0.1)
+	check(world.weather.indoors and world.weather.in_shelter and world.weather.door_shut and s.sheltered, "inside the hut with the door shut the sandstorm cannot reach you")
+	check(hut.door.toggle() and hut.door.open, "the hut door opens with E")
+	world.weather._process(0.1)
+	check(world.weather.indoors and not world.weather.door_shut, "an open door lets some sand in")
+	hut.door.toggle()
+	# 집 짓기
+	s.clock = 400.0
+	s.grant({"rock": 8, "log": 8, "branch": 25, "fiber": 10})
+	s.tools["hoe"] = true
+	stand(world, spot)
+	world.player.rotation.y = 0.0
+	await frames(2)
+	check(world.builds.begin("house") == "", "pick the house in the build menu")
+	world.builds._update(0.0)
+	check(world.builds.confirm() and world.builds.houses().size() == 1, "place the stone base")
+	var house: Node = world.builds.houses()[0]
+	check(house.stage == 1 and s.count("rock") == 0, "the base takes eight stones")
+	while house.stage < Cabin.STAGES:
+		if not world.builds.raise(house):
+			break
+	check(house.stage == Cabin.STAGES and house.door != null and s.count("log") == 0 and s.count("fiber") == 0, "walls, roof and door go up one stage at a time")
+	check(int(s.stats["built"]) >= 1 and Missions.done(s, "house"), "finishing a house counts for the mission")
+	world.player.global_position = house.global_position + Vector3(0, house.floor_y + 0.2, 0)
+	world.player.velocity = Vector3.ZERO
+	await physics_frame
+	world.weather._process(0.1)
+	check(world.weather.indoors and world.indoors(), "a finished house counts as indoors")
+	# 밭
+	var plotted := false
+	for a in 24:
+		var q: Vector3 = spot + Vector3(cos(a * 0.26) * 10.0, 0, sin(a * 0.26) * 10.0)
+		stand(world, q)
+		world.player.rotation.y = a * 0.7
+		await physics_frame
+		if world.builds.begin("plot") == "":
+			world.builds._update(0.0)
+			if world.builds.why == "" and world.builds.confirm():
+				plotted = true
+				break
+		world.builds.cancel()
+	check(plotted, "dig a field with the stone hoe")
+	var plot: Node = world.builds.plots()[0]
+	s.grant({"corn_seed": 1})
+	plot.choice = "corn"
+	check(plot.use() and plot.crop == "corn" and s.count("corn_seed") == 0, "plant corn")
+	check(not plot.ripe() and not plot.use(), "unripe corn cannot be picked")
+	s.clock += Farming.grow_seconds("corn") + 1.0
+	var corn0 := s.count("corn")
+	check(plot.ripe() and plot.use() and s.count("corn") > corn0 and s.count("corn_seed") >= 1 and plot.crop == "", "ripe corn is harvested with seeds to plant again")
+	plot.choice = "carrot"
+	plot.use()
+	var snap: Dictionary = SaveGame.snapshot(world)
+	world.builds.apply_saved(snap["builds"])
+	await frames(2)
+	var back_house: Node = world.builds.houses()[0]
+	check(world.builds.houses().size() == 1 and back_house.stage == Cabin.STAGES and world.builds.plots().size() == 1 and world.builds.plots()[0].crop == "carrot", "houses and fields are saved")
 	world.queue_free()
 	await frames(3)

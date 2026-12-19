@@ -14,10 +14,14 @@ const LIST := [
 	{"id": "cook", "title": "모닥불 요리사", "text": "고기나 생선 굽기", "need": 3, "events": ["cook"], "reward": {"resin": 2}},
 	{"id": "games", "title": "숲의 솜씨꾼", "text": "미니게임에서 보상 받기", "need": 4, "events": ["minigame"], "reward": {"stone": 1}},
 	{"id": "repair", "title": "고장 난 탈것", "text": "자동차·배·수상비행기 중 하나 고치기", "need": 1, "events": ["repair"], "reward": {"powder": 2}},
-	{"id": "storm", "title": "모래폭풍 피하기", "text": "사막 모래폭풍을 청록 깃발 천막 아래에서 넘기기", "need": 1, "events": ["storm_sheltered"], "reward": {"stone": 1}},
+	{"id": "storm", "title": "모래폭풍 피하기", "text": "사막 모래폭풍을 청록 깃발 오두막 안에서 넘기기", "need": 1, "events": ["storm_sheltered"], "reward": {"stone": 1}},
 	{"id": "wraiths", "title": "밤을 지키는 불", "text": "횃불·창·총으로 서리귀나 재귀 쫓아내기", "need": 3, "events": ["banish"], "reward": {"stone": 1}},
 	{"id": "nights", "title": "세 번의 밤", "text": "살아서 아침 맞기", "need": 3, "events": ["dawn"], "reward": {"stone": 2}},
 	{"id": "beacon", "title": "첫 봉화", "text": "봉화대 하나에 불씨 옮기기", "need": 1, "events": ["beacon"], "reward": {"charcoal": 3}},
+	# 2.16
+	{"id": "house", "title": "내 집", "text": "짓기 창({build})에서 집터를 놓고 문까지 달기", "need": 1, "events": ["house_done"], "reward": {"stone": 2}},
+	{"id": "farmer", "title": "첫 수확", "text": "밭에 씨앗을 심어 거두기 (돌괭이로 밭 일구기)", "need": 2, "events": ["harvest"], "reward": {"carrot_seed": 2, "pumpkin_seed": 1}},
+	{"id": "big_fish", "title": "큰 물고기", "text": "대형 어종 낚기", "need": 1, "events": ["big_fish"], "reward": {"fish_oil": 3}},
 ]
 
 

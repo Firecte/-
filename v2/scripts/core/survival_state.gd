@@ -61,7 +61,7 @@ var upgrades := {"wick": 0, "glass": 0, "cloak": 0, "rod": 0, "net": 0, "bellows
 ## 2.14: "banished"(쫓아낸 서리귀·재귀)도 기본 키에 넣는다. 전에는 저장은 되는데 불러올 때 빠져
 ## 엔딩 화면의 '쫓아낸 그림자'가 이어하기 뒤 0으로 돌아갔다.
 var stats := {"hunted": 0, "birds": 0, "fish": 0, "moths": 0, "minigames": 0, "fires": 0, "deaths": 0,
-	"felled": 0, "crafted": 0, "shots": 0, "banished": 0}
+	"felled": 0, "crafted": 0, "shots": 0, "banished": 0, "harvests": 0, "big_fish": 0, "built": 0}
 var notes: Array[String] = []
 ## 2.13: 고른 캐릭터(Characters)와 임무 진행(Missions: 임무 id → 센 수, 끝낸 임무는 -1)
 var character := "dodam"
