@@ -328,7 +328,7 @@ func _physics_process(delta: float) -> void:
 	var throttle := 0.0
 	var steer := 0.0
 	var lift := 0.0
-	if driver != null and world.playing and not world.menu_open() and not world.state.dead:
+	if driver != null and world.playing and not world.menu_open() and not world.chatting() and not world.state.dead:
 		throttle = Input.get_axis("move_back", "move_forward")
 		steer = Input.get_axis("move_right", "move_left")
 		lift = (1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if Input.is_action_pressed("descend") else 0.0)

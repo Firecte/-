@@ -28,6 +28,8 @@ static var show_hints := true
 static var show_minimap := true
 ## 마지막으로 고른 캐릭터 (새 숲·LAN 참가 때 먼저 골라 둔다)
 static var character := "dodam"
+## 2.16 함께하기 닉네임(처음 함께하기에 들어갈 때 정한다. 빈 글이면 아직 안 정함)
+static var nickname := ""
 static var binds := {}
 
 
@@ -57,6 +59,7 @@ static func load_settings() -> void:
 	show_hints = bool(cfg.get_value("game", "show_hints", true))
 	show_minimap = bool(cfg.get_value("game", "show_minimap", true))
 	character = Characters.valid(str(cfg.get_value("game", "character", "dodam")))
+	nickname = Nickname.clean(str(cfg.get_value("game", "nickname", "")))
 
 
 static func save_settings() -> void:
@@ -80,6 +83,7 @@ static func save_settings() -> void:
 	cfg.set_value("game", "show_hints", show_hints)
 	cfg.set_value("game", "show_minimap", show_minimap)
 	cfg.set_value("game", "character", character)
+	cfg.set_value("game", "nickname", nickname)
 	cfg.save(path)
 
 

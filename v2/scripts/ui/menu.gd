@@ -46,6 +46,13 @@ var character_cards := {}
 var character_views: Array[SubViewport] = []
 var lan_char_buttons := {}
 var lan_char_perk: Label
+## 2.16 닉네임
+var lan_nick: Label
+var nick_edit: LineEdit
+var nick_msg: Label
+var nick_then: Callable
+var nick_back: Callable
+var nick_rng := RandomNumberGenerator.new()
 var credits_back := "title"
 var missions_list: VBoxContainer
 var missions_head: Label
@@ -93,6 +100,11 @@ class MapView extends Control:
 		# 모래폭풍 대피소는 수가 많아 맨 아래에 작게 깐다 (예전에는 봉화대·탈것 이름을 덮었다)
 		for site: Vector3 in world.plan.shelters:
 			UiKit.shelter(self, _to_map(site, r), 0.5)
+		# 2.16: 밭과 내가 지은 집
+		for pl in world.builds.plots():
+			draw_rect(Rect2(_to_map(pl.global_position, r) - Vector2(2.5, 2.5), Vector2(5, 5)), Color(0.55, 0.8, 0.35))
+		for h in world.builds.houses():
+			UiKit.house(self, _to_map(h.global_position, r), 0.7, h.stage >= Cabin.STAGES)
 		# 야영지, 작업대, 모닥불
 		UiKit.flame(self, _to_map(Vector3.ZERO, r), 9.0, UiKit.EMBER, t)
 		for f in world.fires.get_children():
@@ -144,6 +156,7 @@ func _ready() -> void:
 	_build_title()
 	_build_confirm()
 	_build_lan()
+	_build_nick()
 	_build_pause()
 	_build_settings()
 	_build_shop()
@@ -320,7 +333,7 @@ func _build_title() -> void:
 	col.custom_minimum_size = Vector2(560, 0)
 	col.add_theme_constant_override("separation", 10)
 	root.add_child(col)
-	_label(col, "E M B E R   G R O V E   2 . 1 5", 18, UiKit.EMBER)
+	_label(col, "E M B E R   G R O V E   2 . 1 6", 18, UiKit.EMBER)
 	_label(col, "불씨의 숲", 88, UiKit.TEXT, true)
 	_label(col, "숲의 마지막 불씨를 허리 등불에 담았습니다.\n맨손으로 시작해 도구를 만들고, 세 봉화대에 불을 옮기세요.", 20, UiKit.TEXT)
 	var spacer := Control.new()
@@ -412,6 +425,11 @@ func _build_lan() -> void:
 	var box := _screen("lan", 620)
 	_label(box, "함께하기", 34, UiKit.TEXT, true)
 	_label(box, "한 사람이 숲을 열고 친구가 들어와요(최대 %d명). 인터넷 너머 친구는 방 코드로, 같은 와이파이의 친구는 PC 주소로 들어와요." % Net.MAX_PLAYERS, 15, UiKit.DIM)
+	var nrow := _row(box, "내 닉네임")
+	lan_nick = _label(nrow, "", 18, UiKit.EMBER_HOT, true, false)
+	lan_nick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_nick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_button(nrow, "바꾸기", func(): show_nick(func(): show_lan(), func(): show_lan()))
 	var crow := _row(box, "내 캐릭터")
 	var group := ButtonGroup.new()
 	for id in Characters.ORDER:
@@ -460,6 +478,11 @@ func _build_lan() -> void:
 
 
 func show_lan() -> void:
+	# 2.16: 처음 함께하기에 들어오면 먼저 닉네임을 정한다.
+	if Settings.nickname == "":
+		show_nick(func(): show_lan(), func(): show_title(SaveGame.exists()))
+		return
+	lan_nick.text = Settings.nickname
 	lan_status.text = "내 PC 주소(LAN): " + ", ".join(world.net.local_addresses())
 	_pick_lan_character(Settings.character)
 	_show("lan")
@@ -480,6 +503,68 @@ func _pick_lan_character(id: String) -> void:
 func lan_message(text: String) -> void:
 	if lan_status != null:
 		lan_status.text = UiKit.keep_words(text)
+
+
+# ── 2.16 닉네임 ──────────────────────────────────────
+
+func _build_nick() -> void:
+	var box := _screen("nick", 560)
+	_label(box, "닉네임 정하기", 34, UiKit.TEXT, true)
+	_label(box, "함께하기에서 친구와 동료에게 보일 이름이에요. 서로의 머리 위와 채팅, 들어옴·나감 알림에 이 이름이 나와요. (%d글자까지, 나중에 바꿀 수 있어요)" % Nickname.MAX_LEN, 15, UiKit.DIM)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	nick_edit = LineEdit.new()
+	nick_edit.max_length = Nickname.MAX_LEN
+	nick_edit.placeholder_text = "예: 날쌘수달"
+	nick_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nick_edit.add_theme_font_size_override("font_size", 20)
+	nick_edit.text_submitted.connect(func(_s: String): _confirm_nick())
+	row.add_child(nick_edit)
+	_button(row, "아무 이름", func():
+		nick_rng.randomize()
+		nick_edit.text = Nickname.suggest(nick_rng)
+		nick_msg.text = "")
+	nick_msg = _label(box, "", 15, UiKit.WARM)
+	_button(box, "이 이름으로 시작", func(): _confirm_nick())
+	_button(box, "돌아가기", func(): _leave_nick())
+
+
+## 닉네임 화면. then: 정한 뒤 할 일, back: 돌아가기
+func show_nick(then: Callable, back: Callable) -> void:
+	nick_then = then
+	nick_back = back
+	nick_edit.text = Settings.nickname
+	if nick_edit.text == "":
+		nick_rng.randomize()
+		nick_edit.placeholder_text = "예: " + Nickname.suggest(nick_rng)
+	nick_msg.text = ""
+	_show("nick")
+	nick_edit.grab_focus()
+	nick_edit.caret_column = nick_edit.text.length()
+
+
+func _confirm_nick() -> void:
+	var n := Nickname.clean(nick_edit.text)
+	if n == "":
+		nick_msg.text = "닉네임을 적거나 '아무 이름'을 눌러 주세요"
+		return
+	Settings.nickname = n
+	Settings.save_settings()
+	if world.net.is_host() and world.net.names.has(1):
+		world.net.names[1] = n
+		world.net._send_roster()
+	if nick_then.is_valid():
+		nick_then.call()
+	else:
+		show_lan()
+
+
+func _leave_nick() -> void:
+	if nick_back.is_valid():
+		nick_back.call()
+	else:
+		show_title(SaveGame.exists())
 
 
 # ── 일시정지 ─────────────────────────────────────────
@@ -503,11 +588,13 @@ func _build_pause() -> void:
 		show_missions())
 	_button(box, "설정", func(): show_settings("pause"))
 	pause_host_online = _button(box, "온라인 방 열기 (방 코드로 초대)", func():
-		if world.net.start_host_online():
-			_refresh_pause_net())
+		_with_nick(func():
+			world.net.start_host_online()
+			show_pause()))
 	pause_host = _button(box, "LAN에 열기 (같은 와이파이)", func():
-		if world.net.start_host():
-			_refresh_pause_net())
+		_with_nick(func():
+			world.net.start_host()
+			show_pause()))
 	pause_net = _label(box, "", 14, UiKit.WARM)
 	pause_copy = _button(box, "방 코드 복사", func():
 		var c: String = world.net.room_code()
@@ -908,7 +995,7 @@ func _build_map() -> void:
 	map_view = MapView.new()
 	map_view.custom_minimum_size = Vector2(0, 520)
 	box.add_child(map_view)
-	_label(box, "삼각형은 봉화대, 불꽃은 야영지, 네모는 탈것, 청록색 지붕은 모래폭풍 대피소입니다.", 14, UiKit.DIM)
+	_label(box, "삼각형은 봉화대, 불꽃은 야영지, 네모는 탈것, 청록색 지붕은 모래폭풍 대피 오두막, 나무색 지붕은 내가 지은 집, 초록 점은 밭입니다.", 14, UiKit.DIM)
 	_button(box, "닫기", func(): resume())
 
 
@@ -1063,7 +1150,7 @@ func _build_credits() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 6)
 	scroll.add_child(list)
-	_section(list, "불씨의 숲 2.15 (Ember Grove)")
+	_section(list, "불씨의 숲 2.16 (Ember Grove)")
 	_label(list, "만든 곳: 불씨의 숲 팀", 15, UiKit.TEXT)
 	_label(list, "효과음과 음악은 모두 이 게임을 위해 코드로 합성했습니다. 그림과 모양은 게임 안에서 코드로 만듭니다.", 14, UiKit.DIM)
 	_section(list, "온라인 방")
@@ -1188,6 +1275,14 @@ func show_title(has_save: bool) -> void:
 	_show("title")
 
 
+## 2.16: 닉네임이 없으면 먼저 정하고 할 일을 한다(일시정지 메뉴에서 방을 열 때).
+func _with_nick(then: Callable) -> void:
+	if Settings.nickname != "":
+		then.call()
+		return
+	show_nick(then, func(): show_pause())
+
+
 func show_pause() -> void:
 	# LAN에서는 동료가 계속 움직이므로 세계를 멈추지 않는다.
 	get_tree().paused = not world.net.is_online()
@@ -1212,6 +1307,8 @@ func _refresh_pause_net() -> void:
 		pause_net.text = "동료의 숲에 들어와 있어요 (저장은 호스트 PC에만 남아요)"
 	else:
 		pause_net.text = ""
+	if net.is_online():
+		pause_net.text = UiKit.keep_words(pause_net.text + "\n" + net.roster_text())
 
 
 ## 연결 상태가 바뀌면(온라인 방 열림·실패) 일시정지 화면 글을 새로 쓴다.
@@ -1308,6 +1405,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not (event is InputEventJoypadButton and event.pressed):
 			return
 	match current:
+		"nick":
+			if event.is_action_pressed("pause"):
+				_leave_nick()
+				get_viewport().set_input_as_handled()
 		"pause", "shop", "confirm", "lan":
 			if event.is_action_pressed("pause"):
 				if current == "confirm":

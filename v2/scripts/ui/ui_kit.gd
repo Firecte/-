@@ -344,7 +344,17 @@ static func _star(ci: CanvasItem, c: Vector2, outer: float, inner: float, col: C
 	ci.draw_colored_polygon(pts, col)
 
 
-## 지도와 나침반에서 같은 모양으로 보이는 청록색 천막.
+## 2.16: 지도에 보이는 내가 지은 집(나무색 지붕). done이 아니면(짓는 중) 흐리게.
+static func house(ci: CanvasItem, c: Vector2, scale: float = 1.0, done: bool = true) -> void:
+	var ink := Color(0.16, 0.1, 0.06, 0.95 if done else 0.6)
+	var wood := Color(0.93, 0.66, 0.38) if done else Color(0.75, 0.62, 0.5, 0.7)
+	ci.draw_circle(c, 10 * scale, ink)
+	ci.draw_rect(Rect2(c + Vector2(-5, -1) * scale, Vector2(10, 7) * scale), wood)
+	ci.draw_rect(Rect2(c + Vector2(-1.5, 2) * scale, Vector2(3, 5) * scale), ink)
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-8, 0) * scale, c + Vector2(0, -7) * scale, c + Vector2(8, 0) * scale]), wood)
+
+
+## 지도와 나침반에서 같은 모양으로 보이는 청록색 오두막(2.16 전에는 천막).
 static func shelter(ci: CanvasItem, c: Vector2, scale: float = 1.0) -> void:
 	var ink := Color("102c31")
 	var mint := Color("73f4dc")

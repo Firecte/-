@@ -10,13 +10,15 @@ extends Node
 ## 각자 가지는 것: 등불 불씨, 생명·체온, 가방과 도구, 짐승·새·서리귀(각자 화면에 따로 산다).
 ## 들어온 동료의 진행은 호스트의 저장 파일에 남지 않는다(동료는 숲을 나가면 다시 처음부터).
 ##
-## 흐름: join(ip) → hello → welcome(시드) → 같은 시드로 숲을 다시 만든다 → ready → snapshot(숲 상태) → 놀이.
+## 흐름: join(ip) → hello(닉네임) → welcome(시드) → 같은 시드로 숲을 다시 만든다 → ready → snapshot(숲 상태) → 놀이.
+## 2.16: 저마다 정한 닉네임(Settings.nickname)을 방장이 겹치지 않게 다듬어 모두에게 돌린다(roster).
+##   동료 머리 위, 채팅(chat_msg, 방장이 보낸 사람 이름을 붙여 다시 보낸다), 들어옴·나감 알림에 나온다.
 ## 모든 사건은 호스트를 거친다. 참가자가 보낸 사건은 호스트가 적용하고 다른 참가자에게 다시 보낸다.
 
 const PORT := 31431
 const MAX_PEERS := 7
 const MAX_PLAYERS := MAX_PEERS + 1   # 방장 포함 최대 8명
-const VERSION := "2.15.0"
+const VERSION := "2.16.0"
 const POSE_RATE := 0.1
 const CLOCK_RATE := 5.0
 const FIRE_RATE := 10.0
@@ -39,6 +41,7 @@ var fire_timer := 0.0
 var joining_ip := ""
 var status := ""
 var transport := ""   # "lan", "online"
+var chat_times := {}   # peer id → 최근 채팅 시각들(방장이 도배를 막는다)
 
 
 func _ready() -> void:
@@ -89,6 +92,8 @@ func shutdown() -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	role = ""
 	ready_peers.clear()
+	names.clear()
+	chat_times.clear()
 	for id in mates:
 		if is_instance_valid(mates[id]):
 			mates[id].queue_free()
@@ -148,6 +153,7 @@ func start_host() -> bool:
 	multiplayer.multiplayer_peer = peer
 	role = "host"
 	transport = "lan"
+	names = {1: my_name()}
 	status = "LAN에 열림 · 주소 " + ", ".join(local_addresses())
 	world.state.note("숲을 LAN에 열었습니다 · 동료는 %s 로 들어와요" % local_addresses()[0])
 	return true
@@ -192,6 +198,7 @@ func start_host_online() -> bool:
 		return is_host()
 	role = "host"
 	transport = "online"
+	names = {1: my_name()}
 	status = "온라인 방을 여는 중…"
 	if world.playing:
 		world.state.note(status)
@@ -265,12 +272,15 @@ func _on_peer_connected(id: int) -> void:
 
 func _on_peer_disconnected(id: int) -> void:
 	ready_peers.erase(id)
+	chat_times.erase(id)
 	if mates.has(id):
 		var who: String = names.get(id, "동료")
 		if is_instance_valid(mates[id]):
 			mates[id].queue_free()
 		mates.erase(id)
 		world.state.note("%s님이 숲을 떠났습니다" % who)
+		_chat_system("%s님이 숲을 떠났습니다" % who)
+	names.erase(id)
 	for v in world.vehicles.get_children():
 		if v.driver != null and v.driver.get_meta("peer", -1) == id:
 			v.set_driver(null)
@@ -292,7 +302,12 @@ func hello(data: Dictionary) -> void:
 	if str(data.get("version", "")) != VERSION:
 		_refuse.rpc_id(id, "버전이 다릅니다 (호스트 %s, 내 게임 %s)" % [VERSION, str(data.get("version", "?"))])
 		return
-	names[id] = "동료 %d" % (names.size() + 1)
+	if not names.has(1):
+		names[1] = my_name()
+	var want := Nickname.clean(str(data.get("name", "")))
+	if want == "":
+		want = "동료 %d" % names.size()
+	names[id] = Nickname.unique(want, names.values())
 	welcome.rpc_id(id, {"seed": world.world_seed, "name": names[id]})
 
 
@@ -312,7 +327,9 @@ func ready_to_play() -> void:
 		ready_peers.append(id)
 	snapshot.rpc_id(id, _world_snapshot())
 	world.state.note("%s님이 숲에 들어왔습니다" % names.get(id, "동료"))
+	_chat_system("%s님이 숲에 들어왔습니다" % names.get(id, "동료"))
 	world.sound.play("objective", -6.0)
+	_send_roster()
 
 
 ## 개인 상태(불씨·가방·위치·안내)를 뺀 숲의 상태
@@ -356,7 +373,7 @@ func join(ip: String) -> void:
 
 
 func _on_connected() -> void:
-	hello.rpc_id(1, {"version": VERSION})
+	hello.rpc_id(1, {"version": VERSION, "name": Settings.nickname})
 
 
 func _on_failed() -> void:
@@ -404,13 +421,14 @@ func snapshot(d: Dictionary) -> void:
 		spawn_remote_pickup(pd)
 	world.state.clock = float(d.get("clock", world.state.clock))
 	world.state.beacons_lit = clampi(int(d.get("beacons_lit", 0)), 0, SurvivalState.BEACON_COUNT)
-	names = {}
+	_take_names(d.get("names", {}))
 	var hp: Array = d.get("host_pos", [0.0, 3.0])
 	var at := Vector3(float(hp[0]) + 2.0, 0, float(hp[1]) + 2.0)
 	world.loading.visible = false
 	world.start_game(false)
 	world.player.global_position = Vector3(at.x, world.terrain.height_at(at.x, at.z) + 0.5, at.z)
 	world.state.note("동료의 숲에 들어왔습니다 · 불씨와 가방은 각자 따로예요")
+	_chat_system("%s 들어왔어요 · %s 채팅" % [Korean.josa(my_name(), "으로"), Korean.josa(Controls.key_label("chat"), "으로")])
 
 
 # ── 사건 주고받기 ────────────────────────────────────
@@ -680,7 +698,7 @@ func _avatar(id: int) -> Node3D:
 	var a := Node3D.new()
 	a.set_script(load("res://scripts/net/mate.gd"))
 	a.set_meta("peer", id)
-	a.mate_name = names.get(id, "동료" if id != 1 else "호스트")
+	a.mate_name = str(names.get(id, "동료" if id != 1 else "방장"))
 	world.add_child(a)
 	mates[id] = a
 	return a
@@ -698,3 +716,110 @@ func mate_positions() -> Array:
 		if is_instance_valid(a):
 			out.append(a.global_position)
 	return out
+
+
+# ── 2.16 닉네임·채팅 ─────────────────────────────────
+
+## 내 이름: 정한 닉네임(없으면 방장/동료)
+func my_name() -> String:
+	if is_client():
+		var mine: Variant = names.get(multiplayer.get_unique_id(), null)
+		if mine != null:
+			return str(mine)
+	if Settings.nickname != "":
+		return Settings.nickname
+	return "방장" if not is_client() else "동료"
+
+
+## 함께하는 사람들(나 먼저)
+func roster_text() -> String:
+	var me := multiplayer.get_unique_id() if is_online() else 1
+	var others: Array[String] = []
+	for id in names:
+		if int(id) != me:
+			others.append(str(names[id]) + (" (방장)" if int(id) == 1 else ""))
+	var head := "함께 %d명 · 나(%s)" % [others.size() + 1, my_name()]
+	return head + (", " + ", ".join(others) if not others.is_empty() else "")
+
+
+func _send_roster() -> void:
+	if not is_host():
+		return
+	for p in ready_peers:
+		roster.rpc_id(p, names)
+	_refresh_tags()
+
+
+@rpc("authority", "call_remote", "reliable")
+func roster(list: Dictionary) -> void:
+	_take_names(list)
+
+
+func _take_names(list: Variant) -> void:
+	if not (list is Dictionary):
+		return
+	names = {}
+	for k in list:
+		var nm := Nickname.clean(str(list[k]))
+		if str(k).is_valid_int() and nm != "":
+			names[int(k)] = nm
+	_refresh_tags()
+
+
+func _refresh_tags() -> void:
+	for id in mates:
+		if is_instance_valid(mates[id]) and names.has(id):
+			mates[id].mate_name = str(names[id])
+
+
+## 채팅 보내기(내 화면에는 chat.gd가 이미 적었다)
+func say(text: String) -> void:
+	if is_host():
+		for p in ready_peers:
+			chat_msg.rpc_id(p, 1, text)
+	elif is_client():
+		chat_msg.rpc_id(1, 0, text)
+
+
+## 채팅 받기. id는 말한 사람(참가자가 방장에게 보낼 때는 0이고, 방장이 보낸 사람을 붙인다).
+@rpc("any_peer", "call_remote", "reliable")
+func chat_msg(id: int, text: String) -> void:
+	var from := multiplayer.get_remote_sender_id()
+	var msg := Nickname.clean_chat(text)
+	if msg == "":
+		return
+	if is_host():
+		if not ready_peers.has(from) or not _chat_allowed(from):
+			return
+		id = from
+		for p in ready_peers:
+			if p != from:
+				chat_msg.rpc_id(p, id, msg)
+	elif from != 1:
+		return
+	if id == multiplayer.get_unique_id():
+		return
+	if world.chat != null:
+		world.chat.add(str(names.get(id, "동료")), msg, "mate")
+	world.sound.play("chat", -8.0)
+
+
+## 방장 쪽 도배 막기: 한 사람이 5초에 6번까지
+func _chat_allowed(id: int) -> bool:
+	var now := Time.get_ticks_msec()
+	var list: Array = chat_times.get(id, [])
+	var keep: Array = []
+	for at in list:
+		if now - int(at) < 5000:
+			keep.append(at)
+	if keep.size() >= 6:
+		chat_times[id] = keep
+		return false
+	keep.append(now)
+	chat_times[id] = keep
+	return true
+
+
+func _chat_system(text: String) -> void:
+	if world != null and world.chat != null:
+		world.chat.system(text)

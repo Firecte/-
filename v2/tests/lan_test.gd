@@ -10,6 +10,8 @@ extends SceneTree
 const PORT := 31499
 const SEED := 5151
 const SNAP_TREE := 50
+const HOST_NAME := "불씨지기"
+const MATE_NAME := "날쌘수달"
 
 var failures := 0
 var checks := 0
@@ -47,6 +49,9 @@ func _initialize() -> void:
 	SaveGame.erase()
 	# 2.13: 호스트와 참가자가 서로 다른 캐릭터를 고른다
 	Settings.character = "hangyeol" if role == "host" else "saemi"
+	# 2.16: 저마다 정한 닉네임
+	Settings.nickname = HOST_NAME if role == "host" else MATE_NAME
+	Settings.save_settings()
 	Net.test_port = PORT
 	if role == "host":
 		await host()
@@ -140,12 +145,34 @@ func host() -> void:
 	var mate: Node3D = world.net.mates.values()[0]
 	check(mate.global_position.distance_to(Vector3.ZERO) > 0.5, "the mate's position arrives")
 	check(world.state.character == "hangyeol" and mate.character == "saemi", "the mate appears as the character they chose")
+	# 2.16 닉네임·채팅
+	var mid: int = world.net.ready_peers[0]
+	check(world.net.names.get(mid, "") == MATE_NAME and mate.mate_name == MATE_NAME, "the mate shows up with the nickname they chose")
+	check(world.net.roster_text().contains(HOST_NAME) and world.net.roster_text().contains(MATE_NAME), "the player list shows both nicknames")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and not _heard(world, MATE_NAME, "안녕하세요"):
+		await wait(0.1)
+	check(_heard(world, MATE_NAME, "안녕하세요"), "a chat line from the mate arrives with their nickname")
+	check(_heard(world, "", "%s님이 숲에 들어왔습니다" % MATE_NAME), "the join notice in the chat uses the nickname")
+	world.chat.send_text("반가워요 " + MATE_NAME)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and not _heard(world, MATE_NAME, "가짜"):
+		await wait(0.1)
+	check(_heard(world, MATE_NAME, "가짜") and not _heard(world, HOST_NAME, "가짜"), "a mate cannot speak in someone else's name")
 	var picked := true
 	for p in world.pickups.get_children():
 		if p.id == "rock" and p.uid > 0 and not p.taken:
 			picked = false
 	check(picked, "a pickup taken by the mate disappears here")
 	await wait(4.0)
+
+
+## 채팅 줄 가운데 who(빈 글이면 알림 줄)가 text를 말한 줄이 있나
+func _heard(world: Node, who: String, text: String) -> bool:
+	for l in world.chat.lines:
+		if (who == "" and l.kind == "system" and str(l.text).contains(text)) or (who != "" and str(l.name) == who and str(l.text).contains(text)):
+			return true
+	return false
 
 
 ## 2.14: 양쪽이 같은 시드로 고르는, 곁가지가 셋 달린 나무
@@ -261,4 +288,14 @@ func client() -> void:
 	check(world.net.mate_count() == 1, "the host is shown")
 	var host_mate: Node3D = world.net.mates.values()[0]
 	check(world.state.character == "saemi" and host_mate.character == "hangyeol", "the host appears as the character they chose")
+	# 2.16 닉네임·채팅
+	check(host_mate.mate_name == HOST_NAME and world.net.my_name() == MATE_NAME, "the host shows up with their nickname, and I keep mine")
+	check(world.chat.send_text("안녕하세요!"), "send a chat line")
+	check(not world.chat.send_text("   "), "an empty line is not sent")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and not _heard(world, HOST_NAME, "반가워요"):
+		await wait(0.1)
+	check(_heard(world, HOST_NAME, "반가워요 " + MATE_NAME), "the host's reply arrives with the host's nickname")
+	# 남의 이름(방장 번호)으로 말해 보기: 방장이 보낸 사람 이름을 붙인다
+	world.net.chat_msg.rpc_id(1, 1, "가짜")
 	await wait(3.0)

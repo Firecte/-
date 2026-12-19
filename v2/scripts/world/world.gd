@@ -39,6 +39,8 @@ var interact: Node
 var net: Node
 var sound: SoundBank
 var hud: Control
+## 2.16 함께하기 채팅
+var chat: Control
 var vignette: ColorRect
 var menu: Control
 var minigame_layer: Control
@@ -348,6 +350,10 @@ func _build_ui() -> void:
 	hud.set_script(load("res://scripts/ui/hud.gd"))
 	hud.world = self
 	layer.add_child(hud)
+	chat = Control.new()
+	chat.set_script(load("res://scripts/ui/chat.gd"))
+	chat.world = self
+	layer.add_child(chat)
 	minigame_layer = Control.new()
 	minigame_layer.name = "Minigames"
 	minigame_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -420,6 +426,11 @@ func to_title() -> void:
 
 func menu_open() -> bool:
 	return menu != null and menu.is_open()
+
+
+## 2.16: 채팅 입력 중(움직이거나 도구를 쓰지 않는다)
+func chatting() -> bool:
+	return chat != null and chat.opened
 
 
 func player_position() -> Vector3:
@@ -702,7 +713,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed("pause"):
 			active_minigame.cancel()
 		return
-	if menu_open():
+	if menu_open() or chatting():
 		return
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

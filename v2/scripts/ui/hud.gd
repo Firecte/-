@@ -413,11 +413,15 @@ func _draw_minimap(view: Vector2) -> void:
 	var to_mini := func(p: Vector3) -> Vector2:
 		return r.position + (Vector2(p.x, p.z) - origin) / (half * 2.0) * MINI_SIZE
 	var inner := r.grow(-6)
-	# 대피소, 야영지, 모닥불
+	# 대피 오두막, 내 집, 야영지, 모닥불
 	for site: Vector3 in world.plan.shelters:
 		var sp: Vector2 = to_mini.call(site)
 		if inner.has_point(sp):
 			UiKit.shelter(self, sp, 0.42)
+	for h in world.builds.houses():
+		var hp: Vector2 = to_mini.call(h.global_position)
+		if inner.has_point(hp):
+			UiKit.house(self, hp, 0.45, h.stage >= Cabin.STAGES)
 	var camp: Vector2 = to_mini.call(Vector3.ZERO)
 	if inner.has_point(camp):
 		UiKit.flame(self, camp, 7.0, UiKit.EMBER, t)

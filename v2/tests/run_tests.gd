@@ -43,6 +43,7 @@ func _initialize() -> void:
 	twig_rules()
 	online_rules()
 	rules_2_16()
+	nickname_rules()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -1503,12 +1504,28 @@ func rules_2_16() -> void:
 	check(tries >= 12 and landed >= 10 and longest < 150.0, "a careful angler lands big fish too, in a long but fair fight (%d/%d, longest %.0fs)" % [landed, tries, longest])
 
 
+## 2.16 닉네임·채팅 글 다듬기
+func nickname_rules() -> void:
+	check(Nickname.clean("  날쌘   수달  ") == "날쌘 수달", "nicknames lose extra spaces")
+	check(Nickname.clean("가나다라마바사아자차카타파하") == "가나다라마바사아자차카타", "nicknames are cut at twelve letters")
+	check(Nickname.clean("\n\t\u200b") == "" and not Nickname.valid("   "), "an empty or invisible nickname is not a nickname")
+	check(Nickname.clean("{attack}곰") == "attack곰", "nicknames cannot carry key placeholders")
+	check(Nickname.unique("곰", ["곰", "곰2"]) == "곰3" and Nickname.unique("여우", ["곰"]) == "여우", "two mates with the same nickname are told apart")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var sug := Nickname.suggest(rng)
+	check(Nickname.valid(sug) and sug.length() <= Nickname.MAX_LEN, "the dice suggests a short nickname (%s)" % sug)
+	check(Nickname.clean_chat("  안녕\n하세요  ") == "안녕 하세요" and Nickname.clean_chat("가".repeat(300)).length() == Nickname.CHAT_LEN, "chat lines are tidied and capped")
+	check(Controls.key_label("chat") == "Enter" or Controls.key_label("chat") != "?", "the chat key has a label")
+
+
 ## 2.16 장면: 벌꿀오소리는 물고 물러나고, 온순한 짐승은 안 덤빈다. 사막 오두막 문, 집 짓기, 밭.
 func scene_2_16() -> void:
 	var world: Node = await make_world("new", 4242)
 	await frames(5)
 	var s: SurvivalState = world.state
 	check(s.count("carrot_seed") == Farming.STARTER["carrot_seed"], "a new game starts with a few carrot seeds")
+	check(not world.chat.can_chat() and not world.chat.send_text("혼자"), "chat is only for playing together")
 	var spot := Vector3.INF
 	for r in range(30, 200, 7):
 		for a in 16:

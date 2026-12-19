@@ -264,7 +264,7 @@ func _physics_process(delta: float) -> void:
 	camera.rotation.z = sin(t * 46.0) * 0.032 * hit_pulse
 	cooldown = maxf(0.0, cooldown - delta)
 	var state: SurvivalState = world.state
-	var can_move: bool = not state.dead and world.playing and not busy and not world.menu_open()
+	var can_move: bool = not state.dead and world.playing and not busy and not world.menu_open() and not world.chatting()
 	# 타이틀과 사망 화면에서는 손을 내린다.
 	view.visible = world.playing and not state.dead
 	if can_move and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or (can_move and Input.get_connected_joypads().size() > 0):

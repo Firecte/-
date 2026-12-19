@@ -39,6 +39,14 @@ func _initialize() -> void:
 		world.menu.show_characters(Callable())
 		await frames(20)
 		await shot("00_characters")
+	if wants("nick"):
+		# 2.16: 처음 함께하기에 들어가면 닉네임부터 정한다
+		Settings.nickname = ""
+		world.menu.show_lan()
+		world.menu.nick_edit.text = "날쌘수달"
+		await frames(12)
+		await shot("00_nickname")
+	Settings.nickname = "불씨지기"
 	if wants("together"):
 		world.menu.show_lan()
 		world.menu.lan_code.text = "HK4M-7TRW"
@@ -412,6 +420,39 @@ func _initialize() -> void:
 		r.close()
 		world.net.role = ""
 		world.net.transport = ""
+	if wants("chat216"):
+		# 2.16: 함께하기 채팅과 서로의 닉네임
+		world.net.role = "host"
+		world.net.transport = "lan"
+		world.net.names = {1: "불씨지기", 2: "날쌘수달", 3: "졸린부엉이"}
+		var spots2 := [Vector3(-1.2, 0, 4.4), Vector3(1.3, 0, 4.0)]
+		var chars := ["saemi", "hangyeol"]
+		for k in 2:
+			var a: Node3D = world.net._avatar(k + 2)
+			a.set_character(chars[k])
+			var p: Vector3 = spots2[k]
+			a.target = Vector3(p.x, world.terrain.height_at(p.x, p.z), p.z)
+			a.target_yaw = 0.3 - k * 0.6
+		world.chat.system("날쌘수달님이 숲에 들어왔습니다")
+		world.chat.add("날쌘수달", "안녕하세요! 대피 오두막 어디 있어요?", "mate")
+		world.chat.system("졸린부엉이님이 숲에 들어왔습니다")
+		world.chat.add("불씨지기", "사막 쪽 청록 깃발이요. 문 닫고 있으면 모래 안 들어와요", "me")
+		world.chat.add("졸린부엉이", "저 지금 집 짓는 중인데 통나무 남는 분 계세요? 지붕 올리려면 가지도 열두 개 더 있어야 해요", "mate")
+		await look(Vector3(0, 0, 0.6), Vector3(0, 1.2, 4.2), 260.0, 75.0, 20)
+		await shot("50_chat_lines")
+		world.chat.open_chat()
+		world.chat.input.text = "곧 갈게요, 통나무 두 개 있어요"
+		world.chat.input.caret_column = world.chat.input.text.length()
+		await frames(8)
+		await shot("51_chat_typing")
+		world.chat.close_chat()
+		for id in world.net.mates.keys():
+			world.net.mates[id].queue_free()
+		world.net.mates.clear()
+		world.net.names = {}
+		world.net.role = ""
+		world.net.transport = ""
+		world.chat.clear()
 	for name in ["craft", "bag", "map", "settings", "missions", "credits"]:
 		if not wants(name):
 			continue

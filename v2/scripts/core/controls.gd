@@ -17,6 +17,7 @@ const ACTIONS := [
 	["eat", "먹기", "key:82"],
 	["craft", "제작", "key:67"],
 	["build", "짓기 (집·밭)", "key:66"],
+	["chat", "채팅 (함께하기)", "key:4194309"],
 	["inventory", "가방", "key:4194306"],
 	["map", "지도", "key:77"],
 	["missions", "임무", "key:74"],
@@ -34,7 +35,7 @@ const ACTIONS := [
 ]
 ## 바꿀 수 있는 키(설정 화면에 보이는 것)
 const REBINDABLE := ["move_forward", "move_back", "move_left", "move_right", "jump", "run", "attack", "aim", "use",
-	"feed", "campfire", "eat", "craft", "build", "inventory", "map", "missions", "descend"]
+	"feed", "campfire", "eat", "craft", "build", "chat", "inventory", "map", "missions", "descend"]
 const PAD := {
 	"jump": [JOY_BUTTON_A], "use": [JOY_BUTTON_X], "feed": [JOY_BUTTON_Y], "eat": [JOY_BUTTON_B],
 	"run": [JOY_BUTTON_LEFT_STICK], "campfire": [JOY_BUTTON_DPAD_UP], "craft": [JOY_BUTTON_DPAD_DOWN],
