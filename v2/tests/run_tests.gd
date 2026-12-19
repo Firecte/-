@@ -679,7 +679,7 @@ func smoke_scene() -> void:
 	for kind in sp.POPULATION:
 		if sp.count_alive(kind) != int(sp.POPULATION[kind]):
 			all_there = false
-	check(all_there, "rabbits, deer and boars live all over the map from the start")
+	check(all_there, "rabbits, deer, boars and the 2.16 animals live all over the map from the start")
 	var quads := [0, 0, 0, 0]
 	var near_camp := 0
 	for a in world.animals.get_children():
@@ -688,14 +688,11 @@ func smoke_scene() -> void:
 			near_camp += 1
 	check(quads.min() >= world.animals.get_child_count() / 10, "animals are spread over every part of the map")
 	check(near_camp >= 4, "some animals are near the camp at the start")
-	var ducks := 0
-	var crows := 0
+	var flocks := {}
 	for f in world.birds.get_children():
-		if f.kind == "duck":
-			ducks += 1
-		else:
-			crows += 1
-	check(ducks >= 4 and crows == sp.CROW_FLOCKS, "ducks swim on lakes and crows rest in meadows")
+		flocks[f.kind] = int(flocks.get(f.kind, 0)) + 1
+	check(int(flocks.get("duck", 0)) >= 4 and int(flocks.get("crow", 0)) == sp.CROW_FLOCKS, "ducks swim on lakes and crows rest in meadows")
+	check(int(flocks.get("magpie", 0)) == sp.MAGPIE_FLOCKS and int(flocks.get("eagle", 0)) == sp.EAGLES, "2.16: magpie flocks and eagles live on the map")
 	var before: int = world.animals.get_child_count()
 	stand(world, Vector3(world.terrain.desert_c.x, 0, world.terrain.desert_c.y))
 	await frames(200)

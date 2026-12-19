@@ -331,6 +331,96 @@ const SFX := {
 		"res://audio/sfx/step_1.wav",
 		"res://audio/sfx/step_2.wav",
 		"res://audio/sfx/step_3.wav"
+	],
+	"hurt_badger": [
+		"res://audio/sfx/hurt_badger_1.wav",
+		"res://audio/sfx/hurt_badger_2.wav"
+	],
+	"flee_badger": [
+		"res://audio/sfx/flee_badger.wav"
+	],
+	"badger_growl": [
+		"res://audio/sfx/badger_growl_1.wav",
+		"res://audio/sfx/badger_growl_2.wav"
+	],
+	"badger_bite": [
+		"res://audio/sfx/badger_bite_1.wav",
+		"res://audio/sfx/badger_bite_2.wav"
+	],
+	"hurt_turtle": [
+		"res://audio/sfx/hurt_turtle.wav"
+	],
+	"flee_turtle": [
+		"res://audio/sfx/flee_turtle.wav"
+	],
+	"curl_turtle": [
+		"res://audio/sfx/curl_turtle.wav"
+	],
+	"curl_armadillo": [
+		"res://audio/sfx/curl_armadillo.wav"
+	],
+	"hurt_horse": [
+		"res://audio/sfx/hurt_horse_1.wav",
+		"res://audio/sfx/hurt_horse_2.wav"
+	],
+	"flee_horse": [
+		"res://audio/sfx/flee_horse_1.wav",
+		"res://audio/sfx/flee_horse_2.wav"
+	],
+	"hurt_elephant": [
+		"res://audio/sfx/hurt_elephant_1.wav",
+		"res://audio/sfx/hurt_elephant_2.wav"
+	],
+	"flee_elephant": [
+		"res://audio/sfx/flee_elephant.wav"
+	],
+	"hurt_armadillo": [
+		"res://audio/sfx/hurt_armadillo.wav"
+	],
+	"flee_armadillo": [
+		"res://audio/sfx/flee_armadillo.wav"
+	],
+	"wings_magpie": [
+		"res://audio/sfx/wings_magpie.wav"
+	],
+	"magpie_swoop": [
+		"res://audio/sfx/magpie_swoop_1.wav",
+		"res://audio/sfx/magpie_swoop_2.wav"
+	],
+	"wings_eagle": [
+		"res://audio/sfx/wings_eagle.wav"
+	],
+	"eagle_cry": [
+		"res://audio/sfx/eagle_cry_1.wav",
+		"res://audio/sfx/eagle_cry_2.wav"
+	],
+	"door_open": [
+		"res://audio/sfx/door_open.wav"
+	],
+	"door_close": [
+		"res://audio/sfx/door_close.wav"
+	],
+	"build": [
+		"res://audio/sfx/build_1.wav",
+		"res://audio/sfx/build_2.wav"
+	],
+	"till": [
+		"res://audio/sfx/till_1.wav",
+		"res://audio/sfx/till_2.wav"
+	],
+	"plant": [
+		"res://audio/sfx/plant_1.wav",
+		"res://audio/sfx/plant_2.wav"
+	],
+	"harvest": [
+		"res://audio/sfx/harvest_1.wav",
+		"res://audio/sfx/harvest_2.wav"
+	],
+	"chat": [
+		"res://audio/sfx/chat.wav"
+	],
+	"big_splash": [
+		"res://audio/sfx/big_splash.wav"
 	]
 }
 

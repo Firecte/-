@@ -1,9 +1,13 @@
 extends CharacterBody3D
-## 들짐승: 토끼, 사슴, 멧돼지.
+## 들짐승: 토끼, 사슴, 멧돼지, 그리고 2.16의 벌꿀오소리·거북이·말·코끼리·아르마딜로.
 ## 토끼와 사슴은 다가가도 달아나지 않고 풀을 뜯으며 돌아다닌다. 한 대 맞으면 몇 초 동안
 ## 겁에 질려 방향을 자꾸 바꾸며 이리저리 달아난다(2.11, 마인크래프트의 겁먹은 짐승처럼).
+## 2.16의 거북이·말·코끼리·아르마딜로도 사람을 공격하지 않는 온순한 짐승이다(토끼처럼).
+## 거북이는 맞으면 등딱지에 숨고, 아르마딜로는 공처럼 몸을 만 뒤에 달아난다.
 ## 멧돼지는 낮에 가까이 가면 땅을 긁다가 들이받는다.
+## 벌꿀오소리(2.16)는 밤낮없이 가까이 가면 으르렁거리다 달려들어 몇 번 물고 물러난다.
 ## 쓰러뜨리면 고기·가죽·기름이 땅에 떨어지고, 그것을 주워 쓴다.
+## 모양은 animal_bodies.gd(2.16 짐승)와 이 파일(토끼·사슴·멧돼지)에 있다.
 
 const KINDS := {
 	# 토끼는 맨손 한 대(1)에는 버티고 달아난다. 도끼·창(2)이면 한 번에 잡힌다.
@@ -14,7 +18,22 @@ const KINDS := {
 	# sense: 낮에 이 거리 안으로 오면 땅을 긁고 들이받는다.
 	"boar": {"name": "멧돼지", "health": 6, "walk": 1.2, "run": 7.4, "sense": 11.0, "box": Vector3(0.7, 0.95, 1.4),
 		"loot": {"meat": 3, "hide": 2, "tallow": 2}},
+	# 2.16 사나운 짐승. sense 안으로 오면(밤낮 없이) 으르렁거리다 달려들어 문다.
+	"badger": {"name": "벌꿀오소리", "health": 5, "walk": 1.5, "run": 6.6, "sense": 9.0, "box": Vector3(0.45, 0.45, 0.85),
+		"loot": {"meat": 2, "hide": 2}, "stride": 2.4},
+	# 2.16 온순한 짐승. stride는 걸음 빠르기, amp는 다리를 크게 내딛는 속도, draw는 그리는 거리 배수.
+	"turtle": {"name": "거북이", "health": 3, "walk": 0.35, "run": 1.1, "box": Vector3(0.62, 0.36, 0.8),
+		"loot": {"meat": 2, "tallow": 1}, "stride": 5.0, "amp": 0.6, "curl": true},
+	"horse": {"name": "말", "health": 5, "walk": 1.6, "run": 11.0, "box": Vector3(0.7, 1.7, 1.9),
+		"loot": {"meat": 4, "hide": 3, "tallow": 1}, "stride": 1.15},
+	"elephant": {"name": "코끼리", "health": 14, "walk": 1.25, "run": 5.4, "box": Vector3(1.8, 3.0, 3.3),
+		"loot": {"meat": 8, "hide": 5, "tallow": 4}, "stride": 0.8, "draw": 1.6},
+	"armadillo": {"name": "아르마딜로", "health": 3, "walk": 1.0, "run": 5.6, "box": Vector3(0.36, 0.34, 0.62),
+		"loot": {"meat": 1, "hide": 1}, "stride": 3.2, "curl": true},
 }
+## 벌꿀오소리 한 번 무는 힘과, 한 번 덤빌 때 무는 횟수
+const BITE_DAMAGE := 7.0
+const BITES := 3
 ## 겁먹고 달아날 때 한 번에 곧게 달리는 시간(초). 이 시간이 지나면 크게 꺾는다.
 const PANIC_LEG := Vector2(0.35, 1.0)
 ## 꺾는 각도(라디안). 늘 45도 넘게, 때로는 거의 되돌아설 만큼 꺾는다.
@@ -45,6 +64,8 @@ var head_node: Node3D
 var ears: Array[Node3D] = []
 var legs: Array[Node3D] = []
 var tail: Node3D
+## 코끼리 코
+var trunk: Node3D
 var flash_mats: Array[StandardMaterial3D] = []
 var flash := 0.0
 var grazing := 0.0
@@ -54,9 +75,19 @@ var mode := ""
 var mode_t := 0.0
 var charge_dir := Vector3.ZERO
 var charges := 0
+var bites := 0
 var hit_player := false
 var angry := false
 var far := false
+# 거북이·아르마딜로: 맞으면 이 시간(초) 동안 몸을 숨긴다.
+var curl := 0.0
+var curl_pose := 0.0
+## 벌꿀오소리: 물러난 뒤 다시 덤비기까지 남은 시간
+var calm := 0.0
+## 새끼 코끼리처럼 몸 크기가 다른 짐승(1이 보통)
+var size := 1.0
+var max_health := 1
+var draw_range := DRAW_RANGE
 ## 먼 짐승은 FAR_STEP 프레임에 한 번씩 몰아서 움직인다(서로 다른 프레임에 나눠서).
 const FAR_STEP := 6
 var far_skip := 0
@@ -67,6 +98,11 @@ func setup(kind_name: String, world_node: Node, seed_value: int) -> void:
 	world = world_node
 	rng.seed = seed_value
 	health = KINDS[kind]["health"]
+	draw_range = DRAW_RANGE * float(KINDS[kind].get("draw", 1.0))
+	if kind == "elephant" and rng.randf() < 0.3:
+		size = 0.6
+		health = 8
+	max_health = health
 
 
 func _ready() -> void:
@@ -80,9 +116,12 @@ func _ready() -> void:
 			_build_deer()
 		"boar":
 			_build_boar()
+		_:
+			AnimalBodies.build(self, kind)
+	rig.scale = Vector3.ONE * size
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = KINDS[kind]["box"]
+	shape.size = KINDS[kind]["box"] * size
 	col.shape = shape
 	col.position.y = shape.size.y * 0.5
 	add_child(col)
@@ -103,7 +142,7 @@ func _part(parent: Node3D, mesh: Mesh, pos: Vector3, rot: Vector3 = Vector3.ZERO
 	flash_mats.append(mat)
 	m.position = pos
 	m.rotation = rot
-	m.visibility_range_end = DRAW_RANGE
+	m.visibility_range_end = draw_range
 	parent.add_child(m)
 	return m
 
@@ -251,9 +290,15 @@ func _build_boar() -> void:
 
 func describe() -> String:
 	var label: String = KINDS[kind]["name"]
+	if kind == "elephant" and size < 1.0:
+		label = "새끼 코끼리"
 	if kind == "boar" and mode in ["paw", "charge"]:
 		label += " · 들이받으려 해요!"
-	return "%s  %d / %d" % [label, health, KINDS[kind]["health"]]
+	elif kind == "badger" and mode in ["growl", "rush", "gnaw"]:
+		label += " · 덤벼들어요!"
+	elif curl > 0.0:
+		label += " · 몸을 숨겼어요" if kind == "turtle" else " · 몸을 공처럼 말았어요"
+	return "%s  %d / %d" % [label, health, max_health]
 
 
 func actions() -> Array[String]:
@@ -264,8 +309,8 @@ func alive() -> bool:
 	return dying <= 0.0
 
 
-## 총소리나 횃불 같은 큰 소리·불빛. 멧돼지는 성나 들이받으려 한다.
-## 토끼와 사슴은 맞기 전에는 달아나지 않는다(2.11, 사용자 요청).
+## 총소리나 횃불 같은 큰 소리·불빛. 멧돼지는 성나 들이받으려 하고, 벌꿀오소리는 달려든다.
+## 토끼와 사슴(그리고 2.16의 온순한 짐승)은 맞기 전에는 달아나지 않는다(2.11, 사용자 요청).
 func scare(_from: Vector3) -> void:
 	if dying > 0.0:
 		return
@@ -273,6 +318,10 @@ func scare(_from: Vector3) -> void:
 		angry = true
 		if mode == "":
 			_start_paw()
+	elif kind == "badger":
+		angry = true
+		if mode in ["", "rest"]:
+			_start_growl()
 
 
 ## 명중. 쓰러뜨리면 true.
@@ -297,6 +346,20 @@ func hit(damage: int, from: Vector3) -> bool:
 			_panic(from, 8.0)
 		elif mode == "":
 			_start_paw()
+	elif kind == "badger":
+		# 겁이 없어 거의 다 쓰러질 때까지 덤빈다.
+		angry = true
+		if health <= 1:
+			mode = ""
+			_panic(from, 8.0)
+		elif mode in ["", "rest"]:
+			_start_growl()
+	elif KINDS[kind].get("curl", false):
+		# 거북이는 등딱지에, 아르마딜로는 공처럼 말아 숨었다가 달아난다.
+		if curl <= 0.0:
+			world.sound.play_at(world, global_position, "curl_" + kind, -2.0, 22.0)
+		curl = rng.randf_range(2.2, 3.4)
+		_panic(from, curl + rng.randf_range(4.0, 6.0))
 	else:
 		_panic(from, rng.randf_range(5.0, 7.5))
 	return false
@@ -365,6 +428,13 @@ func _physics_process(delta: float) -> void:
 	far = dist > FAR_SIMPLE
 	if kind == "boar" and _boar(delta, dist, away):
 		return
+	if kind == "badger" and _badger(delta, dist, away):
+		return
+	if curl > 0.0:
+		curl -= delta
+		flee_timer -= delta
+		_move(delta, 0.0)
+		return
 	if flee_timer > 0.0:
 		flee_timer -= delta
 		leg_timer -= delta
@@ -427,6 +497,74 @@ func _boar(delta: float, dist: float, away: Vector3) -> bool:
 	return false
 
 
+func _start_growl() -> void:
+	mode = "growl"
+	mode_t = 0.75
+	bites = 0
+	world.sound.play_at(world, global_position, "badger_growl", 2.0, 30.0)
+
+
+## 벌꿀오소리: 가까이 오면(밤낮 없이) 으르렁거리고 달려들어 BITES번까지 문 뒤 물러난다.
+## 물러난 뒤 몇 초는 다시 덤비지 않는다. 이미 처리했으면 true.
+func _badger(delta: float, dist: float, away: Vector3) -> bool:
+	calm = maxf(0.0, calm - delta)
+	var to := -away.normalized() if dist > 0.01 else heading
+	var can_reach: bool = world.player.vehicle == null and not world.state.dead and not world.indoors()
+	match mode:
+		"growl":
+			mode_t -= delta
+			heading = heading.lerp(to, minf(1.0, delta * 8.0)).normalized()
+			_move(delta, 0.0)
+			head_node.rotation.x = -0.25 + sin(t * 30.0) * 0.06
+			if mode_t <= 0.0:
+				mode = "rush"
+				mode_t = 5.0
+			return true
+		"rush":
+			mode_t -= delta
+			heading = heading.lerp(to, minf(1.0, delta * 7.0)).normalized()
+			_move(delta, KINDS["badger"]["run"])
+			if dist < 1.15 and can_reach:
+				world.player_struck(global_position, BITE_DAMAGE, "벌꿀오소리에게 물렸습니다", 0.35)
+				world.sound.play_at(world, global_position, "badger_bite", 2.0, 25.0)
+				bites += 1
+				mode = "gnaw"
+				mode_t = 0.85
+			elif mode_t <= 0.0 or dist > 24.0 or not can_reach:
+				_badger_rest()
+			return true
+		"gnaw":
+			# 물고 나서 잠깐 뒷걸음질
+			mode_t -= delta
+			heading = heading.lerp(to, minf(1.0, delta * 6.0)).normalized()
+			_move(delta, -1.4 if mode_t > 0.45 else 0.0)
+			if mode_t <= 0.0:
+				if bites >= BITES:
+					_badger_rest()
+				else:
+					mode = "rush"
+					mode_t = 3.0
+			return true
+		"rest":
+			mode_t -= delta
+			heading = heading.lerp(-to, minf(1.0, delta * 3.0)).normalized()
+			_move(delta, KINDS["badger"]["walk"] * 1.6)
+			if mode_t <= 0.0:
+				mode = ""
+			return true
+	if flee_timer <= 0.0 and calm <= 0.0 and dist < (KINDS["badger"]["sense"] * (1.6 if angry else 1.0)) and can_reach:
+		_start_growl()
+		return true
+	return false
+
+
+func _badger_rest() -> void:
+	mode = "rest"
+	mode_t = 3.0
+	calm = rng.randf_range(7.0, 11.0)
+	angry = false
+
+
 func _move(delta: float, speed: float) -> void:
 	var ahead := global_position + heading * 1.6
 	var terrain: TerrainField = world.terrain
@@ -447,23 +585,24 @@ func _move(delta: float, speed: float) -> void:
 	var ground: float = terrain.height_at(global_position.x, global_position.z)
 	if global_position.y < ground - 0.6:
 		global_position.y = ground + 0.1
-	if speed > 0.1 or mode == "paw":
+	if absf(speed) > 0.1 or mode in ["paw", "growl"]:
 		var cur := -global_transform.basis.z
 		var want := Vector3(heading.x, 0, heading.z).normalized()
 		var blended := cur.lerp(want, minf(1.0, delta * 8.0))
 		if blended.length() > 0.01:
 			look_at(global_position + blended, Vector3.UP)
-	_animate(delta, speed)
+	_animate(delta, absf(speed))
 
 
 func _animate(delta: float, speed: float) -> void:
 	flinch = maxf(0.0, flinch - delta * 4.0)
 	flash = maxf(0.0, flash - delta * 5.0)
+	var info: Dictionary = KINDS[kind]
 	var rate := 0.0
 	if speed > 0.1:
-		rate = speed * (2.6 if kind == "rabbit" else 1.6)
+		rate = speed * (2.6 if kind == "rabbit" else float(info.get("stride", 1.6))) / size
 	gait += delta * rate
-	var amp := clampf(speed / 3.0, 0.0, 1.0)
+	var amp := clampf(speed / (3.0 * float(info.get("amp", 1.0))), 0.0, 1.0)
 	if kind == "rabbit":
 		var hop := absf(sin(gait)) * amp
 		rig.position.y = hop * (0.22 if speed > 3.0 else 0.08) + flinch * 0.15
@@ -476,15 +615,22 @@ func _animate(delta: float, speed: float) -> void:
 			legs[i].rotation.x = sin(gait + phase) * 0.55 * amp
 		rig.position.y = absf(sin(gait)) * 0.05 * amp + flinch * 0.12
 	# 풀 뜯기, 귀 움직임, 숨쉬기
-	if head_node != null and not (kind == "boar" and mode == "paw"):
+	if head_node != null and not (kind == "boar" and mode == "paw") and not (kind == "badger" and mode == "growl"):
 		var graze := 0.0
 		if grazing > 0.0 and speed < 0.1:
 			graze = 1.0
-		var want := graze * (0.9 if kind == "deer" else 0.5) + sin(t * 2.0) * 0.03
+		var want := graze * (0.9 if kind in ["deer", "horse"] else (0.15 if kind == "elephant" else 0.5)) + sin(t * 2.0) * 0.03
 		head_node.rotation.x = lerpf(head_node.rotation.x, want, minf(1.0, delta * 3.0))
 	for i in ears.size():
 		var twitch := sin(t * 1.7 + i * 2.3) * 0.08 + (0.4 if fmod(t + i * 1.3, 4.0) < 0.12 else 0.0)
-		ears[i].rotation.x = twitch
+		if kind == "elephant":
+			# 큰 귀를 천천히 부친다.
+			ears[i].rotation.y = (sin(t * 1.3 + i * 0.7) * 0.25 + 0.1) * (1.0 if i == 0 else -1.0)
+		else:
+			ears[i].rotation.x = twitch
+	if trunk != null:
+		trunk.rotation.x = sin(t * 0.9) * 0.12 + (0.3 if grazing > 0.0 and speed < 0.1 else 0.0)
+		trunk.rotation.z = sin(t * 0.6 + 1.0) * 0.08
 	if tail != null:
 		tail.rotation.x = sin(t * (8.0 if speed > 3.0 else 2.0)) * 0.25
 	if body_node != null:
@@ -492,3 +638,6 @@ func _animate(delta: float, speed: float) -> void:
 	for m in flash_mats:
 		m.emission_enabled = flash > 0.0
 		m.emission = Color(1.0, 0.9, 0.8) * flash
+	if info.get("curl", false):
+		curl_pose = move_toward(curl_pose, 1.0 if curl > 0.0 else 0.0, delta * (6.0 if curl > 0.0 else 2.0))
+		AnimalBodies.curl(self, curl_pose)

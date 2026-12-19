@@ -10,6 +10,8 @@ var storm := 0.0
 var sand := 0.0
 var nearest_shelter := Vector3.INF
 var in_shelter := false
+## 2.16: 벽과 지붕이 있는 곳(사막 오두막, 지은 집) 안. 새·짐승이 덤비지 않는다.
+var indoors := false
 var warning_seconds := 0
 var wet := 0.0
 var events: Array[Dictionary] = []

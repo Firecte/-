@@ -891,6 +891,259 @@ def _step():
     return footstep("grass")
 
 
+# ── 2.16 소리 ────────────────────────────────────────
+# 앞의 소리와 고리 소리가 그대로 나오도록, 새 소리는 저마다 따로 정한 씨앗의 RNG로 만든다.
+
+
+def sfx216(name, variants=1, seed=0):
+    def deco(fn):
+        state = {"calls": 0}
+
+        def run():
+            global RNG
+            saved = RNG
+            RNG = np.random.default_rng(21600 + seed * 10 + state["calls"])
+            state["calls"] += 1
+            try:
+                return fn()
+            finally:
+                RNG = saved
+
+        SFX[name] = (run, variants)
+        return fn
+    return deco
+
+
+def vibrato_voice(f0, f1, sec, vib_hz, vib_depth, rough, formant):
+    t = t_axis(sec)
+    n = len(t)
+    f = f0 + (f1 - f0) * (t / sec) + vib_depth * np.sin(2 * np.pi * vib_hz * t)
+    ph = np.cumsum(f) / SR
+    saw = 2 * (ph % 1) - 1
+    x = band(saw + rough * noise(sec), formant[0], formant[1]) * env_ad(n, 0.03, sec * 0.85, 2.5)
+    return fade(x)
+
+
+def patter(count, gap, sec, vol=0.4):
+    x = np.zeros(int(sec * SR))
+    for k in range(count):
+        x += at(_thump() * vol, k * gap + RNG.uniform(0, gap * 0.3), sec)[: len(x)]
+    return x
+
+
+@sfx216("hurt_badger", 2, 1)
+def _hurt_badger():
+    return animal_voice(460, 260, 0.35, 0.9, (300, 2600))
+
+
+@sfx216("flee_badger", 1, 2)
+def _flee_badger():
+    return fade(patter(6, 0.07, 0.6, 0.35))
+
+
+@sfx216("badger_growl", 2, 3)
+def _badger_growl():
+    sec = 0.8
+    t = t_axis(sec)
+    n = len(t)
+    rattle = band(noise(sec), 150, 1100) * (0.55 + 0.45 * np.sign(np.sin(2 * np.pi * 26 * t)))
+    x = rattle * env_ad(n, 0.05, 0.7, 2) + animal_voice(170, 140, sec, 0.9, (120, 900)) * 0.6
+    return fade(x)
+
+
+@sfx216("badger_bite", 2, 4)
+def _badger_bite():
+    sec = 0.35
+    n = int(sec * SR)
+    snap = modal([1800, 3100], [0.01, 0.006], [0.6, 0.3], sec, 0.1)
+    return fade(mix(snap, at(animal_voice(380, 250, 0.25, 0.9, (250, 2200)) * 0.7, 0.03, sec)[:n]))
+
+
+@sfx216("hurt_turtle", 1, 5)
+def _hurt_turtle():
+    sec = 0.4
+    n = int(sec * SR)
+    return fade(band(noise(sec), 2000, 6500) * env_ad(n, 0.01, 0.3, 3) * 0.6)
+
+
+@sfx216("flee_turtle", 1, 6)
+def _flee_turtle():
+    sec = 0.6
+    n = int(sec * SR)
+    return fade(band(noise(sec), 300, 1500) * env_ad(n, 0.05, 0.45, 2) * 0.4)
+
+
+@sfx216("curl_turtle", 1, 7)
+def _curl_turtle():
+    sec = 0.4
+    n = int(sec * SR)
+    thunk = modal([260, 640, 1100], [0.07, 0.04, 0.02], [0.7, 0.3, 0.15], sec, 0.05)
+    return fade(mix(thunk, band(noise(sec), 2500, 6000) * env_ad(n, 0.01, 0.2, 3) * 0.3))
+
+
+@sfx216("curl_armadillo", 1, 8)
+def _curl_armadillo():
+    sec = 0.45
+    x = np.zeros(int(sec * SR))
+    for k in range(5):
+        c = modal([1500 + k * 120, 2900], [0.012, 0.008], [0.5, 0.25], 0.05, 0.1)
+        x += at(c, k * 0.045, sec)[: len(x)]
+    return fade(x)
+
+
+@sfx216("hurt_horse", 2, 9)
+def _hurt_horse():
+    return vibrato_voice(900, 520, 1.0, 9.0, 120, 0.35, (500, 3500))
+
+
+@sfx216("flee_horse", 2, 10)
+def _flee_horse():
+    sec = 1.3
+    x = np.zeros(int(sec * SR))
+    for k in range(4):
+        for j, off in enumerate([0.0, 0.07, 0.14]):
+            x += at(_thump() * (0.55 - j * 0.1), k * 0.32 + off, sec)[: len(x)]
+    return fade(mix(x, vibrato_voice(700, 450, 0.5, 8.0, 60, 0.4, (450, 3000)) * 0.4))
+
+
+@sfx216("hurt_elephant", 2, 11)
+def _hurt_elephant():
+    sec = 1.2
+    t = t_axis(sec)
+    n = len(t)
+    f = 380 + 160 * np.sin(np.pi * np.clip(t / sec, 0, 1)) + 25 * np.sin(2 * np.pi * 6 * t)
+    ph = np.cumsum(f) / SR
+    saw = 2 * (ph % 1) - 1
+    x = band(saw + 0.5 * noise(sec), 300, 4200) * env_ad(n, 0.06, 1.0, 2)
+    return fade(x, 0.01, 0.2)
+
+
+@sfx216("flee_elephant", 1, 12)
+def _flee_elephant():
+    sec = 1.6
+    x = np.zeros(int(sec * SR))
+    for k in range(4):
+        x += at(lowpass(_thump(), 160) * 1.4, k * 0.38, sec)[: len(x)]
+    return fade(mix(x, at(_hurt_elephant() * 0.45, 0.2, sec)[: len(x)]))
+
+
+@sfx216("hurt_armadillo", 1, 13)
+def _hurt_armadillo():
+    return animal_voice(1600, 1100, 0.18, 0.2, (1000, 5000))
+
+
+@sfx216("flee_armadillo", 1, 14)
+def _flee_armadillo():
+    return fade(patter(8, 0.05, 0.5, 0.25))
+
+
+def chatter(count, gap, sec):
+    x = np.zeros(int(sec * SR))
+    for k in range(count):
+        x += at(animal_voice(1300, 1050, 0.08, 0.9, (900, 4500)) * 0.7, k * gap, sec)[: len(x)]
+    return x
+
+
+def flaps(count, gap, sec, lo, hi, length):
+    x = np.zeros(int(sec * SR))
+    for k in range(count):
+        b = band(noise(length), lo, hi) * env_ad(int(length * SR), 0.01, length * 0.75, 4)
+        x += at(b * (1 - k / (count + 2)), k * gap + RNG.uniform(0, 0.02), sec)[: len(x)]
+    return x
+
+
+@sfx216("wings_magpie", 1, 15)
+def _wings_magpie():
+    sec = 1.3
+    return fade(mix(flaps(10, 0.08, sec, 400, 3000, 0.07), at(chatter(5, 0.11, 0.7), 0.15, sec)))
+
+
+@sfx216("magpie_swoop", 2, 16)
+def _magpie_swoop():
+    sec = 0.8
+    n = int(sec * SR)
+    whoosh = band(noise(sec), 500, 3500) * np.sin(np.pi * np.clip(t_axis(sec) / sec, 0, 1)) ** 2 * 0.6
+    return fade(mix(whoosh, at(chatter(3, 0.1, 0.4), 0.3, sec)[:n]))
+
+
+@sfx216("wings_eagle", 1, 17)
+def _wings_eagle():
+    return fade(flaps(4, 0.32, 1.5, 120, 1200, 0.25))
+
+
+@sfx216("eagle_cry", 2, 18)
+def _eagle_cry():
+    sec = 1.1
+    x = vibrato_voice(2300, 1600, 0.75, 14.0, 90, 0.25, (1300, 6500))
+    return fade(mix(pad_to(x, sec), at(vibrato_voice(2100, 1500, 0.3, 14.0, 80, 0.25, (1300, 6500)) * 0.6, 0.78, sec)))
+
+
+@sfx216("door_open", 1, 19)
+def _door_open():
+    sec = 1.0
+    n = int(sec * SR)
+    latch = modal([1900, 3300], [0.015, 0.008], [0.5, 0.25], sec, 0.05)
+    creak = pad_to(_creak()[: int(0.8 * SR)], sec)
+    return fade(mix(latch, at(creak * 0.7, 0.08, sec)[:n]), 0.002, 0.15)
+
+
+@sfx216("door_close", 1, 20)
+def _door_close():
+    sec = 0.6
+    thud = modal([110, 240, 520], [0.12, 0.06, 0.03], [0.8, 0.4, 0.2], sec, 0.05)
+    latch = modal([2100, 3500], [0.012, 0.006], [0.4, 0.2], sec, 0.05)
+    return fade(mix(thud, at(latch, 0.05, sec)))
+
+
+@sfx216("build", 2, 21)
+def _build():
+    sec = 1.0
+    x = np.zeros(int(sec * SR))
+    for k in range(3):
+        knock = modal([420, 1050, 1800], [0.05, 0.025, 0.012], [0.7, 0.35, 0.15], 0.2, 0.08)
+        x += at(knock, k * 0.28, sec)[: len(x)]
+    return fade(x)
+
+
+@sfx216("till", 2, 22)
+def _till():
+    sec = 0.6
+    x = np.zeros(int(sec * SR))
+    for k in range(2):
+        b = band(noise(0.22), 150, 1800) * env_ad(int(0.22 * SR), 0.02, 0.18, 3)
+        x += at(b, k * 0.26, sec)[: len(x)]
+    return fade(x)
+
+
+@sfx216("plant", 2, 23)
+def _plant():
+    sec = 0.35
+    n = int(sec * SR)
+    return fade(lowpass(noise(sec), 900) * env_ad(n, 0.01, 0.2, 4) * 0.8)
+
+
+@sfx216("harvest", 2, 24)
+def _harvest():
+    sec = 0.6
+    n = int(sec * SR)
+    rustle = band(noise(sec), 1500, 6000) * env_ad(n, 0.02, 0.35, 3) * 0.4
+    pop = at(modal([700, 1400], [0.03, 0.015], [0.6, 0.2], 0.1, 0.1), 0.25, sec)[:n]
+    return fade(mix(rustle, pop))
+
+
+@sfx216("chat", 1, 25)
+def _chat():
+    return chime([1320, 1760], 0.07, 0.35, 0.4, 0.25)
+
+
+@sfx216("big_splash", 1, 26)
+def _big_splash():
+    sec = 1.2
+    n = int(sec * SR)
+    x = band(noise(sec), 200, 5000) * env_ad(n, 0.005, 0.9, 3)
+    return fade(x + lowpass(noise(sec), 300) * env_ad(n, 0.005, 0.4, 4) * 1.5)
+
+
 # ── 고리 소리(환경음, 엔진) ──────────────────────────
 
 LOOPS = {}

@@ -974,17 +974,23 @@ func prick() -> void:
 	player.hit_reaction(0.85)
 
 
-func player_struck(from: Vector3, damage: float, reason: String) -> void:
+## knock: 밀려나는 세기(1이 멧돼지 들이받기). 작은 짐승·새는 조금만 민다.
+func player_struck(from: Vector3, damage: float, reason: String, knock: float = 1.0) -> void:
 	if state.dead:
 		return
 	state.hurt(damage, reason)
 	hurt_flash = 1.0
 	sound.play("hurt", -2.0, 0.1)
-	player.hit_reaction(1.0)
+	player.hit_reaction(clampf(0.5 + knock * 0.5, 0.5, 1.0))
 	if player.vehicle == null:
 		var away := player.global_position - from
 		away.y = 0
-		player.velocity += away.normalized() * 6.0 + Vector3(0, 3.0, 0)
+		player.velocity += away.normalized() * 6.0 * knock + Vector3(0, 3.0 * knock, 0)
+
+
+## 지붕과 벽이 있는 곳(사막 오두막, 지은 집) 안에 있는지. 새와 짐승이 들어오지 못한다.
+func indoors() -> bool:
+	return weather != null and weather.indoors
 
 
 func player_crushed(dir: Vector3) -> void:

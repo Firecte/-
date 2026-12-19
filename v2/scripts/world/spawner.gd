@@ -6,11 +6,16 @@ extends Node
 const NEAR := 140.0
 const FAR := 190.0
 ## 맵 전체에 사는 짐승 수(1km 땅). 무리 크기는 [최소, 최대].
-const POPULATION := {"rabbit": 120, "deer": 60, "boar": 35}
-const GROUP := {"rabbit": [1, 3], "deer": [2, 4], "boar": [1, 2]}
+## 2.16: 벌꿀오소리(사나움), 거북이·말·코끼리·아르마딜로(온순함)가 더해졌다.
+const POPULATION := {"rabbit": 120, "deer": 60, "boar": 35, "badger": 18, "turtle": 30, "horse": 36, "elephant": 14, "armadillo": 26}
+const GROUP := {"rabbit": [1, 3], "deer": [2, 4], "boar": [1, 2], "badger": [1, 1], "turtle": [1, 2], "horse": [2, 5],
+	"elephant": [2, 4], "armadillo": [1, 2]}
 ## 시작하자마자 보이도록 출발지 둘레(24~80m)에 먼저 두는 수
 const START_NEAR := {"rabbit": 5, "deer": 3}
 const CROW_FLOCKS := 14
+## 2.16: 사람에게 덤비는 새. 까치는 풀밭·숲 가장자리에 무리로, 독수리는 높은 땅과 사막 가장자리 하늘에 한 마리씩.
+const MAGPIE_FLOCKS := 8
+const EAGLES := 7
 ## 다시 늘어날 때는 이만큼 떨어진 곳에서 생긴다(눈앞에서 갑자기 나타나지 않게).
 const REFILL_AWAY := 90.0
 const MOTH_PATCHES := 4
@@ -83,9 +88,15 @@ func populate() -> void:
 		if at2 != Vector3.INF:
 			_spawn_flock("crow", at2, rng.randi_range(4, 7))
 			crows += 1
+	for k in MAGPIE_FLOCKS:
+		_add_magpies(Vector3.INF)
+	for k in EAGLES:
+		_add_eagle(Vector3.INF)
 
 
 ## 짐승이 살기 좋은 곳: 토끼는 어디나(사막에도 조금), 사슴은 숲과 풀밭, 멧돼지는 숲 속(출발지 60m 밖).
+## 2.16: 거북이는 물가, 말은 트인 풀밭, 코끼리는 사막 가장자리 초원, 아르마딜로는 사막과 마른 풀밭,
+## 벌꿀오소리는 숲과 사막 가장자리(출발지 80m 밖, 처음부터 물리지 않게).
 func habitat(kind: String) -> Callable:
 	var terrain: TerrainField = world.terrain
 	return func(v: Vector3) -> bool:
@@ -93,6 +104,17 @@ func habitat(kind: String) -> Callable:
 		var forest := terrain.forest_at(v.x, v.z)
 		if terrain.normal_at(v.x, v.z).y < 0.8:
 			return false
+		match kind:
+			"turtle":
+				return desert < 0.6 and near_water(v)
+			"horse":
+				return desert < 0.3 and forest < 0.22 and v.distance_to(Vector3.ZERO) > 40.0
+			"elephant":
+				return ((desert > 0.12 and desert < 0.6) or (forest < 0.08 and rng.randf() < 0.3)) and v.distance_to(Vector3.ZERO) > 90.0
+			"armadillo":
+				return desert > 0.3 or (forest < 0.3 and rng.randf() < 0.25)
+			"badger":
+				return (forest > 0.15 or (desert > 0.2 and desert < 0.7)) and v.distance_to(Vector3.ZERO) > 80.0
 		if desert > 0.5:
 			return kind == "rabbit" and rng.randf() < 0.35
 		if kind == "boar":
@@ -100,6 +122,41 @@ func habitat(kind: String) -> Callable:
 		if kind == "deer":
 			return forest > 0.1 or rng.randf() < 0.3
 		return true
+
+
+## 거북이 자리: 아무 호수(사막 오아시스 제외)의 물가 한 점
+func _shore_point(away_from: Vector3) -> Vector3:
+	var terrain: TerrainField = world.terrain
+	var lakes: Array = terrain.lakes.filter(func(l: Dictionary) -> bool: return l["kind"] != "oasis")
+	if lakes.is_empty():
+		return Vector3.INF
+	var accept := habitat("turtle")
+	for k in 12:
+		var l: Dictionary = lakes[rng.randi_range(0, lakes.size() - 1)]
+		var c: Vector2 = l["c"]
+		var xz := c + Vector2.from_angle(rng.randf() * TAU) * (float(l["r"]) + rng.randf_range(-1.0, 9.0))
+		if not terrain.inside(xz.x, xz.y, 40.0):
+			continue
+		var v := Vector3(xz.x, terrain.height_at(xz.x, xz.y), xz.y)
+		if v.y < TerrainField.WATER_Y + 0.3:
+			continue
+		if away_from != Vector3.INF and Vector2(v.x - away_from.x, v.z - away_from.z).length() < REFILL_AWAY:
+			continue
+		if accept.call(v):
+			return v
+	return Vector3.INF
+
+
+## 물가(7m 안쪽에 깊은 물)인지
+func near_water(v: Vector3) -> bool:
+	var terrain: TerrainField = world.terrain
+	if terrain.is_water(v.x, v.z):
+		return false
+	for k in 8:
+		var d := Vector2.from_angle(k * PI / 4.0) * 7.0
+		if terrain.is_water(v.x + d.x, v.z + d.y) and terrain.height_at(v.x + d.x, v.z + d.y) < TerrainField.WATER_Y - 0.3:
+			return true
+	return false
 
 
 func count_alive(kind: String) -> int:
@@ -140,7 +197,7 @@ func _fill(kind: String, n: int, away_from: Vector3) -> void:
 	var guard := 0
 	while n > 0 and guard < 400:
 		guard += 1
-		var at := _anywhere(habitat(kind), away_from, REFILL_AWAY)
+		var at := _shore_point(away_from) if kind == "turtle" else _anywhere(habitat(kind), away_from, REFILL_AWAY)
 		if at != Vector3.INF:
 			n -= _spawn_group(kind, at, mini(n, _group_size(kind)))
 
@@ -171,12 +228,23 @@ func _refill(p: Vector3) -> void:
 			_fill(kind, mini(lack, int(GROUP[kind][1])), p)
 	var crows := 0
 	var ducks := 0
+	var magpies := 0
+	var eagles := 0
 	for f in world.birds.get_children():
 		if f.alive_count() > 0:
-			if f.kind == "crow":
-				crows += 1
-			else:
-				ducks += 1
+			match f.kind:
+				"crow":
+					crows += 1
+				"magpie":
+					magpies += 1
+				"eagle":
+					eagles += 1
+				_:
+					ducks += 1
+	if magpies < MAGPIE_FLOCKS:
+		_add_magpies(p)
+	if eagles < EAGLES:
+		_add_eagle(p)
 	if crows < CROW_FLOCKS:
 		var at := _anywhere(_crow_ground, p, REFILL_AWAY)
 		if at != Vector3.INF:
@@ -194,6 +262,25 @@ func _refill(p: Vector3) -> void:
 func _crow_ground(v: Vector3) -> bool:
 	var terrain: TerrainField = world.terrain
 	return terrain.desert_at(v.x, v.z) < 0.4 and terrain.forest_at(v.x, v.z) < 0.6 and terrain.normal_at(v.x, v.z).y > 0.85
+
+
+## 까치 무리: 숲 가장자리 풀밭. 출발지 50m 안에는 두지 않는다.
+func _add_magpies(away_from: Vector3) -> void:
+	var terrain: TerrainField = world.terrain
+	var at := _anywhere(func(v: Vector3) -> bool:
+		return _crow_ground(v) and terrain.forest_at(v.x, v.z) > 0.08 and v.distance_to(Vector3.ZERO) > 50.0, away_from, REFILL_AWAY)
+	if at != Vector3.INF:
+		_spawn_flock("magpie", at, rng.randi_range(3, 5))
+
+
+## 독수리: 높은 땅이나 사막 가장자리 하늘을 돈다. 출발지 120m 밖.
+func _add_eagle(away_from: Vector3) -> void:
+	var terrain: TerrainField = world.terrain
+	var at := _anywhere(func(v: Vector3) -> bool:
+		var desert := terrain.desert_at(v.x, v.z)
+		return (terrain.high_at(v.x, v.z) > 0.3 or (desert > 0.2 and desert < 0.8)) and v.distance_to(Vector3.ZERO) > 120.0, away_from, REFILL_AWAY)
+	if at != Vector3.INF:
+		_spawn_flock("eagle", at, 1)
 
 
 func _duck_flock(l: Dictionary) -> void:

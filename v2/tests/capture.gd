@@ -201,6 +201,58 @@ func _initialize() -> void:
 		await shot("15_animals")
 		for a in world.animals.get_children():
 			a.queue_free()
+	if wants("animals216"):
+		# 2.16 짐승: 사나운 벌꿀오소리와 온순한 거북이·말·코끼리·아르마딜로
+		var base2 := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) < 0.1 and world.terrain.desert_at(v.x, v.z) < 0.3 and world.terrain.normal_at(v.x, v.z).y > 0.97, 60.0, 260.0)
+		for a in world.animals.get_children():
+			a.queue_free()
+		for f in world.birds.get_children():
+			f.queue_free()
+		await look(base2, base2 + Vector3(0, 1.2, -10), 330.0)
+		var row := [["elephant", Vector3(-4.6, 0, -13.0), 1.2], ["horse", Vector3(3.6, 0, -10.5), -1.9], ["badger", Vector3(-1.6, 0, -5.0), 0.7],
+			["turtle", Vector3(0.9, 0, -4.6), -0.6], ["armadillo", Vector3(2.6, 0, -5.6), -2.2], ["elephant", Vector3(-8.5, 0, -16.0), 1.0]]
+		for r in row:
+			var at3: Vector3 = base2 + (r[1] as Vector3)
+			at3.y = world.terrain.height_at(at3.x, at3.z)
+			var an2: Node = world.spawner.spawn_animal(r[0], at3)
+			an2.rotation.y = float(r[2])
+			an2.set_physics_process(false)
+		await frames(20)
+		await shot("40_animals_2_16")
+		for a in world.animals.get_children():
+			a.queue_free()
+	if wants("birds216"):
+		var base3 := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) < 0.15 and world.terrain.normal_at(v.x, v.z).y > 0.95, 60.0, 260.0)
+		for f in world.birds.get_children():
+			f.queue_free()
+		await look(base3, base3 + Vector3(0, 3.2, -8), 330.0)
+		world.spawner._spawn_flock("magpie", base3 + Vector3(0, 0, -6), 4)
+		world.spawner._spawn_flock("eagle", base3 + Vector3(0, 0, -12), 1)
+		var mag: Node = world.birds.get_child(world.birds.get_child_count() - 2)
+		var eag: Node = world.birds.get_child(world.birds.get_child_count() - 1)
+		mag._start_harass()
+		for i in mag.birds.size():
+			var bd: Dictionary = mag.birds[i]
+			bd.pos = base3 + Vector3(-2.4 + i * 1.6, 2.6 + 0.5 * (i % 2), -4.5 - (i % 2) * 1.5)
+			bd.cool = 99.0
+		var eb: Dictionary = eag.birds[0]
+		eag.calm = 99.0
+		eb.pos = base3 + Vector3(1.5, 6.5, -11)
+		await frames(3)
+		mag.set_process(false)
+		eag.set_process(false)
+		for i in mag.birds.size():
+			var bd2: Dictionary = mag.birds[i]
+			(bd2.node as Node3D).position = bd2.pos
+			(bd2.node as Node3D).rotation.y = 0.4 + i
+			bd2.wings[0].rotation.z = -0.7
+			bd2.wings[1].rotation.z = 0.7
+		(eb.node as Node3D).position = eb.pos
+		(eb.node as Node3D).rotation = Vector3(-0.5, 0.3, 0)
+		eb.wings[0].rotation.z = -0.25
+		eb.wings[1].rotation.z = 0.25
+		await frames(5)
+		await shot("41_birds_2_16")
 	if wants("birds"):
 		var lake2: Dictionary = world.terrain.lake_of_kind("mid")
 		var shore3 := shore_of(lake2, Vector2(-1, 0.3))

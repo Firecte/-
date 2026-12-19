@@ -124,6 +124,8 @@ func primary() -> void:
 	refresh()
 	if _melee_wraith():
 		return
+	if _melee_bird():
+		return
 	match aim.get("type", ""):
 		"pickup":
 			collect(aim.node)
@@ -310,6 +312,28 @@ func _melee_wraith() -> bool:
 	return false
 
 
+## 2.16: 덤벼드는 까치·독수리처럼 바로 앞(2.7m 안)에 온 새를 손에 든 것으로 친다.
+func _melee_bird() -> bool:
+	var player: Node = world.player
+	var origin: Vector3 = player.aim_origin()
+	var dir: Vector3 = player.aim_dir()
+	for f in get_tree().get_nodes_in_group("flock"):
+		var i: int = f.melee_target(origin, dir)
+		if i < 0:
+			continue
+		if player.held == "spear" or (player.held == "hand" and world.state.count("spear") > 0):
+			player.hands.thrust()
+		elif player.held in ["axe", "pickaxe"]:
+			player.hands.chop()
+		else:
+			player.hands.punch()
+		player.cooldown = 0.45
+		world.sound.play("swish", -10.0, 0.1)
+		f.kill(i)
+		return true
+	return false
+
+
 func _torch_swing() -> void:
 	var player: Node = world.player
 	player.cooldown = 0.45
@@ -327,6 +351,11 @@ func _torch_swing() -> void:
 	for a in get_tree().get_nodes_in_group("animal"):
 		if a.global_position.distance_to(origin) < 4.0:
 			a.scare(origin)
+	for f in get_tree().get_nodes_in_group("flock"):
+		var i: int = f.melee_target(player.aim_origin(), player.aim_dir())
+		if i >= 0:
+			f.kill(i)
+			break
 	refresh()
 	if aim.get("type", "") == "node" and aim.node.is_in_group("campfire") and not aim.node.lit():
 		world.tend_fire(aim.node)
