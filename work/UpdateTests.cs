@@ -11,7 +11,7 @@ partial class Grove {
  angle=Math.Atan2(c.x-X,c.z-Z);pitch=Math.Atan2(c.y+.42-Y-1.55,Math.Sqrt((c.x-X)*(c.x-X)+(c.z-Z)*(c.z-Z)));
  }
  static void UpdateTests(){
- Stage.Prepare();link=null;ResetPlay();mode=1;Stream();Wildlife(0);
+ Stage.Prepare();NetworkFireCooking();link=null;ResetPlay();mode=1;Stream();Wildlife(0);
  var nav=localWild.routes;
  for(int i=-2;i<=2;i++)for(int y=25;y<28;y++)Put(i,y,1,2);
  var path=nav.Search(new Routes.Cell(0,25,-1),0,25,2);
@@ -48,6 +48,21 @@ partial class Grove {
  var sw=Stopwatch.StartNew();var samples=new List<double>();
  for(int i=0;i<180;i++){double t=sw.Elapsed.TotalMilliseconds;angle+=.014;StepN(1);Render();Draw(g,1152,648);if(i>=10)samples.Add(sw.Elapsed.TotalMilliseconds-t);}
  samples.Sort();Console.WriteLine("render plus update ms median "+samples[85].ToString("F2")+" p95 "+samples[161].ToString("F2"));}
+ }
+ static void NetworkFireCooking(){
+ string previousSave=save;
+ try{
+ link=null;ResetPlay();save=Path.Combine(folder,"network-fire-cooking.dat");mode=5;lootPage=true;Stream();
+ rabbitMeat=foxMeat=1;Put(1,25,1,5);Fire();Check(warm,"campfire warms open inventory");
+ var removed=new Frame();removed.changes.Add(new Block(1,25,1,0,5));Apply(removed);
+ Check(mode==5&&!warm,"remote fire removal updates open inventory");
+ Meal(0,false);Meal(1,false);
+ Check(rabbitMeat==1&&foxMeat==1&&roast==0&&stew==0,"removed fire blocks cooking without consuming meat");
+ var added=new Frame();added.changes.Add(new Block(1,25,1,5,0));Apply(added);
+ Check(mode==5&&warm,"remote fire placement updates open inventory");
+ Meal(0,false);Meal(1,false);
+ Check(rabbitMeat==0&&foxMeat==0&&roast==1&&stew==1,"new fire permits cooking without leaving inventory");
+ }finally{ResetPlay();save=previousSave;}
  }
  static void NetworkHunt(Link a,Link b,Peer p){
  var f=a.Poll(p,null);var rabbit=f.wild.Find(c=>c.kind==1);

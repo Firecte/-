@@ -40,6 +40,9 @@ static partial class Stage {
  public static void WriteVolume(){
  try{Directory.CreateDirectory(Net.root);File.WriteAllText(Path.Combine(Net.root,"volume.txt"),level.ToString());}catch(IOException){}catch(UnauthorizedAccessException){}
  }
+ public static void LoadVolume(){
+ try{int n=int.Parse(File.ReadAllText(Path.Combine(Net.root,"volume.txt")));if(n>=0&&n<=100)Master(n);}catch{}
+ }
  public static void Clear(){lock(guard)Array.Clear(voices,0,voices.Length);}
  public static void Play(int kind,int mat,float gain,float pan,bool remote=false){
  if(level==0||gain<.005f||kind<0||kind>5||mat<0||mat>14)return;
@@ -81,8 +84,7 @@ static partial class Stage {
  static volatile bool live;
  public static void Start(){
  if(worker!=null)return;
- Prepare();Clear();Preferences.Load();
- try{int n=int.Parse(File.ReadAllText(Path.Combine(Net.root,"volume.txt")));if(n>=0&&n<=100)level=n;}catch{}
+ Prepare();Clear();Preferences.Load();LoadVolume();
  live=true;worker=new Thread(Feed);worker.IsBackground=true;worker.Name="EmberGrove audio";worker.Start();
  }
  public static void Stop(){

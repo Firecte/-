@@ -24,6 +24,7 @@ partial class Grove {
  edits[b.Key]=b.m;
  if(cx!=int.MinValue&&b.x>=cx*16-128&&b.x<cx*16+128&&b.z>=cz*16-128&&b.z<cz*16+128)vox[I(b.x,b.y,b.z)]=b.m;
  }
+ if(f.changes.Count>0)Fire();
  if(sent!=null){
  if(f.status==1){
  if(sent.m==0)Reward(sent.old);
