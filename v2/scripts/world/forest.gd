@@ -523,7 +523,7 @@ func on_landed(i: int, node: Node, crown: Vector3) -> void:
 		world.player_crushed(d.normalized())
 
 
-func on_split(i: int, node: Node) -> void:
+func on_split(i: int, node: Node, by_me: bool = true) -> void:
 	var pts: Array[Vector3] = node.trunk_points(3)
 	var logs := 2 + int(round(scales[i] * 1.2))
 	for k in logs:
@@ -533,8 +533,10 @@ func on_split(i: int, node: Node) -> void:
 	world.sound.play_at(self, pts[1], "log_split", 0.0, 30.0)
 	cutting.erase(i)
 	felled_day[i] = world.state.day_number()
-	world.state.stats["felled"] += 1
-	world.tutorial_event("felled")
+	# 2.14: 동료가 자른 통나무는 내 '벤 나무'와 '나무꾼의 하루' 임무에 세지 않는다.
+	if by_me:
+		world.state.stats["felled"] += 1
+		world.tutorial_event("felled")
 
 
 func _make_stump(i: int) -> void:

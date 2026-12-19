@@ -63,6 +63,9 @@ var workbench: Node3D
 var plan := {}
 var save_timer := 0.0
 var last_day := 0
+## 2.14: '세 번의 밤' 임무로 센 마지막 날. 죽고 다시 시작해 다음 아침으로 넘어가거나,
+## LAN 참가자의 시계가 호스트 시계로 뒤로 당겨졌다 다시 넘어갈 때는 세지 않는다.
+var dawn_day := 0
 var hurt_flash := 0.0
 var thorn_cooldown := 0.0
 var death_shown := false
@@ -365,6 +368,7 @@ func start_game(load_save: bool) -> void:
 		state.character = Characters.valid(character_override)
 		character_override = ""
 	player.hands.set_look(state.character)
+	dawn_day = state.day_number()
 	if not load_save:
 		tutorial.reset()
 		state.note("등불 속 불씨가 꺼지면 죽어요. 떨어진 가지를 주워 불씨에 넣으세요 ({feed})")
@@ -383,7 +387,11 @@ func new_game() -> void:
 	get_tree().reload_current_scene()
 
 
-func continue_game() -> void:
+func continue_game(for_lan: bool = false) -> void:
+	# 2.14: LAN 화면에서 고른 캐릭터는 LAN으로 숲을 열 때만 쓴다. 들어가기에 실패한 뒤 그냥 이어하면
+	# 저장된 캐릭터가 LAN 화면에서 고른 캐릭터로 바뀌던 문제.
+	if not for_lan:
+		character_override = ""
 	if SaveGame.peek_seed() == world_seed:
 		start_game(true)
 	else:
@@ -449,6 +457,10 @@ func _process(delta: float) -> void:
 			autosave()
 	elif playing and active_minigame != null and not state.dead:
 		state.tick(delta)
+	elif playing and menu_open() and not state.dead and net != null and net.is_online():
+		# 2.14: LAN에서는 가방·제작·지도·메뉴를 열어도 숲의 시간이 흐른다. 전에는 방장이 창을 열면
+		# 시계와 모닥불이 멈춰, 동료 화면의 시간과 연료가 몇 초마다 뒤로 되돌아갔다.
+		state.tick(delta)
 	# 2.0 버그: 죽은 채 저장된 판을 이어하면 사망 화면이 뜨지 않았다. 이제는 한 번이라도 안 띄웠으면 띄운다.
 	if playing and state.dead and not death_shown:
 		_on_death()
@@ -479,7 +491,8 @@ func _on_new_day() -> void:
 	if playing:
 		state.note("%d일차 아침이 밝았습니다. 새 송진 옹이와 빛나는 균열이 생겼어요" % last_day)
 		Records.note_day(last_day)
-		if not state.dead:
+		if not state.dead and last_day > dawn_day:
+			dawn_day = last_day
 			tutorial_event("dawn")
 		autosave()
 
@@ -498,6 +511,8 @@ func _on_death() -> void:
 
 func respawn() -> void:
 	state.respawn()
+	# 다시 시작하면 다음 날 아침으로 넘어간다. 살아서 맞은 아침이 아니므로 임무로 세지 않는다.
+	dawn_day = maxi(dawn_day, state.day_number())
 	death_shown = false
 	_place_player_at_start()
 	for w in wraiths.get_children():

@@ -25,6 +25,8 @@ partial class Grove {
  edits[b.Key]=b.m;
  if(cx!=int.MinValue&&b.x>=cx*16-128&&b.x<cx*16+128&&b.z>=cz*16-128&&b.z<cz*16+128)vox[I(b.x,b.y,b.z)]=b.m;
  }
+ // Remote campfires placed or removed while the bag is open must update cooking warmth too.
+ if(f.changes.Count>0)Fire();
  if(sent!=null){
  if(f.status==1){
  progressChanged=true;

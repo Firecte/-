@@ -82,7 +82,7 @@ static partial class Stage {
  public static void Start(){
  if(worker!=null)return;
  Prepare();Clear();Preferences.Load();
- try{int n=int.Parse(File.ReadAllText(Path.Combine(Net.root,"volume.txt")));if(n>=0&&n<=100)level=n;}catch{}
+ try{int n=int.Parse(File.ReadAllText(Path.Combine(Net.root,"volume.txt")));if(n>=0&&n<=100)Master(n);}catch{}
  live=true;worker=new Thread(Feed);worker.IsBackground=true;worker.Name="EmberGrove audio";worker.Start();
  }
  public static void Stop(){

@@ -101,7 +101,7 @@ func _draw_vitals(s: SurvivalState) -> void:
 	if s.ember_out():
 		var pulse := 0.5 + 0.5 * sin(t * 6.0)
 		UiKit.flame(self, c, 18.0, Color(0.6, 0.15, 0.06).lerp(Color(1.0, 0.3, 0.1), pulse), t)
-		UiKit.text_center(self, "%d" % int(ceil(SurvivalState.ASH_GRACE - s.ash_timer)), c.x, c.y + 8, 18, UiKit.TEXT)
+		UiKit.text_center(self, "%d" % int(ceil(s.ash_timer)), c.x, c.y + 8, 18, UiKit.TEXT)
 	else:
 		UiKit.flame(self, c, 14.0 + 10.0 * ratio, UiKit.EMBER.lerp(UiKit.EMBER_HOT, ratio), t)
 	UiKit.text(self, "불씨  %d" % int(round(shown_ember)), Vector2(104, 38), 18, UiKit.EMBER_HOT if not s.ember_out() else Color(1.0, 0.45, 0.3), UiKit.title_font())
@@ -454,7 +454,7 @@ func _draw_warning(s: SurvivalState, view: Vector2, mini: bool) -> void:
 	var msg := ""
 	var col := UiKit.TEXT
 	if s.ember_out():
-		msg = "잿불! %d초 안에 연료를 넣으세요 (%s)" % [int(ceil(SurvivalState.ASH_GRACE - s.ash_timer)), Controls.key_label("feed")]
+		msg = "잿불! %d초 안에 연료를 넣으세요 (%s)" % [int(ceil(s.ash_timer)), Controls.key_label("feed")]
 		col = Color(1.0, 0.5, 0.35)
 	elif s.ember < 20.0:
 		msg = "불씨가 약해요. 연료를 넣으세요 (%s)" % Controls.key_label("feed")

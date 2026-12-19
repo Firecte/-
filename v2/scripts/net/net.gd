@@ -12,7 +12,7 @@ extends Node
 
 const PORT := 31431
 const MAX_PEERS := 7
-const VERSION := "2.13.0"
+const VERSION := "2.14.0"
 const POSE_RATE := 0.1
 const CLOCK_RATE := 5.0
 const FIRE_RATE := 10.0
@@ -93,12 +93,12 @@ func local_addresses() -> PackedStringArray:
 ## 타이틀의 '내 숲 열기': 저장된 숲(없으면 새 숲)을 열고 바로 호스트가 된다.
 func host_from_title() -> void:
 	if SaveGame.exists() and SaveGame.peek_seed() == world.world_seed:
-		world.continue_game()
+		world.continue_game(true)
 		start_host()
 		return
 	host_next = true
 	if SaveGame.exists():
-		world.continue_game()
+		world.continue_game(true)
 	else:
 		world.new_game()
 
@@ -309,7 +309,7 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 		"split":
 			var i3 := int(d.get("i", -1))
 			if forest.cutting.has(i3) and is_instance_valid(forest.cutting[i3]):
-				forest.cutting[i3].split_hit()
+				forest.cutting[i3].split_hit(false)
 		"take":
 			world.scatter.take(int(d.get("gid", -1)))
 		"drops":

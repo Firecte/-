@@ -29,6 +29,8 @@ var lan_status: Label
 var lan_ip: LineEdit
 var map_view: Control
 var settings_back := "pause"
+## 일시정지 메뉴에서 가방·제작·지도·임무를 열었는지 (닫으면 메뉴로 돌아간다)
+var from_pause := false
 var bind_buttons := {}
 var waiting_bind := ""
 var t := 0.0
@@ -459,10 +461,19 @@ func _build_pause() -> void:
 	var box := _screen("pause", 420)
 	_label(box, "잠시 쉬기", 38, UiKit.TEXT, true)
 	_button(box, "계속하기", func(): resume())
-	_button(box, "가방", func(): show_inventory())
-	_button(box, "제작", func(): show_craft(world.near_bench()))
-	_button(box, "지도", func(): show_map())
-	_button(box, "임무", func(): show_missions())
+	# 2.14: 메뉴에서 연 창은 닫으면 메뉴로 돌아온다 (전에는 바로 게임으로 나갔다)
+	_button(box, "가방", func():
+		from_pause = true
+		show_inventory())
+	_button(box, "제작", func():
+		from_pause = true
+		show_craft(world.near_bench()))
+	_button(box, "지도", func():
+		from_pause = true
+		show_map())
+	_button(box, "임무", func():
+		from_pause = true
+		show_missions())
 	_button(box, "설정", func(): show_settings("pause"))
 	pause_host = _button(box, "LAN에 열기 (동료 초대)", func():
 		if world.net.start_host():
@@ -947,7 +958,7 @@ func _build_credits() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 6)
 	scroll.add_child(list)
-	_section(list, "불씨의 숲 2.13 (Ember Grove)")
+	_section(list, "불씨의 숲 2.14 (Ember Grove)")
 	_label(list, "만든 곳: 불씨의 숲 팀", 15, UiKit.TEXT)
 	_label(list, "효과음과 음악은 모두 이 게임을 위해 코드로 합성했습니다. 그림과 모양은 게임 안에서 코드로 만듭니다.", 14, UiKit.DIM)
 	_section(list, "글꼴")
@@ -1043,6 +1054,8 @@ func _show(id: String) -> void:
 	for k in screens:
 		screens[k].visible = k == id
 	current = id
+	if not (id in ["pause", "bag", "craft", "map", "missions", "settings"]):
+		from_pause = false
 	mouse_filter = Control.MOUSE_FILTER_STOP if id != "" else Control.MOUSE_FILTER_IGNORE
 	if id != "":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1093,27 +1106,27 @@ func show_settings(back: String) -> void:
 
 
 func show_shop() -> void:
-	get_tree().paused = true
+	get_tree().paused = not world.net.is_online()
 	shop_msg.text = ""
 	_refresh_shop()
 	_show("shop")
 
 
 func show_inventory() -> void:
-	get_tree().paused = true
+	get_tree().paused = not world.net.is_online()
 	_refresh_bag()
 	_show("bag")
 
 
 func show_craft(_at_bench: bool) -> void:
-	get_tree().paused = true
+	get_tree().paused = not world.net.is_online()
 	craft_msg.text = ""
 	_refresh_craft()
 	_show("craft")
 
 
 func show_map() -> void:
-	get_tree().paused = true
+	get_tree().paused = not world.net.is_online()
 	map_view.world = world
 	map_view.refresh()
 	_show("map")
@@ -1136,6 +1149,11 @@ func show_ending() -> void:
 
 
 func resume() -> void:
+	if from_pause and current in ["bag", "craft", "map", "missions"]:
+		from_pause = false
+		show_pause()
+		return
+	from_pause = false
 	get_tree().paused = false
 	waiting_bind = ""
 	_show("")

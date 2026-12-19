@@ -246,7 +246,8 @@ func actions() -> Array[String]:
 
 
 ## 쓰러진 줄기를 도끼로 친다. 다 자르면 true.
-func split_hit() -> bool:
+## by_me가 거짓이면 LAN 동료가 자른 것: 통나무는 똑같이 떨어지지만 내 기록·임무에는 세지 않는다.
+func split_hit(by_me: bool = true) -> bool:
 	if phase != Phase.FALLEN:
 		return false
 	split_hits += 1
@@ -256,7 +257,7 @@ func split_hit() -> bool:
 		if log_body != null:
 			log_body.queue_free()
 			log_body = null
-		forest.on_split(index, self)
+		forest.on_split(index, self, by_me)
 		return true
 	return false
 
