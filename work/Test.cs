@@ -7,6 +7,16 @@ using System.Threading;
 using System.Diagnostics;
 partial class Grove{
  static void Check(bool v,string label){if(!v)throw new Exception(label);Console.WriteLine("OK "+label);}
+ static void VolumeRestoreTests(){
+ int previous=Stage.Level;
+ try{
+ Stage.Master(30);Stage.WriteVolume();
+ Stage.Master(75);Stage.LoadVolume();
+ Check(Stage.Level==30,"load saved master volume");
+ Stage.LevelKey(0);Check(Stage.Level==0,"mute loaded master volume");
+ Stage.LevelKey(0);Check(Stage.Level==30,"unmute restores saved master volume");
+ }finally{Stage.Master(previous);Stage.WriteVolume();}
+ }
  static void Shot(string file){
  Render();using(var img=new Bitmap(1280,720)){using(var g=Graphics.FromImage(img))Draw(g,1280,720);img.Save(file+".png",ImageFormatForTest());}}
  static System.Drawing.Imaging.ImageFormat ImageFormatForTest(){return System.Drawing.Imaging.ImageFormat.Png;}
@@ -16,7 +26,7 @@ partial class Grove{
  static void Tests(){
  Application.EnableVisualStyles();
  Net.root=Path.Combine(Environment.CurrentDirectory,"test-"+Guid.NewGuid().ToString("N"));folder=Net.root;Net.port=41331;
- if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="pace"){Paced();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="tour"){Tour();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="features"){FeatureTests();UpdateTests();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="watch"){Watch();return;}Stage.Prepare();Stage.Start();Thread.Sleep(400);Console.WriteLine(Stage.driver+" buffers "+Stage.framesWritten);Stage.Stop();if(Environment.GetCommandLineArgs().Length>1){AudioTest();Preview();return;}ResetPlay();Stream();Render();
+ if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="pace"){Paced();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="tour"){Tour();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="features"){FeatureTests();UpdateTests();VolumeRestoreTests();CloseTests();return;}if(Environment.GetCommandLineArgs().Length>1&&Environment.GetCommandLineArgs()[1]=="watch"){Watch();return;}Stage.Prepare();Stage.Start();Thread.Sleep(400);Console.WriteLine(Stage.driver+" buffers "+Stage.framesWritten);Stage.Stop();if(Environment.GetCommandLineArgs().Length>1){AudioTest();Preview();return;}ResetPlay();Stream();Render();
  using(var gate=new Gate())using(var img=new Bitmap(gate.Width,gate.Height)){
  gate.StartPosition=FormStartPosition.Manual;gate.Location=new Point(-8000,-8000);gate.ShowInTaskbar=false;gate.Show();Application.DoEvents();gate.Controls[0].Text="SOL";gate.DrawToBitmap(img,new Rectangle(0,0,img.Width,img.Height));img.Save("gate.png",ImageFormatForTest());}
  var ip=IPAddress.Loopback;Hub hub=new Hub(ip);
