@@ -1,6 +1,9 @@
 class_name Net
 extends Node
-## LAN 협동 (ENet). 한 사람이 숲을 열고(호스트), 같은 공유기의 동료가 주소로 들어온다.
+## 협동 (ENet). 한 사람이 숲을 열고(호스트), 동료가 들어온다.
+## - LAN: 같은 공유기의 동료가 호스트 PC 주소로 들어온다.
+## - 2.15 온라인 방: 인터넷 너머 동료가 방 코드로 들어온다(OnlineRoom이 방 코드로 서로 찾고 공유기 구멍을 뚫어
+##   ENet 직접 연결을 연다). 연결된 뒤의 흐름과 사건은 LAN과 똑같다.
 ##
 ## 함께 나누는 것: 숲의 시드, 벤 나무와 꺾은 가지, 캔 채집물, 떨어진 물건(호스트가 만들고 번호를 붙인다),
 ##   모닥불, 봉화대, 고친 탈것과 운전 중인 탈것의 위치, 시간(호스트 기준), 동료의 모습.
@@ -12,14 +15,18 @@ extends Node
 
 const PORT := 31431
 const MAX_PEERS := 7
-const VERSION := "2.14.0"
+const MAX_PLAYERS := MAX_PEERS + 1   # 방장 포함 최대 8명
+const VERSION := "2.15.0"
 const POSE_RATE := 0.1
 const CLOCK_RATE := 5.0
 const FIRE_RATE := 10.0
 
 ## 장면을 다시 불러도 남는 값
 static var host_next := false
+static var host_next_online := false
 static var test_port := 0
+## 2.15 온라인 방(트리 뿌리에 붙어 장면을 다시 불러도 산다)
+static var _room: OnlineRoom
 
 var world: Node
 var role := ""   # "", "host", "client"
@@ -31,6 +38,7 @@ var clock_timer := 0.0
 var fire_timer := 0.0
 var joining_ip := ""
 var status := ""
+var transport := ""   # "lan", "online"
 
 
 func _ready() -> void:
@@ -43,6 +51,13 @@ func _ready() -> void:
 	# 장면을 다시 불렀어도(참가 중) 연결은 살아 있다.
 	if mp.multiplayer_peer != null and not (mp.multiplayer_peer is OfflineMultiplayerPeer):
 		role = "host" if mp.is_server() else "client"
+		transport = "online" if has_room() and _room.is_active() else "lan"
+	if has_room():
+		_connect_room()
+	# 온라인 방장은 코드가 나오기 전(공인 주소 확인 중)에도 방장이다.
+	if role == "" and has_room() and _room.mode == "host":
+		role = "host"
+		transport = "online"
 
 
 func port() -> int:
@@ -66,6 +81,9 @@ func mate_count() -> int:
 
 
 func shutdown() -> void:
+	if has_room():
+		_room.close()
+	transport = ""
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -77,11 +95,21 @@ func shutdown() -> void:
 	mates.clear()
 
 
-## 이 PC의 LAN 주소(동료에게 알려 줄 것)
+## 공유기 안 주소(192.168.x, 10.x, 172.16~31.x)와 Radmin VPN 주소(26.x)
+static func is_private_v4(a: String) -> bool:
+	var parts := a.split(".")
+	if parts.size() != 4 or not a.is_valid_ip_address():
+		return false
+	if a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("26."):
+		return true
+	return a.begins_with("172.") and int(parts[1]) >= 16 and int(parts[1]) <= 31
+
+
+## 이 PC의 LAN 주소(동료에게 알려 줄 것). 2.15: Radmin VPN 주소(26.x)도 보여 준다.
 func local_addresses() -> PackedStringArray:
 	var out := PackedStringArray()
 	for a in IP.get_local_addresses():
-		if a.begins_with("192.168.") or a.begins_with("10.") or (a.begins_with("172.") and a.split(".").size() == 4 and int(a.split(".")[1]) >= 16 and int(a.split(".")[1]) <= 31):
+		if is_private_v4(a):
 			out.append(a)
 	if out.is_empty():
 		out.append("127.0.0.1")
@@ -90,13 +118,17 @@ func local_addresses() -> PackedStringArray:
 
 # ── 호스트 ───────────────────────────────────────────
 
-## 타이틀의 '내 숲 열기': 저장된 숲(없으면 새 숲)을 열고 바로 호스트가 된다.
-func host_from_title() -> void:
+## 타이틀의 '내 숲 열기': 저장된 숲(없으면 새 숲)을 열고 바로 호스트가 된다. online이면 온라인 방으로 연다.
+func host_from_title(online: bool = false) -> void:
 	if SaveGame.exists() and SaveGame.peek_seed() == world.world_seed:
 		world.continue_game(true)
-		start_host()
+		if online:
+			start_host_online()
+		else:
+			start_host()
 		return
 	host_next = true
+	host_next_online = online
 	if SaveGame.exists():
 		world.continue_game(true)
 	else:
@@ -115,9 +147,115 @@ func start_host() -> bool:
 		return false
 	multiplayer.multiplayer_peer = peer
 	role = "host"
+	transport = "lan"
 	status = "LAN에 열림 · 주소 " + ", ".join(local_addresses())
 	world.state.note("숲을 LAN에 열었습니다 · 동료는 %s 로 들어와요" % local_addresses()[0])
 	return true
+
+
+# ── 2.15 온라인 방 ──────────────────────────────────
+
+static func has_room() -> bool:
+	return _room != null and is_instance_valid(_room)
+
+
+func room() -> OnlineRoom:
+	if not has_room():
+		_room = OnlineRoom.new()
+		_room.name = "OnlineRoom"
+		get_tree().root.add_child(_room)
+	_connect_room()
+	return _room
+
+
+func _connect_room() -> void:
+	if not _room.opened.is_connected(_on_room_opened):
+		_room.opened.connect(_on_room_opened)
+		_room.failed.connect(_on_room_failed)
+		_room.connecting.connect(_on_room_connecting)
+
+
+func is_online_room() -> bool:
+	return transport == "online"
+
+
+## 방장이 보여 줄 방 코드(아직 여는 중이면 "")
+func room_code() -> String:
+	if has_room() and _room.mode == "host" and _room.phase == "open":
+		return _room.display_code()
+	return ""
+
+
+## 지금 숲을 온라인 방으로 연다(방 코드가 나오면 알려 준다).
+func start_host_online() -> bool:
+	if is_online():
+		return is_host()
+	role = "host"
+	transport = "online"
+	status = "온라인 방을 여는 중…"
+	if world.playing:
+		world.state.note(status)
+	room().host(VERSION, MAX_PLAYERS, port())
+	return true
+
+
+## 방 코드로 들어간다(타이틀의 함께하기 화면).
+func join_online(code_text: String) -> void:
+	var c := RoomCode.parse(code_text)
+	if c == "":
+		world.menu.lan_message("방 코드를 확인해 주세요. 8글자예요 (예: HK4M-7TRW)")
+		return
+	shutdown()
+	role = "client"
+	transport = "online"
+	world.menu.lan_message("방 %s 찾는 중…" % RoomCode.display(c))
+	room().join(c, VERSION)
+
+
+func _on_room_opened(code: String) -> void:
+	status = "온라인 방 " + code
+	DisplayServer.clipboard_set(code)
+	var text := "온라인 방이 열렸어요 · 방 코드 %s (복사됨) · 친구는 '함께하기'에서 이 코드로 들어와요" % code
+	if world.playing:
+		world.state.note(text)
+	world.menu.lan_message(text)
+	world.menu.refresh_net()
+
+
+func _on_room_failed(error: String, detail: String) -> void:
+	var text := online_error(error, detail)
+	var was_host := is_host()
+	shutdown()
+	status = text
+	if was_host and world.playing:
+		world.state.note(text)
+	world.menu.lan_message(text)
+	world.menu.refresh_net()
+
+
+func _on_room_connecting(address: String) -> void:
+	world.menu.lan_message("방을 찾았어요. 직접 연결하는 중… (%s)" % address)
+
+
+static func online_error(error: String, detail: String) -> String:
+	match error:
+		"bad_code":
+			return "방 코드를 확인해 주세요. 8글자예요 (예: HK4M-7TRW)"
+		"port":
+			return "이 PC에서 온라인 방에 쓸 포트를 열지 못했어요"
+		"no_relay":
+			return "온라인 중계에 연결하지 못했어요. 인터넷 연결을 확인하거나 잠시 뒤 다시 해 보세요"
+		"no_room":
+			return "그 코드의 방을 찾지 못했어요. 코드가 맞는지, 방장이 방을 열어 두었는지 확인하세요"
+		"rejected":
+			if detail == "full":
+				return "방이 가득 찼어요 (최대 %d명)" % MAX_PLAYERS
+			if detail == "version":
+				return "게임 버전이 달라요. 모두 %s로 맞춰 주세요" % VERSION
+			return "방장이 들어오기를 거절했어요"
+		"direct":
+			return "방은 찾았지만 직접 연결을 열지 못했어요. 회사·학교 망이나 휴대폰 핫스팟에서는 막힐 수 있어요. Radmin VPN을 켜고 LAN으로 들어와 보세요"
+	return "온라인 연결에 실패했어요 (%s)" % error
 
 
 func _on_peer_connected(id: int) -> void:
@@ -212,6 +350,7 @@ func join(ip: String) -> void:
 		return
 	multiplayer.multiplayer_peer = peer
 	role = "client"
+	transport = "lan"
 	joining_ip = ip
 	world.menu.lan_message("%s 에 연결하는 중…" % ip)
 
@@ -221,6 +360,9 @@ func _on_connected() -> void:
 
 
 func _on_failed() -> void:
+	# 온라인: 이 주소로 안 되면 방장의 다음 주소(같은 집이면 공유기 안 주소)를 시도한다.
+	if transport == "online" and has_room() and _room.retry_next():
+		return
 	world.menu.lan_message("연결하지 못했습니다. 주소와 같은 공유기인지 확인하세요")
 	shutdown()
 

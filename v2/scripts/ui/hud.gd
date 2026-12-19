@@ -147,6 +147,12 @@ func _draw_clock(s: SurvivalState, view: Vector2) -> void:
 	UiKit.text(self, sub, r.position + Vector2(50, 47), 12, UiKit.COLD if night else UiKit.DIM)
 	if world.net != null and world.net.is_online():
 		var lan: String = ("LAN 호스트 · 동료 %d명" % world.net.mate_count()) if world.net.is_host() else "LAN 참가 중 · 동료의 숲"
+		if world.net.is_online_room():
+			var code: String = world.net.room_code()
+			if world.net.is_host():
+				lan = ("온라인 방 %s · 동료 %d명" % [code, world.net.mate_count()]) if code != "" else "온라인 방 여는 중…"
+			else:
+				lan = "온라인 참가 중 · 동료의 숲"
 		UiKit.text(self, lan, Vector2(r.position.x + 8, r.end.y + 18), 12, UiKit.WARM)
 
 

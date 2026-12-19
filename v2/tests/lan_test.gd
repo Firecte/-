@@ -3,6 +3,9 @@ extends SceneTree
 ##   godot --headless --path v2 --script res://tests/lan_test.gd -- host &
 ##   godot --headless --path v2 --script res://tests/lan_test.gd -- client
 ## (tests/lan_test.sh가 둘을 함께 실행한다.) 다른 PC 사이의 LAN은 따로 확인해야 한다.
+## 2.15: 끝에 online을 붙이면(-- host online / -- client online, tests/online_test.sh) 같은 일을 온라인 방으로 한다.
+##   방장 프로세스가 검사용 MQTT 중계(tests/online/mini_broker.gd)를 띄우고, 방 코드를 파일로 넘긴다.
+##   STUN은 끄고(인터넷 없이) 공유기 안 주소로 잇는다. 실제 인터넷 너머(공유기 구멍 뚫기)는 따로 확인해야 한다.
 
 const PORT := 31499
 const SEED := 5151
@@ -11,6 +14,9 @@ const SNAP_TREE := 50
 var failures := 0
 var checks := 0
 var role := "host"
+var online := false
+const BROKER_PORT := 18831
+const CODE_FILE := "user://online_test_code.txt"
 
 
 func check(ok: bool, label: String) -> void:
@@ -29,6 +35,12 @@ func wait(sec: float) -> void:
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	role = args[0] if args.size() > 0 else "host"
+	online = args.size() > 1 and args[1] == "online"
+	if online:
+		OnlineRoom.brokers = PackedStringArray(["ws://127.0.0.1:%d/mqtt" % BROKER_PORT, "ws://127.0.0.1:1/mqtt"])
+		OnlineRoom.stun_servers = []
+		OnlineRoom.extra_lan = PackedStringArray(["127.0.0.1"])
+		OnlineRoom.find_timeout_ms = 5000
 	SaveGame.path = "user://lan_%s_save.json" % role
 	Records.path = "user://lan_%s_records.json" % role
 	Settings.path = "user://lan_%s_settings.cfg" % role
@@ -82,7 +94,23 @@ func pick_tree(world: Node, from_index: int) -> int:
 
 func host() -> void:
 	var world: Node = await make_world("new", SEED)
-	check(world.net.start_host(), "open the forest on LAN")
+	if online:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(CODE_FILE))
+		var broker: Node = load("res://tests/online/mini_broker.gd").new()
+		root.add_child(broker)
+		check(broker.listen(BROKER_PORT) == OK, "the test relay listens")
+		check(world.net.start_host_online(), "open an online room")
+		var t1 := Time.get_ticks_msec()
+		while world.net.room_code() == "" and Time.get_ticks_msec() - t1 < 15000:
+			await wait(0.1)
+		var code: String = world.net.room_code()
+		check(code.length() == 9 and RoomCode.parse(code) != "", "the room gets a code like HK4M-7TRW (%s)" % code)
+		check(world.net.is_host() and world.net.is_online_room(), "hosting an online room")
+		var f := FileAccess.open(CODE_FILE, FileAccess.WRITE)
+		f.store_string(code)
+		f.close()
+	else:
+		check(world.net.start_host(), "open the forest on LAN")
 	var early := pick_tree(world, 200)
 	fell(world, early)
 	world.spawn_pickup("rock", 2, Vector3(3, world.terrain.height_at(3, 6) + 0.2, 6), Vector3.ZERO)
@@ -133,7 +161,41 @@ func twig_tree(world: Node) -> int:
 func client() -> void:
 	var world: Node = await make_world("", 999)
 	await wait(0.5)
-	world.net.join("127.0.0.1")
+	if online:
+		var code := ""
+		var t2 := Time.get_ticks_msec()
+		while code == "" and Time.get_ticks_msec() - t2 < 30000:
+			if FileAccess.file_exists(CODE_FILE):
+				code = FileAccess.get_file_as_string(CODE_FILE).strip_edges()
+			await wait(0.2)
+		check(code != "", "the host's room code arrives")
+		var outcome := {}
+		var r: OnlineRoom = world.net.room()
+		var on_fail := func(e: String, d: String): outcome.merge({"e": e, "d": d}, true)
+		r.failed.connect(on_fail)
+		# 틀린 코드 꼴
+		world.net.join_online("HK4M-7TR")
+		check(not world.net.is_online(), "a malformed code is refused at once")
+		# 없는 방
+		var missing := "ACDE-FHJK" if code != "ACDE-FHJK" else "KJHF-EDCA"
+		world.net.join_online(missing)
+		t2 = Time.get_ticks_msec()
+		while not outcome.has("e") and Time.get_ticks_msec() - t2 < 15000:
+			await wait(0.1)
+		check(outcome.get("e", "") == "no_room", "an unknown code finds no room (%s)" % outcome.get("e", "-"))
+		check(not world.net.is_online(), "after a failed join we are offline")
+		# 다른 버전
+		outcome.clear()
+		r.join(code, "0.0.0")
+		t2 = Time.get_ticks_msec()
+		while not outcome.has("e") and Time.get_ticks_msec() - t2 < 15000:
+			await wait(0.1)
+		check(outcome.get("e", "") == "rejected" and outcome.get("d", "") == "version", "the host refuses another game version")
+		r.failed.disconnect(on_fail)
+		world.net.shutdown()
+		world.net.join_online(code.to_lower().replace("-", " "))
+	else:
+		world.net.join("127.0.0.1")
 	# 시드를 받으면 같은 숲을 다시 만든다(장면이 바뀐다)
 	var t0 := Time.get_ticks_msec()
 	var joined: Node = null
@@ -149,6 +211,8 @@ func client() -> void:
 	world = joined
 	check(world.world_seed == SEED, "the same forest seed")
 	check(world.net.is_client(), "connected as a mate")
+	if online:
+		check(world.net.is_online_room(), "joined through the online room (after the scene reload too)")
 	var early := -1
 	for i in range(200, world.forest.tree_count()):
 		if world.forest.kinds[i] != 2:

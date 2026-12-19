@@ -228,7 +228,11 @@ func _build_world() -> void:
 			menu.show_title(SaveGame.exists())
 	if Net.host_next:
 		Net.host_next = false
-		net.start_host()
+		if Net.host_next_online:
+			Net.host_next_online = false
+			net.start_host_online()
+		else:
+			net.start_host()
 
 
 func _build_environment() -> void:

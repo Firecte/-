@@ -22,6 +22,9 @@ var records_label: Label
 var title_help: Label
 var pause_net: Label
 var pause_host: Button
+var pause_host_online: Button
+var pause_copy: Button
+var lan_code: LineEdit
 var confirm_text: Label
 var confirm_yes: Callable
 var confirm_back := "title"
@@ -326,7 +329,7 @@ func _build_title() -> void:
 	col.add_child(buttons)
 	continue_button = _button(buttons, "이어하기", func(): world.continue_game())
 	_button(buttons, "새 숲에서 시작", func(): _ask_new_game())
-	_button(buttons, "함께하기 (LAN)", func(): show_lan())
+	_button(buttons, "함께하기 (온라인·LAN)", func(): show_lan())
 	var pair := HBoxContainer.new()
 	pair.add_theme_constant_override("separation", 8)
 	buttons.add_child(pair)
@@ -402,9 +405,9 @@ func _back_from_confirm() -> void:
 # ── LAN ──────────────────────────────────────────────
 
 func _build_lan() -> void:
-	var box := _screen("lan", 560)
-	_label(box, "함께하기 (LAN)", 34, UiKit.TEXT, true)
-	_label(box, "같은 공유기(와이파이)에 있는 PC끼리 한 숲에서 함께 놀아요. 한 사람이 숲을 열고, 다른 사람은 그 PC의 주소로 들어갑니다.", 15, UiKit.DIM)
+	var box := _screen("lan", 620)
+	_label(box, "함께하기", 34, UiKit.TEXT, true)
+	_label(box, "한 사람이 숲을 열고 친구가 들어와요(최대 %d명). 인터넷 너머 친구는 방 코드로, 같은 와이파이의 친구는 PC 주소로 들어와요." % Net.MAX_PLAYERS, 15, UiKit.DIM)
 	var crow := _row(box, "내 캐릭터")
 	var group := ButtonGroup.new()
 	for id in Characters.ORDER:
@@ -417,23 +420,43 @@ func _build_lan() -> void:
 		crow.add_child(cb)
 		lan_char_buttons[id] = cb
 	lan_char_perk = _label(box, "", 14, UiKit.DIM)
-	_button(box, "내 숲 열기 (지금 저장된 숲, 없으면 새 숲)", func():
+	_label(box, "내 숲 열기 (지금 저장된 숲, 없으면 새 숲)", 16, UiKit.EMBER, false)
+	var hosts := HBoxContainer.new()
+	hosts.add_theme_constant_override("separation", 8)
+	box.add_child(hosts)
+	var ob := _button(hosts, "온라인 방 열기 (방 코드)", func():
 		World.character_override = Settings.character
-		world.net.host_from_title())
-	var row := _row(box, "들어갈 주소")
+		world.net.host_from_title(true))
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var lb := _button(hosts, "LAN에 열기", func():
+		World.character_override = Settings.character
+		world.net.host_from_title(false))
+	lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var crow2 := _row(box, "방 코드")
+	lan_code = LineEdit.new()
+	lan_code.placeholder_text = "예: HK4M-7TRW"
+	lan_code.max_length = 12
+	lan_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	crow2.add_child(lan_code)
+	_button(crow2, "코드로 들어가기", func():
+		World.character_override = Settings.character
+		world.net.join_online(lan_code.text))
+	var row := _row(box, "LAN 주소")
 	lan_ip = LineEdit.new()
 	lan_ip.text = "192.168.0.2"
 	lan_ip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(lan_ip)
-	_button(box, "이 주소로 들어가기", func():
+	_button(row, "주소로 들어가기", func():
 		World.character_override = Settings.character
 		world.net.join(lan_ip.text.strip_edges()))
 	lan_status = _label(box, "", 15, UiKit.WARM)
-	_button(box, "돌아가기", func(): show_title(SaveGame.exists()))
+	_button(box, "돌아가기", func():
+		world.net.shutdown()
+		show_title(SaveGame.exists()))
 
 
 func show_lan() -> void:
-	lan_status.text = "내 PC 주소: " + ", ".join(world.net.local_addresses())
+	lan_status.text = "내 PC 주소(LAN): " + ", ".join(world.net.local_addresses())
 	_pick_lan_character(Settings.character)
 	_show("lan")
 
@@ -475,10 +498,18 @@ func _build_pause() -> void:
 		from_pause = true
 		show_missions())
 	_button(box, "설정", func(): show_settings("pause"))
-	pause_host = _button(box, "LAN에 열기 (동료 초대)", func():
+	pause_host_online = _button(box, "온라인 방 열기 (방 코드로 초대)", func():
+		if world.net.start_host_online():
+			_refresh_pause_net())
+	pause_host = _button(box, "LAN에 열기 (같은 와이파이)", func():
 		if world.net.start_host():
 			_refresh_pause_net())
 	pause_net = _label(box, "", 14, UiKit.WARM)
+	pause_copy = _button(box, "방 코드 복사", func():
+		var c: String = world.net.room_code()
+		if c != "":
+			DisplayServer.clipboard_set(c)
+			pause_net.text = UiKit.keep_words("방 코드 %s를 복사했어요. 친구에게 보내 주세요" % c))
 	_button(box, "저장하고 타이틀로", func():
 		get_tree().paused = false
 		world.to_title())
@@ -1091,12 +1122,26 @@ func show_pause() -> void:
 func _refresh_pause_net() -> void:
 	var net: Node = world.net
 	pause_host.visible = not net.is_online()
-	if net.is_host():
+	pause_host_online.visible = not net.is_online()
+	pause_copy.visible = net.is_host() and net.room_code() != ""
+	if net.is_host() and net.is_online_room():
+		var c: String = net.room_code()
+		if c == "":
+			pause_net.text = "온라인 방을 여는 중…"
+		else:
+			pause_net.text = "온라인 방 코드 %s · 동료 %d명 (최대 %d명)" % [c, net.mate_count(), Net.MAX_PLAYERS]
+	elif net.is_host():
 		pause_net.text = "LAN에 열림 · 동료 %d명 · 내 주소 %s" % [net.mate_count(), ", ".join(net.local_addresses())]
 	elif net.is_client():
 		pause_net.text = "동료의 숲에 들어와 있어요 (저장은 호스트 PC에만 남아요)"
 	else:
 		pause_net.text = ""
+
+
+## 연결 상태가 바뀌면(온라인 방 열림·실패) 일시정지 화면 글을 새로 쓴다.
+func refresh_net() -> void:
+	if current == "pause":
+		_refresh_pause_net()
 
 
 func show_settings(back: String) -> void:
@@ -1192,6 +1237,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if current == "confirm":
 					_back_from_confirm()
 				elif current == "lan":
+					world.net.shutdown()
 					show_title(SaveGame.exists())
 				else:
 					resume()
