@@ -39,6 +39,12 @@ func _initialize() -> void:
 		world.menu.show_characters(Callable())
 		await frames(20)
 		await shot("00_characters")
+	if wants("together"):
+		world.menu.show_lan()
+		world.menu.lan_code.text = "HK4M-7TRW"
+		world.menu.lan_message("방 HK4M-7TRW 찾는 중…")
+		await frames(12)
+		await shot("00_together")
 	world.menu.hide_all()
 	world.start_game(false)
 	Settings.show_tutorial = true
@@ -271,6 +277,23 @@ func _initialize() -> void:
 		await shot("42_mates")
 		for a in made:
 			a.queue_free()
+	if wants("pause_online"):
+		var r: OnlineRoom = world.net.room()
+		r.mode = "host"
+		r.phase = "open"
+		r.code = "HK4M7TRW"
+		world.net.role = "host"
+		world.net.transport = "online"
+		world.menu.show_pause()
+		await frames(10)
+		await shot("35_pause_online")
+		world.menu.resume()
+		world.hud.queue_redraw()
+		await frames(6)
+		await shot("35_hud_online")
+		r.close()
+		world.net.role = ""
+		world.net.transport = ""
 	for name in ["craft", "bag", "map", "settings", "missions", "credits"]:
 		if not wants(name):
 			continue

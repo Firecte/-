@@ -41,6 +41,7 @@ func _initialize() -> void:
 	backup_rules()
 	fix_rules_2_14()
 	twig_rules()
+	online_rules()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -1197,6 +1198,57 @@ func fix_rules_2_14() -> void:
 	var b := fresh()
 	b.load_dict(JSON.parse_string(JSON.stringify(a.to_dict())))
 	check(int(b.stats.get("banished", 0)) == 3, "banished shadows survive a save for the ending screen")
+
+
+## 2.15: 온라인 방 코드, 신호 암호, STUN 답 읽기, MQTT 길이, 연결할 주소 순서
+func online_rules() -> void:
+	var codes := {}
+	var all_ok := true
+	for k in 200:
+		var c := RoomCode.generate()
+		codes[c] = true
+		if c.length() != RoomCode.LENGTH or RoomCode.parse(c) != c:
+			all_ok = false
+		for ch in "0O1IL25S8B6G":
+			if c.contains(ch):
+				all_ok = false
+	check(all_ok and codes.size() >= 199, "room codes are 8 clear characters and differ every time")
+	check(RoomCode.parse(" hk4m-7trw ") == "HK4M7TRW" and RoomCode.display("HK4M7TRW") == "HK4M-7TRW", "a typed code is tidied (case, spaces, dash)")
+	check(RoomCode.parse("HK4M-7TR") == "" and RoomCode.parse("HK4M-7TR0") == "" and RoomCode.parse("") == "", "a short code or one with a confusable letter is refused")
+	check(RoomCode.topic("HK4M7TRW") == RoomCode.topic("HK4M7TRW") and RoomCode.topic("HK4M7TRW") != RoomCode.topic("HK4M7TRX") and not RoomCode.topic("HK4M7TRW").contains("HK4M"), "the relay topic comes from the code without showing it")
+	var msg := {"t": "knock", "ver": "2.15.0", "pub": ["1.2.3.4", 5555]}
+	var sealed := RoomCode.seal("HK4M7TRW", msg)
+	var opened = RoomCode.open("HK4M7TRW", sealed)
+	check(opened is Dictionary and opened["t"] == "knock" and int(opened["pub"][1]) == 5555, "a sealed message opens with the same code")
+	check(RoomCode.open("HK4M7TRX", sealed) == null, "another code cannot open it")
+	var hexs := sealed.hex_encode()
+	var needle := "1.2.3.4".to_utf8_buffer().hex_encode()
+	var at := hexs.find(needle)
+	while at >= 0 and at % 2 == 1:
+		at = hexs.find(needle, at + 1)
+	check(at < 0, "the address is not readable on the relay")
+	var bad := sealed.duplicate()
+	bad[20] = bad[20] ^ 1
+	check(RoomCode.open("HK4M7TRW", bad) == null and RoomCode.open("HK4M7TRW", PackedByteArray([1, 2, 3])) == null, "a tampered or broken message is dropped")
+	# STUN 답: XOR-MAPPED-ADDRESS 203.0.113.7:40000
+	var tx := PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+	var resp := PackedByteArray([0x01, 0x01, 0x00, 0x0C, 0x21, 0x12, 0xA4, 0x42])
+	resp.append_array(tx)
+	resp.append_array(PackedByteArray([0x00, 0x20, 0x00, 0x08, 0x00, 0x01, 40000 >> 8 ^ 0x21, 40000 & 0xFF ^ 0x12, 203 ^ 0x21, 0 ^ 0x12, 113 ^ 0xA4, 7 ^ 0x42]))
+	check(Stun.parse(resp, tx) == ["203.0.113.7", 40000], "a STUN answer gives my public address")
+	var other := tx.duplicate()
+	other[0] = 99
+	check(Stun.parse(resp, other).is_empty() and Stun.request(tx).size() == 20, "an answer to another request is ignored")
+	check(MqttWs._varint(0) == PackedByteArray([0]) and MqttWs._varint(127) == PackedByteArray([127]) and MqttWs._varint(128) == PackedByteArray([0x80, 0x01]) and MqttWs._varint(16383) == PackedByteArray([0xFF, 0x7F]), "MQTT lengths are encoded like the spec")
+	# 연결할 주소 순서: 다른 집이면 공인 주소, 같은 집이면 공유기 안 주소부터
+	var far := OnlineRoom.pick_candidates(["5.6.7.8", 40001], {"pub": ["1.2.3.4", 31431], "lan": [["192.168.0.5", 31431], ["bad", 1], ["10.0.0.2", 99999]]})
+	check(far == [["1.2.3.4", 31431]], "from another network try the host's public address (%s)" % str(far))
+	var near := OnlineRoom.pick_candidates(["1.2.3.4", 40001], {"pub": ["1.2.3.4", 31431], "lan": [["192.168.0.5", 31431]]})
+	check(near == [["192.168.0.5", 31431], ["1.2.3.4", 31431]], "in the same house try the inside address first")
+	var blind := OnlineRoom.pick_candidates([], {"pub": [], "lan": [["192.168.0.5", 31431], ["192.168.0.5", 31431]]})
+	check(blind == [["192.168.0.5", 31431]], "without public addresses try the inside ones (no repeats)")
+	check(Net.is_private_v4("192.168.0.5") and Net.is_private_v4("26.12.0.3") and Net.is_private_v4("172.20.1.1") and not Net.is_private_v4("172.40.1.1") and not Net.is_private_v4("8.8.8.8"), "home and Radmin VPN addresses are shown for LAN")
+	check(Net.online_error("rejected", "full").contains("8명") and Net.online_error("direct", "").contains("Radmin"), "failures explain what to do")
 
 
 ## 2.14: 나무마다 0~3개의 곁가지 (사용자 요청)

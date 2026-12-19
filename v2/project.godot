@@ -5,8 +5,8 @@ config_version=5
 
 [application]
 
-config/name="불씨의 숲 2.14 (Ember Grove)"
-config/version="2.14.0"
+config/name="불씨의 숲 2.15 (Ember Grove)"
+config/version="2.15.0"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="EmberGrove2"
 run/main_scene="res://scenes/main.tscn"

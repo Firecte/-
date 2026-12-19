@@ -187,28 +187,7 @@ func _join_after_stun() -> void:
 
 func _on_open(d: Dictionary) -> void:
 	host_info = d
-	var hp = d.get("pub", [])
-	var hl: Array = []
-	var raw = d.get("lan", [])
-	if raw is Array:
-		for e in raw.slice(0, 6):
-			if _endpoint_ok(e):
-				hl.append([str(e[0]), int(e[1])])
-	var list: Array = []
-	if _endpoint_ok(hp):
-		var hpp := [str(hp[0]), int(hp[1])]
-		if not pub.is_empty() and str(pub[0]) == hpp[0]:
-			list = hl + [hpp]   # 같은 공유기(같은 집): 안쪽 주소부터
-		elif pub.is_empty():
-			list = [hpp] + hl
-		else:
-			list = [hpp]
-	else:
-		list = hl
-	candidates = []
-	for e in list:
-		if not candidates.has(e):
-			candidates.append(e)
+	candidates = pick_candidates(pub, d)
 	if candidates.is_empty():
 		_fail("direct", "")
 		return
@@ -223,6 +202,34 @@ func _on_open(d: Dictionary) -> void:
 	phase = "connect"
 	try_index = -1
 	_try_next()
+
+
+## 방장이 알려 준 주소 중 시도할 순서. 같은 공유기(같은 집)면 안쪽 주소부터, 다른 망이면 공인 주소만.
+## 내 공인 주소를 모르면(STUN이 막힘) 공인 주소 다음에 안쪽 주소도 시도한다.
+static func pick_candidates(my_pub: Array, d: Dictionary) -> Array:
+	var hp = d.get("pub", [])
+	var hl: Array = []
+	var raw = d.get("lan", [])
+	if raw is Array:
+		for e in raw.slice(0, 6):
+			if _endpoint_ok(e):
+				hl.append([str(e[0]), int(e[1])])
+	var list: Array = []
+	if _endpoint_ok(hp):
+		var hpp := [str(hp[0]), int(hp[1])]
+		if not my_pub.is_empty() and str(my_pub[0]) == hpp[0]:
+			list = hl + [hpp]
+		elif my_pub.is_empty():
+			list = [hpp] + hl
+		else:
+			list = [hpp]
+	else:
+		list = hl
+	var out: Array = []
+	for e in list:
+		if not out.has(e):
+			out.append(e)
+	return out
 
 
 func _try_next() -> void:

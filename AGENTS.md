@@ -56,3 +56,10 @@
 - 곁가지는 `scripts/world/twigs.gd`(나무마다 0~3개, 자리, 모양)와 `forest.gd`의 `branch_max`·`twig_bits`(비트 k = k번째 자리)·`twig_mm`(칸별 MultiMesh)에 있다. 가지 수는 숲 배치용 `rng`를 쓰지 않고 `Twigs.count_for(번호, 시드)`로 정한다(같은 시드의 숲 배치를 바꾸지 않기 위해). 꺾는 모습은 `twig_snap.gd`, 손 동작은 `hands.gd`의 `snap`. 저장은 `twigs`(비트)와 예전 `branches`(개수)를 함께 쓴다. LAN `snap` 사건에는 자리 `k`를 담는다.
 - LAN에서는 가방·제작·지도·상점·메뉴를 열어도 트리를 멈추지 않고 `state.tick`을 계속한다(방장 시계가 멈추면 동료 시계가 되돌아간다). 동료에게서 온 `split`은 내 기록·임무에 세지 않는다(`split_hit(false)`).
 - '세 번의 밤'은 `world.dawn_day`보다 큰 날의 아침만 센다(다시 시작·시계 되감기 제외). 검증 기록은 [2.14 검증](docs/2.14-QA.ko.md).
+
+## 2.15 (feature/2.15-godot)
+
+- 2.14 위에 온라인 방(방 코드, 최대 8명)을 더한 PC판이다. 사용자 조건은 **무료, 계정 없이**.
+- `scripts/net/online_room.gd`(트리 뿌리에 붙어 장면을 다시 불러도 산다: `Net.room()`)가 방 코드로 서로 찾고 공유기 구멍을 뚫어 ENet 연결을 연다. 신호는 `mqtt_ws.gd`(공개 MQTT 중계 셋, WebSocket, QoS 0), 암호·코드는 `room_code.gd`, 공인 주소는 `stun.gd`. 연결 뒤에는 LAN과 같은 `net.gd` 흐름이다(`transport`가 "online"/"lan").
+- WebRTC 확장(webrtc-native)이나 외부 온라인 라이브러리는 넣지 않았다(다운로드한 네이티브 코드를 실행하지 않음). 바꿀 때도 Godot 기본 기능으로 한다.
+- 온라인 방을 바꾸면 `tests/online_test.sh`(검사용 MQTT 중계 `tests/online/mini_broker.gd`를 같은 PC에 띄우고 STUN 없이)와 `tests/lan_test.sh`를 함께 돌린다. 실제 인터넷 너머(서로 다른 공유기)는 이 환경에서 확인할 수 없다. 검증 기록은 [2.15 검증](docs/2.15-QA.ko.md).

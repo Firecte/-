@@ -1,10 +1,17 @@
-# 불씨의 숲 2.14 · Ember Grove (Godot 4)
+# 불씨의 숲 2.15 · Ember Grove (Godot 4)
 
 허리에 찬 등불 속 마지막 불씨를 지키는 생존 게임입니다. 불씨는 빛이자 온기이고 모든 불의 씨앗입니다.
 맨손으로 시작해 가지를 줍고 도구를 만들고, 나무를 베고 사냥하며 불씨를 살려 두세요.
 꺼진 뒤 45초 안에 되살리지 못하면 죽습니다. 언덕·사막·섬의 봉화대 세 곳에 불을 옮기면 숲에 불이 돌아옵니다.
 
-[2.14에서 바뀐 점](#214에서-바뀐-점) · [2.13에서 바뀐 점](#213에서-바뀐-점) · [2.12에서 바뀐 점](#212에서-바뀐-점) · [2.1 변경 설계](../docs/2.1-DESIGN.ko.md) · [2.0 설계](../docs/2.0-DESIGN.ko.md) · 1.x 소스와 안내는 저장소 루트의 [README](../README.md)
+[2.15에서 바뀐 점](#215에서-바뀐-점) · [2.14에서 바뀐 점](#214에서-바뀐-점) · [2.13에서 바뀐 점](#213에서-바뀐-점) · [2.12에서 바뀐 점](#212에서-바뀐-점) · [2.1 변경 설계](../docs/2.1-DESIGN.ko.md) · [2.0 설계](../docs/2.0-DESIGN.ko.md) · 1.x 소스와 안내는 저장소 루트의 [README](../README.md)
+
+## 2.15에서 바뀐 점
+
+- **온라인 방**: 같은 와이파이가 아니어도 인터넷 너머 친구와 **방 코드**(예: `HK4M-7TRW`)로 한 숲에서 함께 놉니다. 최대 8명, 계정·서버·요금이 없습니다. 방장이 **온라인 방 열기**를 누르면 코드가 나오고(자동으로 복사됨), 친구는 **함께하기 → 방 코드**에 넣고 **코드로 들어가기**. 게임 중 Esc 메뉴에서도 열 수 있고 **방 코드 복사** 단추가 있습니다.
+- 회사·학교 망, 일부 휴대폰 핫스팟처럼 막힌 인터넷에서는 직접 연결이 안 될 수 있습니다. 그럴 땐 모두 Radmin VPN을 켜고 **LAN**으로 들어오세요. LAN 화면의 '내 PC 주소'에 Radmin 주소(26.x)도 나옵니다.
+
+2.14 저장 파일을 그대로 이어 합니다. 온라인·LAN 모두 같은 2.15.0끼리 접속하세요. [검증 범위와 남은 과제](../docs/2.15-QA.ko.md)
 
 ## 2.14에서 바뀐 점
 
@@ -91,11 +98,13 @@ Vulkan 1.0 이상(또는 Windows의 Direct3D 12)을 지원하는 그래픽 카�
 
 불씨석은 출발지 근처의 **불지기 제단**에서 등불 심지, 두꺼운 등불 유리, 털 망토, 튼튼한 낚싯대, 고운 잠자리채, 가죽 풀무 강화와 짐승 기름·구운 고기 교환에 씁니다.
 
-## 함께하기 (LAN)
+## 함께하기 (온라인 방·LAN)
 
-- 여는 사람: 타이틀 **함께하기 (LAN) → 내 숲 열기**, 또는 게임 중 Esc → **LAN에 열기**. 화면에 내 PC 주소가 나옵니다.
-- 들어가는 사람: 같은 공유기(같은 네트워크)에서 타이틀 **함께하기 (LAN)** → 여는 사람의 주소 입력 → **이 주소로 들어가기**.
-- UDP 31431 포트를 씁니다. Windows 방화벽이 허용을 물으면 '개인 네트워크'를 허용하세요. 최대 8명.
+- **온라인 방(인터넷)**: 여는 사람은 타이틀 **함께하기 → 온라인 방 열기**, 또는 게임 중 Esc → **온라인 방 열기**. 방 코드가 화면 위쪽과 Esc 메뉴에 나오고 클립보드에 복사됩니다. 들어가는 사람은 **함께하기 → 방 코드**에 코드를 넣고 **코드로 들어가기**(대소문자·하이픈 상관없음).
+  - 공개 무료 MQTT 중계(EMQX·HiveMQ·Mosquitto)로 방 코드에 맞는 상대를 찾고, 공유기 구멍 뚫기(UDP hole punching)로 서로 직접 연결합니다. 중계에는 방 코드로 잠근 짧은 연결 정보만 오가고 게임 데이터는 직접 주고받습니다.
+  - Windows 방화벽이 허용을 물으면 허용하세요(공용 네트워크에서 하면 '공용'도). 막힌 망(대칭형 NAT)에서는 연결이 안 될 수 있으니 Radmin VPN + LAN을 쓰세요.
+- **LAN**: 여는 사람은 **함께하기 → LAN에 열기**, 또는 게임 중 Esc → **LAN에 열기**. 화면에 내 PC 주소가 나옵니다. 들어가는 사람은 같은 공유기(또는 같은 Radmin VPN 네트워크)에서 **LAN 주소**에 그 주소를 넣고 **주소로 들어가기**.
+- UDP 31431 포트를 씁니다(온라인 방은 쓰고 있으면 다른 포트). 최대 8명.
 - 숲(나무·가지·떨어진 물건·모닥불·봉화대·탈것·시간)은 함께 나누고, 불씨·생명·가방은 각자 가집니다. 들어온 사람의 진행은 저장되지 않습니다.
 
 ## 검사
@@ -113,9 +122,12 @@ godot --headless --path v2 --script res://tests/run_tests.gd
 # LAN 검사: 한 PC에서 호스트와 참가자 두 프로세스를 띄워 연결·숲 공유 확인
 GODOT=godot v2/tests/lan_test.sh
 
+# 온라인 방 검사: 같은 일을 방 코드로 (검사용 중계를 같은 PC에 띄움, 인터넷 불필요)
+GODOT=godot v2/tests/online_test.sh
+
 # 장면 캡처 (실제 렌더링). 이름을 주면 그 장면만:
-# title camp lantern chop forest meadow lake sunlit oasis dunes shelter refuge thorns desert hills car boat plane animals birds night rain sand
-# fishing rhythm kiln catch dig gun craft bag map settings death ending
+# title together camp lantern chop forest meadow lake sunlit oasis dunes shelter refuge thorns desert hills car boat plane animals birds night rain sand
+# fishing rhythm kiln catch dig gun pause_online craft bag map settings death ending
 godot --path v2 --fixed-fps 60 --resolution 1280x720 --script res://tests/capture.gd -- /tmp/shots
 
 # 손·도구 자세만 빠르게 확인
@@ -161,13 +173,13 @@ scripts/core/       규칙 (불씨, 모닥불, 아이템, 제작, 제단, 조작
 scripts/minigames/  미니게임마다 *_model.gd(규칙)와 *_panel.gd(화면)
 scripts/actors/     플레이어, 양손, 모닥불, 봉화대, 제단, 작업대, 짐승, 새 떼, 서리귀·재귀, 탈것, 줍는 물건, 던진 창
 scripts/world/      월드 진행, 지형(높이·조각·물), 숲과 쓰러지는 나무, 흩어진 채집물, 명소 배치, 날씨, 상호작용, 입자 효과
-scripts/net/        LAN 협동 (ENet) 과 동료 모습
+scripts/net/        협동: LAN (ENet), 온라인 방(방 코드·암호·STUN·MQTT·구멍 뚫기), 동료 모습
 scripts/audio/      소리 목록과 재생
 scripts/ui/         HUD, 메뉴, 불러오기 화면, 그리기 도구
 shaders/            지형, 하늘, 잎, 나무껍질, 벤 단면, 풀, 불꽃, 연기, 서리귀, 물, 룬 돌, 화면 가장자리
 audio/              합성한 효과음(sfx)과 음악(music)
 tools/              소리 합성 스크립트
-tests/              문법 검사, 자동 검사, LAN 검사, 장면 캡처, 손 자세
+tests/              문법 검사, 자동 검사, LAN·온라인 방 검사(online/검사용 중계), 장면 캡처, 손 자세
 fonts/              고운바탕 Bold, 고운돋움 (SIL Open Font License, 한글 KS X 1001 범위로 줄임)
 ```
 
