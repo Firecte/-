@@ -102,10 +102,11 @@ func host() -> void:
 	# 동료가 하는 일을 기다린다
 	t0 = Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 20000:
-		if world.forest.branches[SNAP_TREE] < Forest_max() and world.scatter.taken.size() > 0 and world.net.mate_count() > 0:
+		if world.forest.branches[twig_tree(world)] < 3 and world.scatter.taken.size() > 0 and world.net.mate_count() > 0:
 			break
 		await wait(0.2)
-	check(world.forest.branches[SNAP_TREE] < Forest_max(), "a branch snapped by the mate is gone here too")
+	var tt := twig_tree(world)
+	check(world.forest.branches[tt] == 2 and not world.forest.has_twig(tt, 1), "the very branch snapped by the mate is gone here too")
 	check(world.scatter.taken.size() > 0, "an item gathered by the mate is gone here too")
 	check(world.net.mate_count() == 1, "the mate is shown")
 	var mate: Node3D = world.net.mates.values()[0]
@@ -119,8 +120,12 @@ func host() -> void:
 	await wait(4.0)
 
 
-func Forest_max() -> int:
-	return 2
+## 2.14: 양쪽이 같은 시드로 고르는, 곁가지가 셋 달린 나무
+func twig_tree(world: Node) -> int:
+	for i in range(SNAP_TREE, world.forest.tree_count()):
+		if world.forest.branch_max[i] == 3 and world.forest.kinds[i] != 2:
+			return i
+	return SNAP_TREE
 
 
 # ── 참가자 ───────────────────────────────────────────
@@ -158,8 +163,10 @@ func client() -> void:
 	check(world.state.count("branch") == 2 and not world.state.has_tool("axe"), "a mate starts with a fresh bag")
 	# 내가 하는 일
 	world.player.global_position = Vector3(4, world.terrain.height_at(4, 8) + 0.3, 8)
-	world.forest.snap(SNAP_TREE)
-	world.net.event("snap", {"i": SNAP_TREE})
+	var tt := twig_tree(world)
+	var got: Dictionary = world.forest.snap_twig(tt, 1, true)
+	world.net.event("snap", {"i": tt, "k": 1})
+	check(not got.is_empty() and not world.forest.has_twig(tt, 1), "snap the middle branch of a tree")
 	var key := Vector2i(0, 0)
 	var gid := -1
 	for e in world.scatter.entries(key):

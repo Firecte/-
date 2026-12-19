@@ -49,3 +49,10 @@
 - 캐릭터는 `scripts/core/characters.gd`(장점 수치와 `build_body`), 임무는 `scripts/core/missions.gd`(월드의 `tutorial_event`로 진행)에 있다. LAN 자세 데이터의 `"ch"`로 서로의 캐릭터를 맞춘다. 미니맵은 `hud.gd`의 `_draw_minimap`이다.
 - 한국어 조사는 `Korean.josa(낱말, "이")`로 붙인다. 줄바꿈되는 한글 글은 `UiKit.keep_words`(낱말 사이 U+2060)로 낱말 중간에서 끊기지 않게 한다.
 - 저장은 직전 파일을 `.bak`으로 남기고, 본 파일이 깨지면 백업에서 읽는다. 검증 기록은 [2.13 검증](docs/2.13-QA.ko.md).
+
+## 2.14 (feature/2.14-godot)
+
+- 2.13 위에 이어 만든 PC판이다(안드로이드판 `feature/2.13-android`는 개발에서 잠시 뺌).
+- 곁가지는 `scripts/world/twigs.gd`(나무마다 0~3개, 자리, 모양)와 `forest.gd`의 `branch_max`·`twig_bits`(비트 k = k번째 자리)·`twig_mm`(칸별 MultiMesh)에 있다. 가지 수는 숲 배치용 `rng`를 쓰지 않고 `Twigs.count_for(번호, 시드)`로 정한다(같은 시드의 숲 배치를 바꾸지 않기 위해). 꺾는 모습은 `twig_snap.gd`, 손 동작은 `hands.gd`의 `snap`. 저장은 `twigs`(비트)와 예전 `branches`(개수)를 함께 쓴다. LAN `snap` 사건에는 자리 `k`를 담는다.
+- LAN에서는 가방·제작·지도·상점·메뉴를 열어도 트리를 멈추지 않고 `state.tick`을 계속한다(방장 시계가 멈추면 동료 시계가 되돌아간다). 동료에게서 온 `split`은 내 기록·임무에 세지 않는다(`split_hit(false)`).
+- '세 번의 밤'은 `world.dawn_day`보다 큰 날의 아침만 센다(다시 시작·시계 되감기 제외). 검증 기록은 [2.14 검증](docs/2.14-QA.ko.md).
