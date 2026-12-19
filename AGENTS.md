@@ -63,3 +63,11 @@
 - `scripts/net/online_room.gd`(트리 뿌리에 붙어 장면을 다시 불러도 산다: `Net.room()`)가 방 코드로 서로 찾고 공유기 구멍을 뚫어 ENet 연결을 연다. 신호는 `mqtt_ws.gd`(공개 MQTT 중계 셋, WebSocket, QoS 0), 암호·코드는 `room_code.gd`, 공인 주소는 `stun.gd`. 연결 뒤에는 LAN과 같은 `net.gd` 흐름이다(`transport`가 "online"/"lan").
 - WebRTC 확장(webrtc-native)이나 외부 온라인 라이브러리는 넣지 않았다(다운로드한 네이티브 코드를 실행하지 않음). 바꿀 때도 Godot 기본 기능으로 한다.
 - 온라인 방을 바꾸면 `tests/online_test.sh`(검사용 MQTT 중계 `tests/online/mini_broker.gd`를 같은 PC에 띄우고 STUN 없이)와 `tests/lan_test.sh`를 함께 돌린다. 실제 인터넷 너머(서로 다른 공유기)는 이 환경에서 확인할 수 없다. 검증 기록은 [2.15 검증](docs/2.15-QA.ko.md).
+
+## 2.16 (feature/2.16-godot)
+
+- 2.15 위에 짐승·새 7종, 사막 오두막, 집 짓기, 농사, 어종 6개, 함께하기 채팅·닉네임을 더한 PC판이다.
+- 덤비는 짐승은 `animal.gd`의 `_badger`, 새는 `flock.gd`의 까치 `_harass`·독수리 `_eagle`. 사람을 칠 때는 `world.player_struck`, 실내 확인은 `world.indoors()`(날씨의 `indoors`). 새 짐승 모양은 `animal_bodies.gd`. 2.11의 '맞은 뒤에만 달아남'은 토끼·사슴 그대로다.
+- 사막 오두막과 지은 집은 같은 `world/cabin.gd`(단계 `stage`, 문 `hut_door.gd`)를 쓴다. 짓기 규칙은 `core/building.gd`, 농사 규칙은 `core/farming.gd`(심은 시각으로 자람), 놓기·저장은 `world/builder.gd`(`world.builds`), 밭은 `farm_plot.gd`(충돌 층 8, 플레이어 광선은 1|8). 저장 키 `builds`, LAN 사건 `build`·`house`·`door`·`plot`.
+- 닉네임은 `Settings.nickname`과 `core/nickname.gd`, 채팅 화면은 `ui/chat.gd`(`world.chat`, 키 액션 `chat`). `net.gd`의 `roster`(방장이 이름을 다듬어 돌림)와 `chat_msg`(방장이 보낸 사람 번호로 이름을 붙임)를 바꾸면 LAN·온라인 검사를 함께 돌린다.
+- 새 소리는 `make_audio.py`의 `sfx216`(따로 씨앗을 둔 난수)으로 만들어 예전 소리가 바뀌지 않는다. 검증 기록은 [2.16 검증](docs/2.16-QA.ko.md).
