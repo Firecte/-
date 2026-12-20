@@ -12,6 +12,10 @@ var world: Node
 var mic_player: AudioStreamPlayer
 var capture: AudioEffectCapture
 var mic_on := false
+## 2.18: Godot 4.5+의 마이크 직접 읽기(AudioServer.get_input_frames)를 쓰는 중.
+## 예전 방식(AudioStreamMicrophone → 소리 버스 → AudioEffectCapture)은 마이크와 스피커 시계가 조금씩 어긋나
+## 켜 둔 시간만큼 지연이 쌓였다(2.17에서 목소리가 점점 늦게 들리던 원인). 직접 읽을 수 없을 때만 예전 방식을 쓴다.
+var direct := false
 ## 메뉴의 마이크 시험(혼자서도 소리 크기를 본다)
 var testing := false
 ## 지금 내 목소리를 보내는 중
@@ -65,6 +69,14 @@ func input_ready() -> bool:
 func start_mic() -> void:
 	if mic_on or not input_ready():
 		return
+	apply_device()
+	if AudioServer.set_input_device_active(true) == OK:
+		direct = true
+		# 켜기 전에 쌓여 있던 것은 버린다
+		_discard_input(AudioServer.get_input_frames_available())
+		mic_on = true
+		return
+	direct = false
 	var idx := AudioServer.get_bus_index(MIC_BUS)
 	if idx < 0:
 		AudioServer.add_bus()
@@ -76,7 +88,6 @@ func start_mic() -> void:
 		# 소리는 잡기만 하고 내 스피커로는 내보내지 않는다
 		AudioServer.set_bus_mute(idx, true)
 	capture = AudioServer.get_bus_effect(idx, 0) as AudioEffectCapture
-	apply_device()
 	if mic_player == null:
 		mic_player = AudioStreamPlayer.new()
 		mic_player.stream = AudioStreamMicrophone.new()
@@ -89,6 +100,9 @@ func start_mic() -> void:
 
 
 func stop_mic() -> void:
+	if direct:
+		AudioServer.set_input_device_active(false)
+		direct = false
 	if mic_player != null:
 		mic_player.stop()
 	mic_on = false
@@ -114,13 +128,32 @@ func ptt_held() -> bool:
 	return true
 
 
+func _discard_input(frames: int) -> void:
+	if frames > 0:
+		AudioServer.get_input_frames(frames)
+
+
 func _read_mic(delta: float) -> void:
-	if capture == null:
+	var buf := PackedVector2Array()
+	var rate := AudioServer.get_mix_rate()
+	if direct:
+		# 마이크 표본을 바로 읽는다. 화면이 멈췄다 풀려 많이 쌓였으면 오래된 것은 버리고 최근 것만 보낸다.
+		rate = AudioServer.get_input_mix_rate()
+		if rate <= 0.0:
+			rate = AudioServer.get_mix_rate()
+		var waiting := AudioServer.get_input_frames_available()
+		var skip := VoiceRules.mic_skip(waiting, rate)
+		_discard_input(skip)
+		if waiting - skip > 0:
+			buf = AudioServer.get_input_frames(waiting - skip)
+	elif capture != null:
+		var avail := capture.get_frames_available()
+		if avail > 0:
+			buf = capture.get_buffer(avail)
+	else:
 		return
-	var avail := capture.get_frames_available()
-	if avail > 0:
-		var buf := capture.get_buffer(avail)
-		var mono := VoiceRules.downmix(buf, AudioServer.get_mix_rate() / float(VoiceRules.RATE), _carry)
+	if not buf.is_empty():
+		var mono := VoiceRules.downmix(buf, rate / float(VoiceRules.RATE), _carry)
 		var lv := VoiceRules.level(mono)
 		level = maxf(lv, level * pow(0.02, delta))
 		_pending.append_array(mono)
@@ -175,7 +208,10 @@ func _speaker(id: int) -> Dictionary:
 	p.bus = "Master"
 	add_child(p)
 	p.play()
-	var sp := {"player": p, "pb": p.get_stream_playback(), "last": -100000, "level": 0.0}
+	var pb: AudioStreamGeneratorPlayback = p.get_stream_playback()
+	# 대기열 크기: 엔진이 2의 거듭제곱으로 잡으므로 비었을 때 넣을 수 있는 수로 잰다
+	var cap: int = pb.get_frames_available() if pb != null else int(VoiceRules.BUFFER * VoiceRules.RATE)
+	var sp := {"player": p, "pb": pb, "cap": cap, "last": -100000, "level": 0.0, "dropped": 0}
 	speakers[id] = sp
 	return sp
 
@@ -196,9 +232,10 @@ func receive(id: int, pkt: PackedByteArray) -> void:
 	var pb: AudioStreamGeneratorPlayback = sp.pb
 	if pb == null:
 		return
-	var cap := int(VoiceRules.BUFFER * VoiceRules.RATE)
-	var queued := cap - pb.get_frames_available()
-	if queued > int(VoiceRules.MAX_QUEUE * VoiceRules.RATE):
+	var queued: int = maxi(0, int(sp.cap) - pb.get_frames_available())
+	# 2.18: 밀렸으면 말 사이 조용한 묶음부터 버려 지연을 따라잡는다(너무 밀렸으면 무엇이든)
+	if not VoiceRules.keep_packet(float(queued) / VoiceRules.RATE, float(sp.level)):
+		sp.dropped = int(sp.dropped) + 1
 		return
 	var pad := 0.0
 	if restart:

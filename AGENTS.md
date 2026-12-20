@@ -87,6 +87,7 @@
 - 나무 베기 판정은 `interact.chop_delay`(0.42초) 뒤에 일어난다. 검사의 `make_world`는 0으로 둔다.
 - 밤 짐승: 서리귀·재귀는 `frost_wraith.gd`, 어스름이리·홀림불은 `night_beast.gd`(둘 다 "wraith" 무리, `hurt(from, 힘)`·`banish`·`chill`). 쫓아내는 곳은 `w.hurt(…)`를 부른다(횃불 1, 찌르기 1.5, 던진 창 2, 총 3). 생기는 수는 `spawner._wraiths`.
 - 꽂은 횃불은 `world/standing_torch.gd`(`world.torches`, 충돌 층 8), `world.plant_torch`·`take_torch`, LAN `torch_plant`·`torch_req`·`torch_take`(방장만), 저장 `torches`. `world.fire_sources()`에 들어가 밤 짐승을 막는다.
+- 음성 마이크는 `AudioServer.set_input_device_active`·`get_input_frames`로 직접 읽는다(`voice.direct`). `AudioStreamMicrophone`+캡처 버스는 직접 읽기가 안 될 때만 쓴다(시계 어긋남으로 지연이 쌓임). 받는 쪽 따라잡기는 `VoiceRules.keep_packet`.
 - 손·팔 모양은 `hands.HAND_LAYER`(층 20)에만 그린다. 손에 든 횃불 빛은 그 층을 비추지 않는다. 작은 불꽃은 `local_coords = true`로 써야 크기가 노드를 따른다.
 - 쓰러지면 `state.death_drop`(가방과 도구)을 `world._on_death`가 그 자리에 떨군다. 바닥 물건·LAN·저장의 물건 이름 확인은 `Items.storable`(물건과 도구).
 - 2.18 장면만 빨리 돌리려면 `run_tests.gd -- 218`, 화면은 `capture.gd -- <폴더> s218`. 검증 기록은 [2.18 검증](docs/2.18-QA.ko.md).

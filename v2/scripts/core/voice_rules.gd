@@ -10,8 +10,14 @@ const PACKET := 640
 const GATE := 0.012
 const HANG := 0.4
 ## 받는 쪽 소리 대기열 한도(초): 넘으면 묶음을 버려 늦어지지 않게 한다
-## 2.18: 달릴 때(화면이 잠깐 멈출 때) 묶음이 몰려 와 버려지며 말이 뭉개졌다 → 0.22에서 0.5로
-const MAX_QUEUE := 0.5
+## 2.18: 달릴 때(화면이 잠깐 멈출 때) 묶음이 몰려 와 버려지며 말이 뭉개졌다 → 0.22에서 0.35로
+const MAX_QUEUE := 0.35
+## 2.18: 대기열이 이보다 길면 조용한 묶음(말과 말 사이)을 버려 지연을 따라잡는다
+const CATCHUP := 0.18
+## 조용한 묶음으로 볼 크기(RMS)
+const QUIET := 0.015
+## 2.18: 마이크에서 한 번에 이보다 많이 쌓여 있으면(화면이 멈췄던 뒤) 오래된 것을 버리고 최근 것만 보낸다(초)
+const MIC_KEEP := 0.12
 ## 말이 끊긴 뒤 다시 시작할 때 앞에 까는 고요(초): 늦게 온 묶음 때문에 끊기지 않게(2.18: 0.06 → 0.12)
 const PREBUFFER := 0.12
 ## 2.18: 말하는 도중 대기열이 이만큼 아래로 비면 짧은 고요를 깔아 다시 여유를 둔다(뚝뚝 끊김 막기)
@@ -120,6 +126,21 @@ static func next_mode(mode: String) -> String:
 		"open":
 			return "off"
 	return "ptt"
+
+
+## 2.18: 받은 묶음을 대기열에 넣을지. queued: 지금 대기열(초), lvl: 묶음 소리 크기.
+## 너무 밀렸으면 버리고, 조금 밀렸으면 조용한 묶음만 버려 말소리는 지키면서 지연을 줄인다.
+static func keep_packet(queued: float, lvl: float) -> bool:
+	if queued > MAX_QUEUE:
+		return false
+	if queued > CATCHUP and lvl < QUIET:
+		return false
+	return true
+
+
+## 2.18: 마이크에 쌓인 표본 중 버릴 수(오래된 것부터). avail: 쌓인 수, rate: 마이크 표본률
+static func mic_skip(avail: int, rate: float) -> int:
+	return maxi(0, avail - int(MIC_KEEP * rate))
 
 
 ## 거리에 따른 크기(가까운 사람 더 크게를 끄면 늘 1)

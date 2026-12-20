@@ -1692,6 +1692,20 @@ func rules_2_18() -> void:
 	# 2.18 버그 7: 마이크 끄기
 	check(VoiceRules.next_mode("ptt") == "open" and VoiceRules.next_mode("open") == "off" and VoiceRules.next_mode("off") == "ptt", "N cycles push-to-talk, open mic and off")
 	check(not VoiceRules.mic_wanted("off", true, 0.0) and not VoiceRules.mic_wanted("ptt", false, 5.0) and VoiceRules.mic_wanted("ptt", true, 0.0) and VoiceRules.mic_wanted("open", false, 9.0), "the mic is only opened when it is wanted")
+	# 2.18: 목소리가 점점 늦어지지 않게(받는 쪽은 조용한 틈에 따라잡고, 마이크는 쌓인 옛 소리를 버림)
+	check(VoiceRules.keep_packet(0.1, 0.0) and VoiceRules.keep_packet(0.25, 0.2), "a short voice queue keeps every packet, a longer one still keeps speech")
+	check(not VoiceRules.keep_packet(0.25, 0.005) and not VoiceRules.keep_packet(VoiceRules.MAX_QUEUE + 0.01, 0.3), "a late voice queue drops quiet packets, and anything past the limit")
+	check(VoiceRules.mic_skip(800, 48000.0) == 0 and VoiceRules.mic_skip(48000, 48000.0) == 48000 - int(VoiceRules.MIC_KEEP * 48000.0), "after a stall only the newest microphone sound is sent")
+	# 따라잡기 흉내: 보내는 쪽이 0.1% 빠르면(시계 어긋남) 받는 대기열이 끝없이 늘지 않고 한도 안에 머문다
+	var q := 0.12
+	var worst := 0.0
+	for i in 30000:
+		var lv := 0.2 if (i % 25) < 18 else 0.003
+		if VoiceRules.keep_packet(q, lv):
+			q += 0.04
+		q = maxf(0.0, q - 0.04 / 1.001)
+		worst = maxf(worst, q)
+	check(worst <= VoiceRules.MAX_QUEUE + 0.05, "with clocks drifting for 20 minutes the voice delay stays bounded (%.2fs)" % worst)
 	# 아래 칸: 맨손이 먼저, 그 뒤로 얻은 차례
 	var h := fresh()
 	check(Hotbar.sync([], h) == ["hand"], "the hotbar starts with bare hands")
