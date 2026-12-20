@@ -25,6 +25,12 @@ var end_on := false
 var end_a := 0.0
 var cine: Camera3D
 var glow_tex: GradientTexture2D
+# 다른 영상(예: 2.17 플레이 영상)이 이어받아 바꾸는 글과 설정
+var keep_notes := false
+var beacon_line := "봉화대에 불을 옮겨라"
+var end_tagline := "맨손으로 시작해, 등불 속 마지막 불씨를 지켜라"
+var end_call := "스팀 출시 예정"
+var end_foot := "개발 중인 화면입니다 · 2.11"
 
 
 func _initialize() -> void:
@@ -626,7 +632,7 @@ func _beacon(s: SurvivalState) -> void:
 	var step := func(i: int) -> void:
 		cam.call(i)
 		if i == 2:
-			say("봉화대에 불을 옮겨라")
+			say(beacon_line)
 		elif i == 4 * BEAT - 6:
 			unsay()
 		if i == 6:
@@ -651,7 +657,7 @@ func frames(n: int) -> void:
 		cap_a = move_toward(cap_a, 1.0 if cap_on else 0.0, 1.0 / 6.0)
 		title_a = move_toward(title_a, 1.0 if title_on else 0.0, 1.0 / 8.0)
 		end_a = move_toward(end_a, 1.0 if end_on else 0.0, 1.0 / 10.0)
-		if world != null and world.built and world.state != null:
+		if not keep_notes and world != null and world.built and world.state != null:
 			world.state.notes.clear()
 			world.hud.notes.clear()
 		overlay.queue_redraw()
@@ -751,9 +757,9 @@ func _paint() -> void:
 		UiKit.flame(overlay, c2 + Vector2(0, -96), 20.0, Color(UiKit.EMBER_HOT, end_a), t)
 		UiKit.text_center(overlay, "불씨의 숲", c2.x, c2.y + 14.0, 84, Color(UiKit.TEXT, end_a), UiKit.title_font())
 		UiKit.text_center(overlay, "E M B E R   G R O V E", c2.x, c2.y + 56.0, 20, Color(UiKit.WARM, end_a), UiKit.title_font())
-		UiKit.text_center(overlay, "맨손으로 시작해, 등불 속 마지막 불씨를 지켜라", c2.x, c2.y + 112.0, 24, Color(UiKit.TEXT, end_a))
-		UiKit.text_center(overlay, "스팀 출시 예정", c2.x, c2.y + 166.0, 30, Color(UiKit.EMBER_HOT, end_a), UiKit.title_font())
-		UiKit.text_center(overlay, "개발 중인 화면입니다 · 2.11", view.x * 0.5, view.y - 26.0, 14, Color(UiKit.DIM, 0.8 * end_a))
+		UiKit.text_center(overlay, end_tagline, c2.x, c2.y + 112.0, 24, Color(UiKit.TEXT, end_a))
+		UiKit.text_center(overlay, end_call, c2.x, c2.y + 166.0, 30, Color(UiKit.EMBER_HOT, end_a), UiKit.title_font())
+		UiKit.text_center(overlay, end_foot, view.x * 0.5, view.y - 26.0, 14, Color(UiKit.DIM, 0.8 * end_a))
 	if fade > 0.0:
 		overlay.draw_rect(Rect2(Vector2.ZERO, view), Color(0, 0, 0, fade))
 

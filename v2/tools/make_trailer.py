@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """불씨의 숲 출시 영상(30초) 마무리: 음악을 만들고, 찍은 프레임에서 쓸 구간만 이어 붙여 mp4로 만든다.
 
-1) python3 tools/make_trailer.py render /tmp/trailer [godot 실행 파일]
-   - tests/trailer_video.gd를 1920×1080, 30fps로 찍는다(xvfb-run 필요, 이 컨테이너에서 25분쯤).
+1) python3 tools/make_trailer.py render /tmp/trailer [godot 실행 파일] [대본 스크립트]
+   - tests/trailer_video.gd(2.11 출시 영상)를 1920×1080, 30fps로 찍는다(xvfb-run 필요, 이 컨테이너에서 25분쯤).
+   - 2.17 플레이 영상은 대본으로 res://tests/play_video_217.gd를 준다(같은 박자 틀이라 음악도 그대로 맞는다).
    - 무비 메이커는 --resolution을 따르지 않고 창 크기로 찍으므로, 찍는 동안만 v2/override.cfg에
      창 크기(window_width/height_override)를 적었다가 지운다. 화면 배치 기준(1280×720)은 그대로라 글자가 1.5배로 또렷해진다.
 2) python3 tools/make_trailer.py build /tmp/trailer 출력.mp4
@@ -236,7 +237,7 @@ def assemble(src, out):
           % (game_lufs, g_game, music_lufs, g_music, gain, loudness(out)))
 
 
-def render(dst, godot, width=1920, height=1080):
+def render(dst, godot, script="res://tests/trailer_video.gd", width=1920, height=1080):
     v2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     override = os.path.join(v2, "override.cfg")
     if os.path.exists(override):
@@ -247,7 +248,7 @@ def render(dst, godot, width=1920, height=1080):
     try:
         subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 %dx%dx24" % (width, height), godot, "--path", v2,
                         "--fixed-fps", "30", "--write-movie", os.path.join(dst, "frame.png"),
-                        "--script", "res://tests/trailer_video.gd", "--", dst], check=True)
+                        "--script", script, "--", dst], check=True)
     finally:
         os.remove(override)
 
@@ -255,7 +256,8 @@ def render(dst, godot, width=1920, height=1080):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "render" and len(sys.argv) >= 3:
-        render(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "godot")
+        render(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "godot",
+               sys.argv[4] if len(sys.argv) > 4 else "res://tests/trailer_video.gd")
     elif cmd == "build" and len(sys.argv) >= 4:
         assemble(sys.argv[2], sys.argv[3])
     elif cmd == "--music" and len(sys.argv) >= 3:
