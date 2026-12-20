@@ -1664,6 +1664,11 @@ func rules_2_17() -> void:
 	check(items == {"rock": 3, "branch": 99}, "items the host sends are cleaned (unknown, negative and huge counts)")
 	check("reply" in Net.HOST_ONLY and "pickup_take" in Net.HOST_ONLY and "build" in Net.HOST_ONLY, "only the host may send replies, take shared pickups and place builds")
 	pvp_rules()
+	check(UiKit.initial("날쌘수달") == "날" and UiKit.initial(" maple") == "M" and UiKit.initial("") == "?", "map marks show the first letter of a name")
+	var cols := {}
+	for c in Net.COLORS:
+		cols[c.to_html()] = true
+	check(Net.COLORS.size() == Net.MAX_PLAYERS and cols.size() == Net.MAX_PLAYERS, "eight players get eight different colours")
 
 
 func pvp_rules() -> void:

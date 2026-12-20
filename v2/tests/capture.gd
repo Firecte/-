@@ -480,6 +480,45 @@ func _initialize() -> void:
 		world.net.role = ""
 		world.net.transport = ""
 		world.chat.clear()
+	if wants("players217"):
+		# 2.17: 동료마다 다른 색, 바라보는 쪽 화살표와 이름 첫 글자(미니맵·나침반·전체 지도), 쓰러진 동료는 회색
+		world.net.role = "host"
+		world.net.transport = "lan"
+		world.net.names = {1: "불씨지기", 2: "날쌘수달", 3: "졸린부엉이", 4: "반짝이", 5: "Maple"}
+		world.net.slots = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4}
+		var where := [Vector3(18, 0, 30), Vector3(-34, 0, 12), Vector3(8, 0, -42), Vector3(260, 0, 180)]
+		for k in 4:
+			var a: Node3D = world.net._avatar(k + 2)
+			var p: Vector3 = where[k]
+			a.target = Vector3(p.x, world.terrain.height_at(p.x, p.z), p.z)
+			a.global_position = a.target
+			a.target_yaw = 0.8 * k
+			a.dead = k == 2
+		world.net._refresh_tags()
+		await look(Vector3(0, 0, 0.5), Vector3(0, 1.4, 20.0), 260.0, 75.0, 20)
+		await shot("60_players_hud")
+		world.fog.fill(Color(1, 1, 1))
+		world.fog_dirty = true
+		world.menu.show_map()
+		await frames(8)
+		await shot("61_players_map")
+		world.menu.resume()
+		await frames(3)
+		if wants("uiscale217"):
+			Settings.ui_scale = 1.25
+			Settings.apply_display(world.get_viewport())
+			await frames(8)
+			await shot("62_ui_scale_125")
+			Settings.ui_scale = 1.0
+			Settings.apply_display(world.get_viewport())
+			await frames(3)
+		for id in world.net.mates.keys():
+			world.net.mates[id].queue_free()
+		world.net.mates.clear()
+		world.net.names = {}
+		world.net.slots = {}
+		world.net.role = ""
+		world.net.transport = ""
 	for name in ["craft", "bag", "map", "settings", "missions", "credits"]:
 		if not wants(name):
 			continue

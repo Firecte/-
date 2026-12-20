@@ -153,6 +153,7 @@ func host() -> void:
 	var mid: int = world.net.ready_peers[0]
 	check(world.net.names.get(mid, "") == MATE_NAME and mate.mate_name == MATE_NAME, "the mate shows up with the nickname they chose")
 	check(world.net.roster_text().contains(HOST_NAME) and world.net.roster_text().contains(MATE_NAME), "the player list shows both nicknames")
+	check(int(world.net.slots.get(mid, -1)) == 1 and mate.color == Net.COLORS[1] and world.net.mate_marks().size() == 1, "the mate gets the second colour, shown on the map marks")
 	t0 = Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 15000 and not _heard(world, MATE_NAME, "안녕하세요"):
 		await wait(0.1)
@@ -367,6 +368,7 @@ func client() -> void:
 	check(world.state.character == "saemi" and host_mate.character == "hangyeol", "the host appears as the character they chose")
 	# 2.16 닉네임·채팅
 	check(host_mate.mate_name == HOST_NAME and world.net.my_name() == MATE_NAME, "the host shows up with their nickname, and I keep mine")
+	check(world.net.color_of(1) == Net.COLORS[0] and world.net.color_of(world.net.my_id()) == Net.COLORS[1] and host_mate.color == Net.COLORS[0], "each player has their own colour (host first, me second)")
 	check(world.chat.send_text("안녕하세요!"), "send a chat line")
 	check(not world.chat.send_text("   "), "an empty line is not sent")
 	t0 = Time.get_ticks_msec()

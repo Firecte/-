@@ -49,6 +49,10 @@ var pending := {}
 ## 2.17: 방장만 보내는 사건. 참가자가 보내면 방장은 버리고 다시 보내지도 않는다.
 const HOST_ONLY := ["clock", "fires", "pickup_add", "pickup_take", "build", "house", "plot", "reply", "pvp", "hurt"]
 
+## 2.17 사람마다 다른 색(이름표·나침반·미니맵·전체 지도에 같이 쓴다). 방장이 들어온 차례대로 칸을 준다.
+const COLORS := [Color("ffa94d"), Color("5cc8ff"), Color("9be15d"), Color("ff70b0"), Color("b18cff"), Color("ffe45c"), Color("ff5f57"), Color("c8f4ff")]
+var slots := {}   # peer id → 색 칸
+
 ## 2.17 서로 공격: 방장의 설정(모두에게 간다), 방장이 재는 보호 끝 시각과 지난번에 맞힌 시각(ms)
 var pvp := true
 var protect_until := {}
@@ -301,6 +305,7 @@ func _on_peer_disconnected(id: int) -> void:
 		world.state.note("%s님이 숲을 떠났습니다" % who)
 		_chat_system("%s님이 숲을 떠났습니다" % who)
 	names.erase(id)
+	slots.erase(id)
 	for v in world.vehicles.get_children():
 		if v.driver != null and v.driver.get_meta("peer", -1) == id:
 			v.set_driver(null)
@@ -328,6 +333,13 @@ func hello(data: Dictionary) -> void:
 	if want == "":
 		want = "동료 %d" % names.size()
 	names[id] = Nickname.unique(want, names.values())
+	slots[1] = 0
+	if not slots.has(id):
+		var used: Array = slots.values()
+		for k in COLORS.size():
+			if not k in used:
+				slots[id] = k
+				break
 	welcome.rpc_id(id, {"seed": world.world_seed, "name": names[id]})
 
 
@@ -364,6 +376,7 @@ func _world_snapshot() -> Dictionary:
 	d["clock"] = world.state.clock
 	d["beacons_lit"] = world.state.beacons_lit
 	d["names"] = names.duplicate()
+	d["slots"] = slots.duplicate()
 	d["pvp"] = pvp
 	d["host_pos"] = [world.player.global_position.x, world.player.global_position.z]
 	var ps := []
@@ -443,6 +456,7 @@ func snapshot(d: Dictionary) -> void:
 		spawn_remote_pickup(pd)
 	world.state.clock = float(d.get("clock", world.state.clock))
 	world.state.beacons_lit = clampi(int(d.get("beacons_lit", 0)), 0, SurvivalState.BEACON_COUNT)
+	_take_slots(d.get("slots", {}))
 	_take_names(d.get("names", {}))
 	pvp = bool(d.get("pvp", true))
 	my_protect_until = Time.get_ticks_msec() + int(Pvp.PROTECT * 1000.0)
@@ -872,6 +886,7 @@ func _avatar(id: int) -> Node3D:
 	a.set_script(load("res://scripts/net/mate.gd"))
 	a.set_meta("peer", id)
 	a.mate_name = str(names.get(id, "동료" if id != 1 else "방장"))
+	a.color = color_of(id)
 	world.add_child(a)
 	mates[id] = a
 	return a
@@ -919,13 +934,44 @@ func _send_roster() -> void:
 	if not is_host():
 		return
 	for p in ready_peers:
-		roster.rpc_id(p, names)
+		roster.rpc_id(p, {"n": names, "c": slots})
 	_refresh_tags()
 
 
 @rpc("authority", "call_remote", "reliable")
 func roster(list: Dictionary) -> void:
-	_take_names(list)
+	_take_slots(list.get("c", {}))
+	_take_names(list.get("n", {}))
+
+
+func _take_slots(list: Variant) -> void:
+	if not (list is Dictionary):
+		return
+	slots = {}
+	for k in list:
+		if str(k).is_valid_int():
+			slots[int(k)] = clampi(int(list[k]), 0, COLORS.size() - 1)
+
+
+## 내 번호(혼자면 1)
+func my_id() -> int:
+	return multiplayer.get_unique_id() if is_online() else 1
+
+
+## 이 사람의 색
+func color_of(id: int) -> Color:
+	return COLORS[int(slots.get(id, posmod(id, COLORS.size())))]
+
+
+## 지도·나침반에 그릴 동료들 {id, pos, yaw, name, color, dead}
+func mate_marks() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for id in mates:
+		var a: Node3D = mates[id]
+		if is_instance_valid(a):
+			out.append({"id": int(id), "pos": a.global_position, "yaw": a.rotation.y, "name": str(a.mate_name),
+				"color": color_of(int(id)), "dead": bool(a.dead)})
+	return out
 
 
 func _take_names(list: Variant) -> void:
@@ -941,8 +987,10 @@ func _take_names(list: Variant) -> void:
 
 func _refresh_tags() -> void:
 	for id in mates:
-		if is_instance_valid(mates[id]) and names.has(id):
-			mates[id].mate_name = str(names[id])
+		if is_instance_valid(mates[id]):
+			if names.has(id):
+				mates[id].mate_name = str(names[id])
+			mates[id].color = color_of(int(id))
 
 
 ## 채팅 보내기(내 화면에는 chat.gd가 이미 적었다)

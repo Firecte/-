@@ -21,6 +21,8 @@ var last_pos := Vector3.ZERO
 var lamp_pos := Vector3(-0.3, 0.72, -0.05)
 ## 2.17 맞았을 때 잠깐 움찔(내 화면에서 맞힌 것을 보여 준다)
 var flinch_t := 0.0
+## 2.17 이 사람의 색(이름표·지도 표시가 같은 색)
+var color := Color(1.0, 0.86, 0.62)
 
 
 func _ready() -> void:
@@ -50,7 +52,7 @@ func _ready() -> void:
 	tag.font_size = 40
 	tag.pixel_size = 0.0042  # 2.13: 이름·캐릭터가 함께 나와 길어져서 조금 작게
 	tag.outline_size = 10
-	tag.modulate = Color(1.0, 0.86, 0.62)
+	tag.modulate = _tag_color()
 	tag.no_depth_test = true
 	add_child(tag)
 
@@ -88,6 +90,10 @@ func describe() -> String:
 	return mate_name
 
 
+func _tag_color() -> Color:
+	return color.lerp(Color.WHITE, 0.25)
+
+
 ## 2.17: 내가 맞혔을 때
 func flinch() -> void:
 	flinch_t = 0.3
@@ -116,9 +122,9 @@ func _process(delta: float) -> void:
 	if flinch_t > 0.0:
 		flinch_t = maxf(0.0, flinch_t - delta)
 		body.rotation.x += sin(flinch_t * 30.0) * 0.12
-		tag.modulate = Color(1.0, 0.86, 0.62).lerp(Color(1.0, 0.3, 0.25), flinch_t / 0.3)
-	elif tag.modulate != Color(1.0, 0.86, 0.62):
-		tag.modulate = Color(1.0, 0.86, 0.62)
+		tag.modulate = _tag_color().lerp(Color(1.0, 0.3, 0.25), flinch_t / 0.3)
+	elif tag.modulate != _tag_color():
+		tag.modulate = _tag_color()
 	var e := clampf(ember / 100.0, 0.0, 1.0)
 	lamp.light_energy = (0.3 + 1.4 * e) * (1.0 + 0.05 * sin(t * 11.0))
 	lamp.omni_range = 3.0 + 6.0 * e

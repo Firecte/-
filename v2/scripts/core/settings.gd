@@ -33,7 +33,7 @@ static var nickname := ""
 static var binds := {}
 ## 2.17 방장이 연 숲에서 서로 공격하기(방장의 설정이 모두에게 간다)
 static var pvp := true
-## 2.17 글자·창 크기 배율(1.0 ~ 1.5)
+## 2.17 글자·창 크기 배율(1.0 ~ 1.25. 1280×720 기준 화면에 겹치지 않는 데까지)
 static var ui_scale := 1.0
 ## 2.17 음성: "ptt"(누르고 말하기) 또는 "open"(마이크 계속 켜기)
 static var mic_mode := "ptt"
@@ -73,7 +73,7 @@ static func load_settings() -> void:
 	character = Characters.valid(str(cfg.get_value("game", "character", "dodam")))
 	nickname = Nickname.clean(str(cfg.get_value("game", "nickname", "")))
 	pvp = bool(cfg.get_value("game", "pvp", true))
-	ui_scale = clampf(float(cfg.get_value("video", "ui_scale", 1.0)), 1.0, 1.5)
+	ui_scale = clampf(float(cfg.get_value("video", "ui_scale", 1.0)), 1.0, 1.25)
 	mic_mode = "open" if str(cfg.get_value("voice", "mic_mode", "ptt")) == "open" else "ptt"
 	voice_volume = clampf(float(cfg.get_value("voice", "volume", 1.0)), 0.0, 2.0)
 	voice_near = bool(cfg.get_value("voice", "near", true))
@@ -139,6 +139,10 @@ static func apply_display(viewport: Viewport) -> void:
 	if viewport != null:
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if render_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
 		viewport.scaling_3d_scale = render_scale
+		# 2.17: 글자·창 크기(화면 위 글과 창 전체를 키운다. 3D 화면은 그대로)
+		var win := viewport.get_window()
+		if win != null:
+			win.content_scale_factor = ui_scale
 
 
 static func toggle_fullscreen(viewport: Viewport) -> void:

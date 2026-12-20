@@ -126,20 +126,74 @@ class MapView extends Control:
 				var mp := _to_map(vp, r)
 				draw_rect(Rect2(mp - Vector2(5, 4), Vector2(10, 8)), Color(0.6, 0.85, 0.7) if v.repaired else Color(0.6, 0.6, 0.6))
 				names.append([v.NAMES[v.kind], mp + Vector2(0, 18), 11, Color(0.75, 0.9, 0.8)])
-		# 이름은 어두운 띠를 깔고 맨 위에 쓴다
+		# 2.17 동료: 제 색 화살표·첫 글자와 이름(가 보지 않은 곳이어도 보인다)
+		var online: bool = world.net != null and world.net.is_online()
+		var me: Vector3 = world.player_position()
+		var mp2 := _to_map(me, r)
+		var people: Array = []
+		if online:
+			for m in world.net.mate_marks():
+				var pm := _to_map(m.pos, r)
+				UiKit.player_mark(self, pm, m.yaw, m.color, UiKit.initial(str(m.name)), 9.0, m.dead)
+				people.append([str(m.name) + ("  (쓰러짐)" if m.dead else ""), pm, 13, Color(0.6, 0.6, 0.6) if m.dead else m.color])
+			people.push_front(["나 (%s)" % world.net.my_name(), mp2, 13, Color(1, 1, 1)])
+		# 이름은 어두운 띠를 깔고 맨 위에 쓴다. 사람 이름은 겹치지 않는 쪽(아래·위·오른쪽·왼쪽)에 쓴다.
+		var taken: Array[Rect2] = []
 		for n in names:
 			var w := UiKit.text_width(n[0], n[2])
 			var at: Vector2 = n[1]
-			draw_rect(Rect2(at.x - w * 0.5 - 4, at.y - n[2] - 1, w + 8, n[2] + 7), Color(0.02, 0.03, 0.04, 0.62))
+			var box := Rect2(at.x - w * 0.5 - 4, at.y - n[2] - 1, w + 8, n[2] + 7)
+			taken.append(box)
+			draw_rect(box, Color(0.02, 0.03, 0.04, 0.62))
 			UiKit.text_center(self, n[0], at.x, at.y, n[2], n[3])
+		for n in people:
+			var w2 := UiKit.text_width(n[0], n[2])
+			var c0: Vector2 = n[1]
+			var tries := [Vector2(0, 30), Vector2(0, -22), Vector2(w2 * 0.5 + 20, 5), Vector2(-w2 * 0.5 - 20, 5), Vector2(0, 50), Vector2(0, -42)]
+			var pick: Rect2 = Rect2()
+			var at2 := c0
+			var free := false
+			for off: Vector2 in tries:
+				at2 = c0 + off
+				pick = Rect2(at2.x - w2 * 0.5 - 4, at2.y - n[2] - 1, w2 + 8, n[2] + 7)
+				var clash := false
+				for tb in taken:
+					if tb.intersects(pick):
+						clash = true
+						break
+				if not clash:
+					free = true
+					break
+			# 자리가 없으면 이름은 왼쪽 위 목록에만 쓴다(첫 글자 표시는 남는다)
+			if not free:
+				continue
+			taken.append(pick)
+			draw_rect(pick, Color(0.02, 0.03, 0.04, 0.72))
+			UiKit.text_center(self, n[0], at2.x, at2.y, n[2], n[3])
+		# 함께하는 사람 목록: 색·첫 글자·이름·나와의 거리
+		if online:
+			var rows: Array[Dictionary] = world.net.mate_marks()
+			var lw := 150.0
+			for m in rows:
+				lw = maxf(lw, UiKit.text_width("%s  %dm  (쓰러짐)" % [str(m.name), 9999], 13) + 40.0)
+			var lr := Rect2(r.position + Vector2(10, 10), Vector2(lw, 26 + rows.size() * 22))
+			draw_rect(lr, Color(0.02, 0.03, 0.04, 0.78))
+			UiKit.text(self, "함께하는 사람 %d명" % (rows.size() + 1), lr.position + Vector2(10, 18), 13, UiKit.WARM)
+			var y := lr.position.y + 38
+			for m in rows:
+				var col: Color = Color(0.6, 0.6, 0.6) if m.dead else m.color
+				var dc := Vector2(lr.position.x + 18, y - 5)
+				draw_circle(dc, 8.0, Color(0.02, 0.03, 0.04))
+				draw_circle(dc, 6.8, col)
+				UiKit.text_center(self, UiKit.initial(str(m.name)), dc.x, dc.y + 4, 10, Color(0.05, 0.05, 0.06), UiKit.title_font())
+				var far := Vector2(m.pos.x - me.x, m.pos.z - me.z).length()
+				UiKit.text(self, "%s  %dm%s" % [str(m.name), int(far), "  (쓰러짐)" if m.dead else ""], Vector2(dc.x + 14, y), 13, col)
+				y += 22
 		# 나
-		var me: Vector3 = world.player_position()
-		var mp2 := _to_map(me, r)
 		var yaw: float = world.player.rotation.y
-		var fwd := Vector2(-sin(yaw), -cos(yaw))
-		var right := Vector2(-fwd.y, fwd.x)
-		draw_colored_polygon(PackedVector2Array([mp2 + fwd * 11, mp2 - fwd * 6 + right * 6, mp2 - fwd * 3, mp2 - fwd * 6 - right * 6]), Color(1, 1, 1))
-		draw_arc(mp2, 14 + sin(t * 3.0) * 2.0, 0, TAU, 24, Color(1, 1, 1, 0.4), 1.5)
+		var my_col: Color = world.net.color_of(world.net.my_id()) if online else Color(0.2, 0.2, 0.22)
+		draw_arc(mp2, 18 + sin(t * 3.0) * 2.0, 0, TAU, 28, Color(1, 1, 1, 0.55), 2.0)
+		UiKit.player_mark(self, mp2, yaw, my_col, "", 13.0, false, true)
 
 	func _seen(p: Vector3) -> bool:
 		var fog: Image = world.fog
@@ -639,6 +693,9 @@ func _build_settings() -> void:
 	_slider(list, "3D 해상도", 50, 100, 5, Settings.render_scale * 100.0, func(x):
 		Settings.render_scale = x / 100.0
 		_apply(), "%s%%")
+	_slider(list, "글자·창 크기", 100, 125, 5, Settings.ui_scale * 100.0, func(x):
+		Settings.ui_scale = x / 100.0
+		_apply(), "%s%%")
 	_toggle(list, "수직 동기화", Settings.vsync, func(on):
 		Settings.vsync = on
 		_apply())
@@ -1000,7 +1057,7 @@ func _build_map() -> void:
 	map_view = MapView.new()
 	map_view.custom_minimum_size = Vector2(0, 520)
 	box.add_child(map_view)
-	_label(box, "삼각형은 봉화대, 불꽃은 야영지, 네모는 탈것, 청록색 지붕은 모래폭풍 대피 오두막, 나무색 지붕은 내가 지은 집, 초록 점은 밭입니다.", 14, UiKit.DIM)
+	_label(box, "삼각형은 봉화대, 불꽃은 야영지, 네모는 탈것, 청록색 지붕은 모래폭풍 대피 오두막, 나무색 지붕은 내가 지은 집, 초록 점은 밭, 흰 화살표는 나, 색 화살표(이름 첫 글자)는 함께하는 동료입니다.", 14, UiKit.DIM)
 	_button(box, "닫기", func(): resume())
 
 

@@ -362,3 +362,41 @@ static func shelter(ci: CanvasItem, c: Vector2, scale: float = 1.0) -> void:
 	ci.draw_rect(Rect2(c + Vector2(-5, -1) * scale, Vector2(10, 7) * scale), mint)
 	ci.draw_rect(Rect2(c + Vector2(-2, 2) * scale, Vector2(4, 5) * scale), ink)
 	ci.draw_polyline(PackedVector2Array([c + Vector2(-7, 0) * scale, c + Vector2(0, -6) * scale, c + Vector2(7, 0) * scale]), mint, 2 * scale, true)
+
+
+## 2.17 사람 표시: 바라보는 쪽 화살표 + 이름 첫 글자 동그라미. me면 더 크고 흰 바탕에 내 색 테두리.
+## dead면 회색에 X. size는 화살표 길이(px)
+static func player_mark(ci: CanvasItem, c: Vector2, yaw: float, col: Color, letter: String, size: float, dead: bool = false, me: bool = false) -> void:
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(-fwd.y, fwd.x)
+	var fill := Color(0.55, 0.55, 0.55) if dead else (Color(1, 1, 1) if me else col)
+	var edge := Color(0.02, 0.03, 0.04, 0.95)
+	var tip := c + fwd * size
+	var pts := PackedVector2Array([tip, c - fwd * size * 0.55 + right * size * 0.62, c - fwd * size * 0.25, c - fwd * size * 0.55 - right * size * 0.62])
+	var out := PackedVector2Array()
+	for p in pts:
+		out.append(c + (p - c) * 1.28)
+	ci.draw_colored_polygon(out, edge)
+	if me:
+		var ring := PackedVector2Array()
+		for p in pts:
+			ring.append(c + (p - c) * 1.14)
+		ci.draw_colored_polygon(ring, col)
+	ci.draw_colored_polygon(pts, fill)
+	if letter != "":
+		var lc := c - fwd * size * 1.25
+		var rad := size * 0.62 + 2.0
+		ci.draw_circle(lc, rad + 1.5, edge)
+		ci.draw_circle(lc, rad, fill)
+		var fs := int(clampf(rad * 1.35, 10.0, 22.0))
+		text_center(ci, letter, lc.x, lc.y + fs * 0.36, fs, Color(0.05, 0.05, 0.06), title_font())
+	if dead:
+		var k := size * 0.5
+		ci.draw_line(c - Vector2(k, k), c + Vector2(k, k), Color(0.9, 0.2, 0.2), 2.0, true)
+		ci.draw_line(c - Vector2(k, -k), c + Vector2(k, -k), Color(0.9, 0.2, 0.2), 2.0, true)
+
+
+## 이름의 첫 글자(한글 한 글자나 대문자 하나)
+static func initial(name: String) -> String:
+	var n := name.strip_edges()
+	return n.substr(0, 1).to_upper() if n != "" else "?"
