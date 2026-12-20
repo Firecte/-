@@ -78,7 +78,8 @@ static func load_settings() -> void:
 	nickname = Nickname.clean(str(cfg.get_value("game", "nickname", "")))
 	pvp = bool(cfg.get_value("game", "pvp", true))
 	ui_scale = clampf(float(cfg.get_value("video", "ui_scale", 1.0)), 1.0, 1.25)
-	mic_mode = "open" if str(cfg.get_value("voice", "mic_mode", "ptt")) == "open" else "ptt"
+	var mm := str(cfg.get_value("voice", "mic_mode", "ptt"))
+	mic_mode = mm if mm in ["ptt", "open", "off"] else "ptt"
 	voice_volume = clampf(float(cfg.get_value("voice", "volume", 1.0)), 0.0, 2.0)
 	voice_near = bool(cfg.get_value("voice", "near", true))
 	mic_gate = clampf(float(cfg.get_value("voice", "gate", 0.012)), 0.003, 0.06)

@@ -627,6 +627,10 @@ func _move(delta: float, speed: float) -> void:
 			mode_t = 0.0
 	if far or loose:
 		net_speed = absf(speed)
+		# 2.18: 동료 곁(방장 화면 밖)에서 움직이는 짐승도 나무·집·바위를 뚫고 지나가지 않게 돌아간다
+		if speed != 0.0 and loose and not far and _loose_blocked(global_position + heading * signf(speed) * maxf(0.6, absf(speed) * delta)):
+			heading = heading.rotated(Vector3.UP, (PI * 0.5) * (1.0 if rng.randf() < 0.5 else -1.0))
+			speed = 0.0
 		if speed != 0.0:
 			global_position += heading * speed * delta
 			global_position.y = terrain.height_at(global_position.x, global_position.z)
@@ -649,6 +653,23 @@ func _move(delta: float, speed: float) -> void:
 		if blended.length() > 0.01:
 			look_at(global_position + blended, Vector3.UP)
 	_animate(delta, absf(speed))
+
+
+## 2.18: 몸으로 부딪치지 않고 움직일 때(loose) 막히는 곳인지. 서 있는 나무와 집·오두막.
+func _loose_blocked(p: Vector3) -> bool:
+	var box: Vector3 = KINDS[kind].get("box", Vector3(0.5, 0.5, 1.0))
+	var r: float = clampf(maxf(box.x, box.z) * 0.5, 0.2, 1.6)
+	for j in world.forest.trees_near(p, r + 0.4):
+		if world.forest.standing(j):
+			return true
+	for c in get_tree().get_nodes_in_group("cabin"):
+		var d: Vector3 = c.global_position - p
+		if d.x * d.x + d.z * d.z > 64.0:
+			continue
+		var l: Vector3 = c.global_transform.affine_inverse() * p
+		if absf(l.x) < Cabin.HALF + r and absf(l.z) < Cabin.HALF + r:
+			return true
+	return false
 
 
 # ── 2.17 함께하기: 방장이 보낸 자리 따라가기 ─────────

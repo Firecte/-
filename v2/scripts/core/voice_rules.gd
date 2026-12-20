@@ -85,12 +85,34 @@ static func level_int(s: PackedInt32Array) -> float:
 ## 보낼지: "ptt"면 키를 누른 동안, "open"이면 말소리가 들릴 때(끊긴 뒤 HANG초 더).
 ## hang: 남은 덤 시간(초). [보낼지, 새 hang]
 static func should_send(mode: String, held: bool, lvl: float, hang: float, delta: float, gate: float = GATE) -> Array:
+	if mode == "off":
+		return [false, 0.0]
 	if mode == "open":
 		if lvl >= gate:
 			return [true, HANG]
 		var left := maxf(0.0, hang - delta)
 		return [left > 0.0, left]
 	return [held, 0.0]
+
+
+## 2.18: 마이크를 실제로 열어 둘지. 끄기면 안 열고, 누르고 말하기는 누르는 동안과 뗀 뒤 잠깐(tail초)만 연다.
+static func mic_wanted(mode: String, held: bool, since_release: float, tail: float = 0.4) -> bool:
+	match mode:
+		"off":
+			return false
+		"open":
+			return true
+	return held or since_release < tail
+
+
+## 다음 마이크 방식(N 키): 누르고 말하기 → 계속 켜기 → 끄기 → 누르고 말하기
+static func next_mode(mode: String) -> String:
+	match mode:
+		"ptt":
+			return "open"
+		"open":
+			return "off"
+	return "ptt"
 
 
 ## 거리에 따른 크기(가까운 사람 더 크게를 끄면 늘 1)

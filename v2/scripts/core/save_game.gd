@@ -42,7 +42,7 @@ static func snapshot(world: Node) -> Dictionary:
 	for f in world.fires.get_children():
 		# 2.17 집 화덕은 집과 함께 "builds"에 남는다
 		if not f.hearth:
-			fires.append({"x": f.global_position.x, "z": f.global_position.z, "fuel": f.state.fuel})
+			fires.append({"x": f.global_position.x, "y": f.global_position.y, "z": f.global_position.z, "fuel": f.state.fuel})
 	var beacons := []
 	for b in world.beacons.get_children():
 		beacons.append(b.lit)
@@ -170,7 +170,7 @@ static func apply_world(world: Node, d: Dictionary) -> void:
 		f.free()
 	for fd in d.get("fires", []):
 		if fd is Dictionary:
-			world.add_campfire(Vector3(float(fd.get("x", 0)), 0, float(fd.get("z", 0))), clampf(float(fd.get("fuel", 0)), 0.0, CampfireState.FUEL_MAX))
+			world.add_campfire(Vector3(float(fd.get("x", 0)), float(fd.get("y", 0)), float(fd.get("z", 0))), clampf(float(fd.get("fuel", 0)), 0.0, CampfireState.FUEL_MAX))
 	var lit: Array = d.get("beacons", [])
 	var bs: Array = world.beacons.get_children()
 	for i in bs.size():

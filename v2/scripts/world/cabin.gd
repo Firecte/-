@@ -136,6 +136,9 @@ func door_closed() -> bool:
 
 ## 단계에 맞춰 모양과 충돌을 다시 만든다.
 func rebuild() -> void:
+	# 2.18: 다시 만들어도 문은 열린 그대로 둔다(침대를 놓거나 저장을 불러올 때 문이 닫히던 것)
+	var was_open: bool = door != null and is_instance_valid(door) and door.open
+	var was_angle: float = door.angle if was_open else 0.0
 	for n in _parts:
 		if is_instance_valid(n):
 			n.queue_free()
@@ -157,6 +160,10 @@ func rebuild() -> void:
 	_add(mesh)
 	if stage >= STAGES:
 		_add_door()
+		if was_open:
+			door.open = true
+			door.angle = was_angle
+			door.rotation.y = was_angle
 	bed_body = null
 	if style == "wood" and stage >= STAGES and bed:
 		_add_bed()

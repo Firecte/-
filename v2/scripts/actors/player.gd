@@ -499,7 +499,7 @@ func fire_spot() -> Vector3:
 	var fwd := -transform.basis.z
 	fwd.y = 0
 	var p := global_position + fwd.normalized() * 1.6
-	p.y = world.terrain.height_at(p.x, p.z)
+	p.y = world.ground_at(p)
 	return p
 
 

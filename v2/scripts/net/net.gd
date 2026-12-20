@@ -54,6 +54,9 @@ const ANIMAL := preload("res://scripts/actors/animal.gd")
 const HERD_RATE := 0.1
 const HERD_RANGE := 230.0
 const HERD_MAX := 90
+## 2.18: 한 묶음에 담는 짐승 수와 한 마리 크기(바이트). 60×13 = 780바이트로 한 꾸러미(MTU) 안에 든다.
+const HERD_PACK := 60
+const HERD_BYTES := 13
 var herd_timer := 0.0
 var _animal_index := {}
 var _animal_index_n := -1
@@ -1406,27 +1409,58 @@ func _send_herd() -> void:
 		if picked.size() > HERD_MAX:
 			picked.sort_custom(func(x, y): return x[0] < y[0])
 			picked.resize(HERD_MAX)
-		var f := PackedFloat32Array()
-		for pa in picked:
-			var a: Node3D = pa[1]
-			f.append_array([float(a.uid), float(kind_index(a.kind)), a.global_position.x, a.global_position.z, a.rotation.y,
-				float(a.net_speed), float(a.net_flags()), float(a.health)])
-		herd.rpc_id(p, f.to_byte_array())
+		# 2.18: 한 마리 13바이트로 줄이고 HERD_PACK마리씩 나눠 보낸다(예전 32바이트×90마리는 2.9KB라 쪼개져 잘 잃었다)
+		for start in range(0, picked.size(), HERD_PACK):
+			var chunk: Array = []
+			for pa in picked.slice(start, start + HERD_PACK):
+				chunk.append(pa[1])
+			herd.rpc_id(p, pack_herd(chunk))
+
+
+## 짐승 묶음: 마리마다 번호(4) 종류(1) x·z(2+2, 1/32m) 방향(1) 빠르기(1, 0.1m/s) 상태(1) 생명(1)
+static func pack_herd(list: Array) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	for a in list:
+		b.put_u32(int(a.uid))
+		b.put_u8(kind_index(a.kind))
+		b.put_16(clampi(roundi(a.global_position.x * 32.0), -32767, 32767))
+		b.put_16(clampi(roundi(a.global_position.z * 32.0), -32767, 32767))
+		b.put_u8(posmod(roundi(a.rotation.y / TAU * 256.0), 256))
+		b.put_u8(clampi(roundi(float(a.net_speed) * 10.0), 0, 255))
+		b.put_u8(clampi(int(a.net_flags()), 0, 255))
+		b.put_u8(clampi(int(a.health), 0, 255))
+	return b.data_array
+
+
+## pack_herd를 풀어 [번호, 종류, x, z, 방향, 빠르기, 상태, 생명] 목록으로
+static func unpack_herd(data: PackedByteArray) -> Array:
+	var out: Array = []
+	var b := StreamPeerBuffer.new()
+	b.data_array = data
+	var n := data.size() / HERD_BYTES
+	for i in mini(n, HERD_MAX):
+		var u := b.get_u32()
+		var k := b.get_u8()
+		var x := b.get_16() / 32.0
+		var z := b.get_16() / 32.0
+		var yaw := b.get_u8() / 256.0 * TAU
+		var spd := b.get_u8() / 10.0
+		var flags := b.get_u8()
+		var hp := b.get_u8()
+		out.append([u, k, x, z, yaw, spd, flags, hp])
+	return out
 
 
 @rpc("authority", "call_remote", "unreliable_ordered", 3)
 func herd(data: PackedByteArray) -> void:
 	if not is_client() or world == null or not world.built:
 		return
-	var f := data.to_float32_array()
-	var n := f.size() / 8
-	for i in mini(n, HERD_MAX):
-		var k := i * 8
-		var u := int(f[k])
+	for e in unpack_herd(data):
+		var u := int(e[0])
 		var a: Node = animal_of(u)
-		var at := Vector3(f[k + 2], 0, f[k + 3])
+		var at := Vector3(float(e[2]), 0, float(e[3]))
 		if a == null:
-			var kind := kind_name(int(f[k + 1]))
+			var kind := kind_name(int(e[1]))
 			if kind == "":
 				continue
 			at.y = world.terrain.height_at(at.x, at.z)
@@ -1435,4 +1469,4 @@ func herd(data: PackedByteArray) -> void:
 		if not a.alive():
 			continue
 		a.puppet = true
-		a.net_state(at, f[k + 4], f[k + 5], int(f[k + 6]), int(f[k + 7]))
+		a.net_state(at, float(e[4]), float(e[5]), int(e[6]), int(e[7]))

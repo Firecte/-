@@ -672,7 +672,7 @@ func _use_node(t: Node) -> void:
 		return
 	if t.is_in_group("campfire"):
 		if not t.lit():
-			s.note("꺼진 모닥불입니다. 불씨를 나눠 다시 붙이세요 ({attack})")
+			s.note("꺼진 %s입니다. 불씨를 나눠 다시 붙이세요 ({attack})" % ("화덕" if t.hearth else "모닥불"))
 		elif s.count("meat") > 0 or s.count("fish") > 0:
 			world.cook_at(t)
 		elif s.count("branch") < CampfireState.KILN_BRANCHES:

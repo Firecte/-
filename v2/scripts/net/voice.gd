@@ -22,6 +22,7 @@ var _carry := {"pos": 0.0, "sum": 0.0, "cnt": 0}
 var _pending := PackedFloat32Array()
 var _enc := [0, 0]
 var _hang := 0.0
+var _since_release := 99.0
 ## 말하는 사람 peer → {"player", "pb", "last"(ms), "level"}
 var speakers := {}
 ## 검사·화면용 수
@@ -40,8 +41,17 @@ func _process(delta: float) -> void:
 			clear_speakers()
 		sending = false
 		return
-	start_mic()
-	_read_mic(delta)
+	# 2.18: 끄기면 마이크를 열지 않고, 누르고 말하기는 누르는 동안만 연다(예전에는 함께하는 내내 열려 있었다)
+	var held := ptt_held()
+	_since_release = 0.0 if held else _since_release + delta
+	if testing or VoiceRules.mic_wanted(Settings.mic_mode, held, _since_release):
+		start_mic()
+		_read_mic(delta)
+	elif mic_on:
+		stop_mic()
+	else:
+		sending = false
+		level *= pow(0.02, delta)
 	if online:
 		_update_speakers()
 
@@ -136,17 +146,19 @@ func send_samples(s: PackedInt32Array) -> void:
 	sent += 1
 
 
-## 마이크 계속 켜기 ↔ 누르고 말하기
+## 마이크 방식 돌리기(N): 누르고 말하기 → 계속 켜기 → 끄기
 func toggle_open() -> void:
-	Settings.mic_mode = "ptt" if Settings.mic_mode == "open" else "open"
+	Settings.mic_mode = VoiceRules.next_mode(Settings.mic_mode)
 	Settings.save_settings()
 	if world != null:
 		world.state.note(mode_line())
 
 
 func mode_line() -> String:
+	if Settings.mic_mode == "off":
+		return "마이크 꺼짐 · 내 소리는 보내지 않아요 (%s로 누르고 말하기)" % Controls.key_label("mic_toggle")
 	if Settings.mic_mode == "open":
-		return "마이크 계속 켜짐 · 말소리가 들릴 때 보내요 (%s로 끄기)" % Controls.key_label("mic_toggle")
+		return "마이크 계속 켜짐 · 말소리가 들릴 때 보내요 (%s로 마이크 끄기)" % Controls.key_label("mic_toggle")
 	return "누르고 말하기 · %s 누르는 동안 보내요 (%s로 계속 켜기)" % [Controls.key_label("voice"), Controls.key_label("mic_toggle")]
 
 

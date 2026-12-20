@@ -325,7 +325,9 @@ func add_campfire(pos: Vector3, fuel: float = -1.0, hearth := false, yaw := 0.0)
 	f.set_script(load("res://scripts/actors/campfire.gd"))
 	f.world = self
 	f.hearth = hearth
-	f.position = pos if hearth else Vector3(pos.x, terrain.height_at(pos.x, pos.z), pos.z)
+	# 2.18: 집 바닥 위에 놓은 모닥불은 바닥 높이(예전 저장처럼 높이가 0이면 그 자리 바닥·땅)
+	var gy := ground_at(pos)
+	f.position = pos if hearth else Vector3(pos.x, pos.y if pos.y > gy - 0.05 and pos.y < gy + 0.8 else gy, pos.z)
 	f.rotation.y = yaw
 	if fuel >= 0.0:
 		f.state.fuel = fuel
@@ -862,29 +864,31 @@ func craft(id: String) -> String:
 
 ## 모닥불 돌보기: 타고 있으면 연료(통나무 먼저), 꺼졌으면 불씨로 다시 붙인다.
 func tend_fire(f: Node) -> void:
+	# 2.18: 집 화덕이면 '화덕'이라고 부른다
+	var what := "화덕" if f.hearth else "모닥불"
 	if f.lit():
 		var fuel := state.pick_camp_fuel()
 		if fuel == "":
-			state.note("모닥불에 넣을 연료가 없습니다 (통나무·가지·솔방울…)")
+			state.note("%s에 넣을 연료가 없습니다 (통나무·가지·솔방울…)" % what)
 		elif f.state.feed(Items.camp_value(fuel)):
 			net.event("fire_feed", {"at": [f.global_position.x, 0, f.global_position.z], "amount": Items.camp_value(fuel)})
 			state.spend(fuel)
-			state.note("모닥불에 %s 넣었습니다" % Korean.josa(Items.label(fuel), "을"))
+			state.note("%s에 %s 넣었습니다" % [what, Korean.josa(Items.label(fuel), "을")])
 			sound.play("feed_fire" if fuel != "log" else "log_drop", -4.0, 0.1)
 			tutorial_event("fire_" + fuel)
 		else:
-			state.note("모닥불이 충분히 타고 있습니다")
+			state.note("%s 충분히 타고 있습니다" % Korean.josa(what, "이"))
 	elif state.ember >= 10.0:
 		f.state.relight()
 		net.event("fire_relight", {"at": [f.global_position.x, 0, f.global_position.z]})
 		state.ember -= 8.0
-		state.note("불씨를 나눠 꺼진 모닥불을 다시 붙였습니다")
+		state.note("불씨를 나눠 꺼진 %s 다시 붙였습니다" % Korean.josa(what, "을"))
 		sound.play("ignite", -4.0)
 	else:
 		state.note("불씨가 너무 약해 다시 붙일 수 없습니다")
 
 
-func cook_at(_f: Node) -> void:
+func cook_at(f: Node) -> void:
 	var cooked := 0
 	for raw in Items.RAW_FOODS:
 		while state.count(raw) > 0:
@@ -893,7 +897,7 @@ func cook_at(_f: Node) -> void:
 			cooked += 1
 	if cooked > 0:
 		sound.play("sizzle", -2.0)
-		state.note("모닥불에 %d개를 구웠습니다. 먹기 ({eat})" % cooked)
+		state.note("%s에 %d개를 구웠습니다. 먹기 ({eat})" % ["화덕" if f != null and f.hearth else "모닥불", cooked])
 		player.hands.grab()
 		tutorial_event("cook")
 
@@ -1160,6 +1164,20 @@ func indoors() -> bool:
 
 
 ## p가 들어 있는 오두막·집(지붕까지 올린 것). 없으면 null.
+## 2.18: 발 디딜 높이. 지은 집·오두막의 바닥 위면 바닥 높이, 아니면 땅 높이(집 안에 놓은 모닥불·횃불이 바닥에 묻히지 않게).
+func ground_at(p: Vector3) -> float:
+	var y: float = terrain.height_at(p.x, p.z)
+	for c in get_tree().get_nodes_in_group("cabin"):
+		var d: Vector3 = c.global_position - p
+		if d.x * d.x + d.z * d.z > 25.0 or not c.is_inside_tree():
+			continue
+		var l: Vector3 = c.global_transform.affine_inverse() * Vector3(p.x, y, p.z)
+		var inside: bool = Vector2(l.x, l.z).length() < Cabin.HALF if c.style == "desert" else absf(l.x) < Cabin.HALF and absf(l.z) < Cabin.HALF
+		if inside:
+			y = maxf(y, c.global_position.y + c.floor_y)
+	return y
+
+
 func cabin_at(p: Vector3) -> Node:
 	for c in get_tree().get_nodes_in_group("cabin"):
 		var d: Vector3 = c.global_position - p

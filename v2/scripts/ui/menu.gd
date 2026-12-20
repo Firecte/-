@@ -743,8 +743,8 @@ func _build_settings() -> void:
 		Settings.ambience = x
 		_apply(), "pct")
 	_section(list, "음성 대화 (함께하기)")
-	_choice(list, "마이크", ["%s 누르고 말하기" % Controls.key_label("voice"), "계속 켜기 (말소리가 들릴 때 보냄)"], 1 if Settings.mic_mode == "open" else 0, func(i):
-		Settings.mic_mode = "open" if i == 1 else "ptt"
+	_choice(list, "마이크", ["%s 누르고 말하기" % Controls.key_label("voice"), "계속 켜기 (말소리가 들릴 때 보냄)", "끄기 (내 소리를 보내지 않음)"], ["ptt", "open", "off"].find(Settings.mic_mode), func(i):
+		Settings.mic_mode = ["ptt", "open", "off"][clampi(i, 0, 2)]
 		_apply())
 	var devices := AudioServer.get_input_device_list()
 	var dev_labels: Array = []
@@ -1162,8 +1162,14 @@ func refresh_chest() -> void:
 		_chest_button(chest_bag, id, s.count(id), true)
 	if bag_ids.is_empty():
 		_label(chest_bag, "가방이 비었어요", 14, UiKit.DIM)
-	var box_ids: Array = chest_node.items.keys()
-	box_ids.sort()
+	# 2.18: 가방과 같은 차례(물건 표 순서)로 보인다(예전에는 영어 이름 순)
+	var box_ids: Array = []
+	for id in Items.DATA:
+		if chest_node.items.has(id):
+			box_ids.append(id)
+	for id in chest_node.items:
+		if not box_ids.has(id):
+			box_ids.append(id)
 	for id in box_ids:
 		_chest_button(chest_box, str(id), int(chest_node.items[id]), false)
 	if box_ids.is_empty():
@@ -1456,7 +1462,48 @@ func _show(id: String) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP if id != "" else Control.MOUSE_FILTER_IGNORE
 	if id != "":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		fit_screen(id)
 	queue_redraw()
+
+
+## 2.18: 창이 화면보다 길면(글자 125% 등) 가장 긴 굴리기 칸을 줄여 닫기 단추까지 보이게 한다.
+func fit_screen(id: String) -> void:
+	if not screens.has(id):
+		return
+	var root: Control = screens[id]
+	var panel: Control = root.get_child(0) if root.get_child_count() > 0 else null
+	if panel == null:
+		return
+	var scrolls: Array = []
+	_find_scrolls(panel, scrolls)
+	for sc: ScrollContainer in scrolls:
+		if not sc.has_meta("full_h"):
+			sc.set_meta("full_h", sc.custom_minimum_size.y)
+		sc.custom_minimum_size.y = float(sc.get_meta("full_h"))
+	if scrolls.is_empty():
+		return
+	var room := get_viewport_rect().size.y - 24.0
+	var need := panel.get_combined_minimum_size().y
+	if need <= room:
+		return
+	scrolls.sort_custom(func(a: ScrollContainer, b: ScrollContainer) -> bool: return a.custom_minimum_size.y > b.custom_minimum_size.y)
+	var over := need - room
+	for sc: ScrollContainer in scrolls:
+		var cut := minf(over, sc.custom_minimum_size.y - 140.0)
+		if cut <= 0.0:
+			continue
+		sc.custom_minimum_size.y -= cut
+		over -= cut
+		if over <= 0.0:
+			break
+
+
+func _find_scrolls(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		if c is ScrollContainer:
+			out.append(c)
+		else:
+			_find_scrolls(c, out)
 
 
 func hide_all() -> void:
@@ -1802,8 +1849,13 @@ func _rebuild_people() -> void:
 func _refresh_people_state() -> void:
 	var net: Node = world.net
 	var v: Node = net.voice
-	var open := Settings.mic_mode == "open"
-	people_mic.text = ("마이크 계속 켜짐 (누르면 %s 누르고 말하기로)" % Controls.key_label("voice")) if open else ("%s 누르고 말하기 (누르면 마이크 계속 켜기)" % Controls.key_label("voice"))
+	match Settings.mic_mode:
+		"open":
+			people_mic.text = "마이크 계속 켜짐 (누르면 마이크 끄기)"
+		"off":
+			people_mic.text = "마이크 꺼짐 (누르면 %s 누르고 말하기)" % Controls.key_label("voice")
+		_:
+			people_mic.text = "%s 누르고 말하기 (누르면 마이크 계속 켜기)" % Controls.key_label("voice")
 	var head := "함께 %d명" % net.names.size()
 	if not v.input_ready():
 		head += " · 이 게임에서 마이크를 쓸 수 없어요"

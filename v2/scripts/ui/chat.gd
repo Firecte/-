@@ -245,6 +245,9 @@ func _draw_voice(y: float) -> void:
 	elif open:
 		label = "마이크 계속 켜짐"
 		col = UiKit.WARM
+	elif Settings.mic_mode == "off":
+		label = "마이크 꺼짐"
+		col = UiKit.DIM
 	if label != "":
 		var w := UiKit.text_width(label, 13) + 54.0
 		UiKit.panel(self, Rect2(x - 8, by - 16, w + 46, 24), Color(0.04, 0.06, 0.08, 0.7), Color(col, 0.5), 6)
