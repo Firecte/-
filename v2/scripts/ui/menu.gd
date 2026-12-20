@@ -1547,7 +1547,7 @@ func showing_shop() -> bool:
 func show_title(has_save: bool) -> void:
 	continue_button.visible = has_save
 	records_label.text = UiKit.keep_items("  ·  ".join(Records.lines()))
-	title_help.text = UiKit.keep_items(Controls.fmt("{move_forward}{move_left}{move_back}{move_right} 이동 · {attack} 쓰기 · {use} 줍기·살피기 · {feed} 등불에 연료 · {craft} 제작 · {map} 지도 · 1~6 도구 · {fullscreen} 전체 화면"))
+	title_help.text = UiKit.keep_items(Controls.fmt("{move_forward}{move_left}{move_back}{move_right} 이동 · {attack} 쓰기 · {use} 줍기·살피기 · {feed} 등불에 연료 · {craft} 제작 · {map} 지도 · 1~9·휠 도구 · {fullscreen} 전체 화면"))
 	_show("title")
 
 
