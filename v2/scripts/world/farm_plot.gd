@@ -14,6 +14,8 @@ var choice := ""
 var _shown_stage := -2
 var _crop_mesh: MeshInstance3D
 var _timer := 0.0
+## 2.17: 방장의 답을 기다리는 중(두 번 누르지 않게)
+var asking := false
 
 
 func _ready() -> void:
@@ -126,23 +128,67 @@ func use() -> bool:
 			s.note("심을 씨앗이 없어요 · 풀·갈대·덤불을 뜯으면 가끔 나와요")
 			return false
 		var pick := _pick(owned)
-		s.spend(Farming.CROPS[pick]["seed"])
+		var seed_id: String = Farming.CROPS[pick]["seed"]
+		if asking:
+			return false
+		s.spend(seed_id)
+		# 2.17: 참가자는 방장에게 묻는다. 동료가 먼저 심었으면 씨앗을 돌려받는다.
+		if _ask():
+			asking = true
+			world.net.request("plant_req", {"at": _at(), "crop": pick}, func(ok: bool, d: Dictionary) -> void:
+				asking = false
+				if ok:
+					_planted(seed_id)
+				else:
+					s.grant({seed_id: 1})
+					s.note("%s · 씨앗을 돌려받았어요" % str(d.get("msg", "심지 못했어요"))))
+			return true
 		plant(pick, s.clock, true)
-		s.note("%s 심었어요 · 다 익으면 거둬요" % Korean.josa(Items.label(Farming.CROPS[pick]["seed"]), "을"))
-		world.tutorial_event("plant")
+		_planted(seed_id)
 		return true
 	if ripe():
-		var got := Farming.harvest(crop, hash([snappedf(global_position.x, 0.1), snappedf(global_position.z, 0.1), int(planted)]))
-		s.grant(got)
-		world.hud.toast(got)
-		world.sound.play_at(world, global_position, "harvest", 0.0, 20.0)
-		Fx.burst(world, global_position + Vector3(0, 0.4, 0), "leaf")
-		s.stats["harvests"] = int(s.stats.get("harvests", 0)) + 1
-		world.tutorial_event("harvest")
+		if asking:
+			return false
+		# 2.17: 참가자는 방장이 거둔 몫을 받는다(둘이 함께 거두면 한 사람만)
+		if _ask():
+			asking = true
+			world.net.request("harvest_req", {"at": _at(), "crop": crop}, func(ok: bool, d: Dictionary) -> void:
+				asking = false
+				if ok:
+					_harvested(Net.clean_items(d.get("got", {})))
+				else:
+					s.note(str(d.get("msg", "거두지 못했어요"))))
+			return true
+		var got := harvest_yield()
 		clear(true)
+		_harvested(got)
 		return true
 	s.note("%s 아직 자라는 중이에요 (%d%%)" % [Korean.josa(Farming.CROPS[crop]["name"], "이"), int(growth() * 100.0)])
 	return false
+
+
+## 이 밭에서 거두는 몫(자리와 심은 때로 정해진다. 방장과 참가자가 같은 값을 얻는다)
+func harvest_yield() -> Dictionary:
+	return Farming.harvest(crop, hash([snappedf(global_position.x, 0.1), snappedf(global_position.z, 0.1), int(planted)]))
+
+
+func _ask() -> bool:
+	return world.net != null and world.net.is_client()
+
+
+func _planted(seed_id: String) -> void:
+	world.state.note("%s 심었어요 · 다 익으면 거둬요" % Korean.josa(Items.label(seed_id), "을"))
+	world.tutorial_event("plant")
+
+
+func _harvested(got: Dictionary) -> void:
+	var s: SurvivalState = world.state
+	s.grant(got)
+	world.hud.toast(got)
+	world.sound.play_at(world, global_position, "harvest", 0.0, 20.0)
+	Fx.burst(world, global_position + Vector3(0, 0.4, 0), "leaf")
+	s.stats["harvests"] = int(s.stats.get("harvests", 0)) + 1
+	world.tutorial_event("harvest")
 
 
 func plant(what: String, at_clock: float, by_me: bool) -> void:

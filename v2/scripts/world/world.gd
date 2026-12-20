@@ -540,8 +540,9 @@ func _on_death() -> void:
 
 
 func respawn() -> void:
-	state.respawn()
-	# 다시 시작하면 다음 날 아침으로 넘어간다. 살아서 맞은 아침이 아니므로 임무로 세지 않는다.
+	# 2.17: 함께할 때는 시계를 넘기지 않는다(방장이 죽어도 모두의 시간이 아침으로 건너뛰지 않게).
+	state.respawn(net == null or not net.is_online())
+	# 혼자일 때 다시 시작하면 다음 날 아침으로 넘어간다. 살아서 맞은 아침이 아니므로 임무로 세지 않는다.
 	dawn_day = maxi(dawn_day, state.day_number())
 	death_shown = false
 	_place_player_at_start()
@@ -976,14 +977,36 @@ func spawn_drops(at: Vector3, items: Dictionary, spread: float, mode: String = "
 func collect_pickup(p: Node) -> void:
 	if not p.can_take():
 		return
-	var got := {p.id: p.amount}
+	var id: String = p.id
+	_pickup_sound(id)
+	# 2.17: 참가자가 함께 보는 물건을 주우면 방장이 먼저 확인한다(둘이 같이 주워 두 배가 되지 않게)
+	if net != null and net.is_client() and p.uid > 0:
+		net.request("pickup_req", {"u": p.uid}, func(ok: bool, d: Dictionary) -> void:
+			if ok:
+				var got2 := Net.clean_items(d.get("got", {}))
+				state.grant(got2)
+				hud.toast(got2)
+				for k in got2:
+					tutorial_event("pickup_" + str(k))
+			else:
+				state.note(str(d.get("msg", "동료가 먼저 주웠어요"))))
+		p.fly_to(player.camera.global_position - Vector3(0, 0.4, 0))
+		return
+	var got := {id: p.amount}
 	state.grant(got)
 	hud.toast(got)
+	if net != null:
+		net.on_pickup_taken(p)
+	p.fly_to(player.camera.global_position - Vector3(0, 0.4, 0))
+	tutorial_event("pickup_" + id)
+
+
+func _pickup_sound(id: String) -> void:
 	var sfx := "pickup"
-	match Items.kind(p.id):
+	match Items.kind(id):
 		"food":
 			sfx = "pick_berry"
-	match p.id:
+	match id:
 		"log":
 			sfx = "pickup_log"
 		"branch":
@@ -993,10 +1016,6 @@ func collect_pickup(p: Node) -> void:
 		"scrap", "bullet":
 			sfx = "pickup_scrap"
 	sound.play(sfx, -4.0, 0.08)
-	if net != null:
-		net.on_pickup_taken(p)
-	p.fly_to(player.camera.global_position - Vector3(0, 0.4, 0))
-	tutorial_event("pickup_" + p.id)
 
 
 func on_animal_killed(a: Node, loot: Dictionary) -> void:

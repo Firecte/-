@@ -44,6 +44,7 @@ func _initialize() -> void:
 	online_rules()
 	rules_2_16()
 	nickname_rules()
+	rules_2_17()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -58,6 +59,7 @@ func _initialize() -> void:
 		await new_game_confirm()
 		await scene_2_14()
 		await scene_2_16()
+		await scene_2_17()
 		# 마지막 월드를 지운 뒤 오디오 스레드가 반복 재생 중인 소리를 놓도록 기다린다.
 		await create_timer(0.15).timeout
 	_clean_files()
@@ -1645,5 +1647,53 @@ func scene_2_16() -> void:
 	await frames(2)
 	var back_house: Node = world.builds.houses()[0]
 	check(world.builds.houses().size() == 1 and back_house.stage == Cabin.STAGES and world.builds.plots().size() == 1 and world.builds.plots()[0].crop == "carrot", "houses and fields are saved")
+	world.queue_free()
+	await frames(3)
+
+
+# ── 2.17 ─────────────────────────────────────────────
+
+func rules_2_17() -> void:
+	var s := SurvivalState.new()
+	s.clock = 700.0
+	s.respawn(false)
+	check(s.clock == 700.0 and not s.dead, "playing together, respawning keeps the shared clock")
+	s.respawn()
+	check(not s.is_night() and s.clock > 700.0, "alone, respawning still skips to the next morning")
+	var items := Net.clean_items({"rock": 3, "nope": 5, "log": -2, "branch": 500})
+	check(items == {"rock": 3, "branch": 99}, "items the host sends are cleaned (unknown, negative and huge counts)")
+	check("reply" in Net.HOST_ONLY and "pickup_take" in Net.HOST_ONLY and "build" in Net.HOST_ONLY, "only the host may send replies, take shared pickups and place builds")
+
+
+func scene_2_17() -> void:
+	var world: Node = await make_world("new", 4242)
+	await frames(5)
+	# 지도: 1536 그림이 빨리 나온다(2.16 동료판 9.6초 → 1초 안)
+	var t0 := Time.get_ticks_msec()
+	var big: Image = world.terrain.map_image(1536)
+	var ms := Time.get_ticks_msec() - t0
+	check(big.get_width() == 1536 and ms < 3000, "the 1536 px map is drawn quickly (%d ms)" % ms)
+	# 집에 갇히지 않기: 벽이 올라가는 자리에 서 있으면 문 앞으로 옮겨진다
+	var s: SurvivalState = world.state
+	var spot := Vector3.INF
+	for r in range(30, 200, 7):
+		for a in 16:
+			var p := Vector3(cos(a * TAU / 16) * r, 0, sin(a * TAU / 16) * r)
+			p.y = world.terrain.height_at(p.x, p.z)
+			if world.builds.site_problem("house", p, 0.0) == "":
+				spot = p
+				break
+		if spot != Vector3.INF:
+			break
+	check(spot != Vector3.INF, "an open meadow for a house (2.17)")
+	var h: Node = world.builds.place("house", spot, 0.0)
+	world.player.global_position = h.global_transform * Vector3(Cabin.HALF - 0.1, 0.6, 0.5)
+	world.builds.set_stage(h, 2)
+	var l: Vector3 = h.global_transform.affine_inverse() * world.player.global_position
+	check(l.z < -Cabin.HALF, "standing where a wall goes up moves you out in front of the door")
+	world.player.global_position = h.global_transform * Vector3(0, 0.6, 0.3)
+	world.builds.set_stage(h, 3)
+	l = h.global_transform.affine_inverse() * world.player.global_position
+	check(absf(l.z - 0.3) < 0.01, "standing inside the room is fine")
 	world.queue_free()
 	await frames(3)

@@ -42,6 +42,12 @@ var joining_ip := ""
 var status := ""
 var transport := ""   # "lan", "online"
 var chat_times := {}   # peer id → 최근 채팅 시각들(방장이 도배를 막는다)
+## 2.17 방장 확인: 참가자가 보낸 요청 번호 → 답을 받으면 부를 함수
+var req_seq := 0
+var pending := {}
+
+## 2.17: 방장만 보내는 사건. 참가자가 보내면 방장은 버리고 다시 보내지도 않는다.
+const HOST_ONLY := ["clock", "fires", "pickup_add", "pickup_take", "build", "house", "plot", "reply"]
 
 
 func _ready() -> void:
@@ -446,13 +452,137 @@ func event(kind: String, data: Dictionary) -> void:
 func ev(kind: String, data: Dictionary) -> void:
 	var from := multiplayer.get_remote_sender_id()
 	if is_host():
-		if not ready_peers.has(from):
+		if not ready_peers.has(from) or kind in HOST_ONLY:
+			return
+		# 2.17: 줍기·거두기·심기·짓기·때리기는 방장이 먼저 확인하고 답한다(둘이 같이 받는 일을 막는다)
+		if kind.ends_with("_req"):
+			_answer(kind, data, from)
 			return
 		# 다른 참가자에게 다시 보낸다
 		for p in ready_peers:
 			if p != from:
 				ev.rpc_id(p, kind, data)
+	elif from != 1:
+		return
 	_apply(kind, data, from)
+
+
+# ── 2.17 방장 확인 ───────────────────────────────────
+
+## 참가자: 방장에게 물어보고, 답이 오면 done(ok, 답)을 부른다.
+func request(kind: String, data: Dictionary, done: Callable) -> void:
+	if not is_client():
+		return
+	req_seq += 1
+	data["r"] = req_seq
+	pending[req_seq] = done
+	ev.rpc_id(1, kind, data)
+
+
+func _reply(to: int, r: int, ok: bool, extra: Dictionary = {}) -> void:
+	var d := {"r": r, "ok": ok}
+	d.merge(extra, true)
+	ev.rpc_id(to, "reply", d)
+
+
+## 방장이 다른 사람(to를 뺀 모두)에게 알린다
+func tell_others(kind: String, data: Dictionary, except: int) -> void:
+	for p in ready_peers:
+		if p != except:
+			ev.rpc_id(p, kind, data)
+
+
+## 참가자 to가 at 가까이에 있나(포즈가 늦게 오는 것을 감안해 넉넉히)
+func _near_peer(to: int, at: Vector3, within: float) -> bool:
+	if not mates.has(to) or not is_instance_valid(mates[to]):
+		return true
+	var a: Node3D = mates[to]
+	var p: Vector3 = a.target if "target" in a else a.global_position
+	return Vector2(p.x - at.x, p.z - at.z).length() < within
+
+
+## 방장: 참가자의 요청에 답한다.
+func _answer(kind: String, d: Dictionary, from: int) -> void:
+	var r := int(d.get("r", 0))
+	match kind:
+		"pickup_req":
+			var u := int(d.get("u", 0))
+			for p in world.pickups.get_children():
+				if p.uid == u and u > 0 and not p.taken:
+					if not _near_peer(from, p.global_position, 14.0):
+						break
+					p.taken = true
+					var got := {str(p.id): int(p.amount)}
+					p.queue_free()
+					tell_others("pickup_take", {"u": u}, -1)
+					_reply(from, r, true, {"got": got})
+					return
+			_reply(from, r, false, {"msg": "동료가 먼저 주웠어요"})
+		"harvest_req":
+			var at := _v3(d.get("at", [0, 0, 0]))
+			var pl: Node = world.builds.near(at, "plot", 0.6)
+			if pl != null and pl.ripe() and pl.crop == str(d.get("crop", "")) and _near_peer(from, at, 12.0):
+				var got2: Dictionary = pl.harvest_yield()
+				pl.clear(true)
+				_reply(from, r, true, {"got": got2, "crop": str(d.get("crop", ""))})
+			else:
+				_reply(from, r, false, {"msg": "동료가 먼저 거뒀어요"})
+		"plant_req":
+			var at2 := _v3(d.get("at", [0, 0, 0]))
+			var crop := str(d.get("crop", ""))
+			var pl2: Node = world.builds.near(at2, "plot", 0.6)
+			if pl2 != null and pl2.crop == "" and Farming.CROPS.has(crop) and _near_peer(from, at2, 12.0):
+				pl2.plant(crop, world.state.clock, true)
+				_reply(from, r, true)
+			else:
+				_reply(from, r, false, {"msg": "동료가 먼저 심었어요"})
+		"house_req":
+			var at3 := _v3(d.get("at", [0, 0, 0]))
+			var next := int(d.get("stage", 0))
+			var h: Node = world.builds.near(at3, "house", 1.0)
+			if h != null and h.stage == next - 1 and next <= Cabin.STAGES and _near_peer(from, at3, 16.0):
+				world.builds.set_stage(h, next)
+				var hp: Vector3 = h.global_position
+				event("house", {"at": [hp.x, hp.y, hp.z], "stage": next})
+				_reply(from, r, true, {"stage": next})
+			else:
+				_reply(from, r, false, {"msg": "동료가 먼저 올렸어요"})
+		"build_req":
+			var kind2 := str(d.get("kind", ""))
+			var at4 := _v3(d.get("at", [0, 0, 0]))
+			var why: String = world.builds.check_remote_build(kind2, at4, float(d.get("yaw", 0.0)), from)
+			if why == "" and not _near_peer(from, at4, 20.0):
+				why = "너무 멀어요"
+			if why != "":
+				_reply(from, r, false, {"msg": why})
+				return
+			world.builds.place(kind2, at4, float(d.get("yaw", 0.0)))
+			_reply(from, r, true, {"kind": kind2})
+		_:
+			_reply(from, r, false, {})
+
+
+## 참가자: 방장의 답
+func _on_reply(d: Dictionary) -> void:
+	var r := int(d.get("r", 0))
+	if not pending.has(r):
+		return
+	var done: Callable = pending[r]
+	pending.erase(r)
+	if done.is_valid():
+		done.call(bool(d.get("ok", false)), d)
+
+
+## 방장이 준 물건 목록을 믿을 만한 값으로 다듬는다
+static func clean_items(raw: Variant) -> Dictionary:
+	var out := {}
+	if raw is Dictionary:
+		for id in raw:
+			if Items.DATA.has(str(id)):
+				var n := clampi(int(raw[id]), 0, 99)
+				if n > 0:
+					out[str(id)] = n
+	return out
 
 
 func _apply(kind: String, d: Dictionary, from: int) -> void:
@@ -484,6 +614,9 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 					if Items.DATA.has(str(id)):
 						items[str(id)] = clampi(int(raw[id]), 0, 20)
 				world.spawn_drops(_v3(d.get("at", [0, 0, 0])), items, clampf(float(d.get("spread", 1.0)), 0.0, 3.0))
+		"reply":
+			if is_client() and from == 1:
+				_on_reply(d)
 		"pickup_add":
 			spawn_remote_pickup(d)
 		"pickup_take":
@@ -613,8 +746,9 @@ func on_pickup_spawned(p: Node) -> void:
 		ev.rpc_id(peer, "pickup_add", d)
 
 
+## 방장이 함께 보는 물건을 주웠다(참가자는 pickup_req로 묻는다)
 func on_pickup_taken(p: Node) -> void:
-	if p.uid > 0:
+	if p.uid > 0 and is_host():
 		event("pickup_take", {"u": p.uid})
 
 
@@ -708,12 +842,12 @@ func _update_mates(_delta: float) -> void:
 	pass
 
 
-## 나침반·지도에 보여 줄 동료 위치
-func mate_positions() -> Array:
+## 나침반·지도에 보여 줄 동료 위치(ignore: 뺄 사람)
+func mate_positions(ignore: int = -1) -> Array:
 	var out := []
 	for id in mates:
 		var a: Node3D = mates[id]
-		if is_instance_valid(a):
+		if is_instance_valid(a) and int(id) != ignore:
 			out.append(a.global_position)
 	return out
 

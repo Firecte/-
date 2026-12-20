@@ -420,7 +420,8 @@ func die(reason: String) -> void:
 
 
 ## 다음 아침, 새 불씨로 다시 시작한다. 도구와 강화, 봉화대는 남는다.
-func respawn() -> void:
+## next_morning: 혼자일 때만 다음 날 아침으로 넘어간다(2.17: 함께할 때는 모두의 시계를 지킨다)
+func respawn(next_morning: bool = true) -> void:
 	dead = false
 	death_reason = ""
 	life = 100.0
@@ -431,7 +432,8 @@ func respawn() -> void:
 	torch_time = 0.0
 	vehicle = ""
 	_reset_inventory()
-	clock = ceil(clock / PERIOD) * PERIOD + START_CLOCK
+	if next_morning:
+		clock = ceil(clock / PERIOD) * PERIOD + START_CLOCK
 	note("새 불씨를 받아 다시 시작합니다")
 
 

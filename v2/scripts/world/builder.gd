@@ -88,8 +88,9 @@ func _update(_delta: float) -> void:
 	ghost_mat.albedo_color = Color(0.35, 1.0, 0.55, 0.35) if why == "" else Color(1.0, 0.35, 0.3, 0.35)
 
 
-## 자리의 문제(빈 글이면 괜찮다). 둘레 땅 높이, 물, 사막, 가까운 다른 것과 나무를 본다.
-func site_problem(kind: String, at: Vector3, turn_yaw: float) -> String:
+## 자리의 문제(빈 글이면 괜찮다). 둘레 땅 높이, 물, 사막, 가까운 다른 것과 나무, 2.17부터 동료가 선 곳도 본다.
+## ignore_peer: 방장이 참가자의 요청을 볼 때 그 참가자(자기 몸은 참가자 쪽에서 이미 봤다)
+func site_problem(kind: String, at: Vector3, turn_yaw: float, ignore_peer: int = -1) -> String:
 	var terrain: TerrainField = world.terrain
 	var r: float = Building.KINDS[kind]["radius"]
 	var half: float = Cabin.HALF if kind == "house" else 0.9
@@ -103,7 +104,35 @@ func site_problem(kind: String, at: Vector3, turn_yaw: float) -> String:
 				water = true
 	if not terrain.inside(at.x, at.z, 40.0):
 		return "지도 가장자리에는 지을 수 없어요"
-	return Building.why_not_site(kind, heights, water, terrain.desert_at(at.x, at.z), blocked(at, r))
+	var why_block := blocked(at, r)
+	if why_block == "" and kind == "house":
+		why_block = mate_in_way(at, ignore_peer)
+	return Building.why_not_site(kind, heights, water, terrain.desert_at(at.x, at.z), why_block)
+
+
+## 2.17: 집터 안(벽이 올라갈 자리)에 동료가 서 있으면 그 까닭. 동료가 벽 속에 갇히지 않게 한다.
+func mate_in_way(at: Vector3, ignore_peer: int = -1) -> String:
+	if world.net == null or not world.net.is_online():
+		return ""
+	for m: Vector3 in world.net.mate_positions(ignore_peer):
+		if _flat(m, at) < Cabin.HALF * 1.42 + 0.8:
+			return "동료가 집터 안에 있어요 · 비켜 달라고 해 주세요"
+	return ""
+
+
+## 2.17 방장: 참가자가 놓겠다는 집·밭을 확인한다(한도, 자리). 빈 글이면 놓아도 된다.
+func check_remote_build(kind: String, at: Vector3, turn_yaw: float, from: int) -> String:
+	if not Building.KINDS.has(kind):
+		return "없는 것입니다"
+	if kind == "house" and houses().size() >= Building.MAX_HOUSES:
+		return "이 숲에는 집이 이미 %d채예요 (함께 쓰는 한도)" % Building.MAX_HOUSES
+	if kind == "plot" and plots().size() >= Building.MAX_PLOTS:
+		return "이 숲에는 밭이 이미 %d칸이에요 (함께 쓰는 한도)" % Building.MAX_PLOTS
+	at.y = world.terrain.height_at(at.x, at.z)
+	var why_site := site_problem(kind, at, turn_yaw, from)
+	if why_site == "" and kind == "house" and _flat(world.player.global_position, at) < Cabin.HALF * 1.42 + 0.8:
+		why_site = "방장이 집터 안에 있어요 · 비켜 달라고 해 주세요"
+	return why_site
 
 
 ## 다른 집·밭·오두막·모닥불·작업대·제단·탈것·봉화대·나무와 겹치면 그 까닭
@@ -143,22 +172,44 @@ func confirm() -> bool:
 		world.sound.play("fail", -8.0)
 		return false
 	var kind := placing
-	Building.spend(world.state, Building.place_cost(kind))
+	var cost := Building.place_cost(kind)
+	Building.spend(world.state, cost)
 	cancel()
+	world.player.hands.grab()
+	# 2.17: 참가자는 방장에게 먼저 묻는다(한도·자리). 안 되면 재료를 돌려받는다.
+	if world.net != null and world.net.is_client():
+		var at := spot
+		world.state.note("방장에게 확인하는 중…")
+		world.net.request("build_req", {"kind": kind, "at": [at.x, at.y, at.z], "yaw": yaw}, func(ok: bool, d: Dictionary) -> void:
+			if ok:
+				_built(kind, at)
+			else:
+				world.state.grant(cost)
+				world.state.note("%s · 재료를 돌려받았어요" % str(d.get("msg", "지을 수 없어요")))
+				world.sound.play("fail", -8.0))
+		return true
+	place(kind, spot, yaw)
+	_built(kind, spot)
+	return true
+
+
+## 방장이나 혼자일 때: 놓고 함께하는 사람에게 알린다
+func place(kind: String, at: Vector3, turn_yaw: float) -> Node:
+	var n: Node = add_house(at, turn_yaw, 1, false) if kind == "house" else add_plot(at, turn_yaw, "", 0.0)
+	if world.net != null:
+		world.net.event("build", {"kind": kind, "at": [at.x, at.y, at.z], "yaw": turn_yaw})
+	return n
+
+
+func _built(kind: String, at: Vector3) -> void:
 	if kind == "house":
-		add_house(spot, yaw, 1, false)
-		world.sound.play_at(world, spot, "build", 0.0, 30.0)
+		world.sound.play_at(world, at, "build", 0.0, 30.0)
 		world.state.note("집터를 놓았어요 · 바라보고 {use}로 벽과 지붕을 올려요")
 	else:
-		add_plot(spot, yaw, "", 0.0)
-		world.sound.play_at(world, spot, "till", 0.0, 25.0)
+		world.sound.play_at(world, at, "till", 0.0, 25.0)
 		world.state.note("밭을 일궜어요 · 바라보고 {use}로 씨앗을 심어요")
-	Fx.burst(world, spot + Vector3(0, 0.3, 0), "dust")
-	world.player.hands.grab()
+	Fx.burst(world, at + Vector3(0, 0.3, 0), "dust")
 	world.tutorial_event("build_" + kind)
-	if world.net != null:
-		world.net.event("build", {"kind": kind, "at": [spot.x, spot.y, spot.z], "yaw": yaw})
-	return true
 
 
 # ── 놓기·올리기 ──────────────────────────────────────
@@ -166,6 +217,8 @@ func confirm() -> bool:
 func add_house(at: Vector3, turn_yaw: float, stage: int, door_open: bool) -> Node:
 	var c := Cabin.house(world, at, turn_yaw, stage)
 	add_child(c)
+	if world.playing:
+		nudge_out(c)
 	if door_open and c.door != null:
 		c.door.open = true
 		c.door.angle = c.door.OPEN_ANGLE
@@ -200,26 +253,64 @@ func raise(house: Node) -> bool:
 	if not lack.is_empty():
 		world.state.note("%s 올리려면 재료가 모자랍니다 · %s" % [Korean.josa(Cabin.STAGE_NAMES[next], "을"), Items.describe(lack)])
 		return false
+	if house.has_meta("asking"):
+		return false
 	Building.spend(world.state, cost)
-	set_stage(house, next)
 	world.player.hands.grab()
-	world.sound.play_at(world, house.global_position, "build", 0.0, 30.0)
-	Fx.burst(world, house.global_position + Vector3(0, 1.2, 0), "dust")
+	var p: Vector3 = house.global_position
+	# 2.17: 참가자는 방장에게 묻는다. 동료가 같은 단계를 먼저 올렸으면 재료를 돌려받는다.
+	if world.net != null and world.net.is_client():
+		house.set_meta("asking", true)
+		world.net.request("house_req", {"at": [p.x, p.y, p.z], "stage": next}, func(ok: bool, d: Dictionary) -> void:
+			if is_instance_valid(house):
+				house.remove_meta("asking")
+			if ok:
+				_raised(house, next)
+			else:
+				world.state.grant(cost)
+				world.state.note("%s · 재료를 돌려받았어요" % str(d.get("msg", "올리지 못했어요")))
+				world.sound.play("fail", -8.0))
+		return true
+	set_stage(house, next)
+	_raised(house, next)
+	if world.net != null:
+		world.net.event("house", {"at": [p.x, p.y, p.z], "stage": next})
+	return true
+
+
+func _raised(house: Node, next: int) -> void:
+	if is_instance_valid(house):
+		world.sound.play_at(world, house.global_position, "build", 0.0, 30.0)
+		Fx.burst(world, house.global_position + Vector3(0, 1.2, 0), "dust")
 	if next >= Cabin.STAGES:
 		world.state.stats["built"] = int(world.state.stats.get("built", 0)) + 1
 		world.state.note("집을 다 지었어요! 문을 닫으면 비와 모래폭풍, 새와 짐승을 피해요")
 		world.tutorial_event("house_done")
 	else:
 		world.state.note("%s 올렸어요 (%d / %d단계)" % [Korean.josa(Cabin.STAGE_NAMES[next], "을"), next, Cabin.STAGES])
-	if world.net != null:
-		var p: Vector3 = house.global_position
-		world.net.event("house", {"at": [p.x, p.y, p.z], "stage": next})
-	return true
 
 
 func set_stage(house: Node, stage: int) -> void:
 	house.stage = clampi(stage, 1, Cabin.STAGES)
 	house.rebuild()
+	nudge_out(house)
+
+
+## 2.17: 내 몸이 새로 올라간 벽·기초에 걸쳤으면 문 앞으로 옮긴다(동료가 지은 집에 갇히지 않게).
+func nudge_out(house: Node) -> void:
+	var pl: Node3D = world.player
+	if pl == null or not is_instance_valid(house) or not house.is_inside_tree():
+		return
+	var l: Vector3 = house.global_transform.affine_inverse() * pl.global_position
+	var edge := maxf(absf(l.x), absf(l.z))
+	var inside: bool = house.stage >= 2 and edge < Cabin.INNER - 0.45
+	if edge > Cabin.HALF + 0.45 or inside:
+		return
+	var out: Vector3 = house.global_transform * Vector3(0, 0, -Cabin.HALF - 1.6)
+	out.y = world.terrain.height_at(out.x, out.z) + 0.3
+	pl.global_position = out
+	if "velocity" in pl:
+		pl.velocity = Vector3.ZERO
 
 
 func near(p: Vector3, group: String, within: float = 1.0) -> Node:

@@ -124,6 +124,10 @@ func host() -> void:
 		await wait(0.1)
 	check(not world.net.ready_peers.is_empty(), "a mate joins")
 	await wait(1.5)
+	# 2.17 방장 확인: 다 익은 밭 하나와 집터 하나를 놓아 둔다(참가자가 거두고 올린다)
+	var plot: Node = world.builds.place("plot", open_spot(world, Vector3(-24, 0, 18), "plot"), 0.0)
+	plot.plant("carrot", world.state.clock - 99999.0, true)
+	world.builds.place("house", open_spot(world, Vector3(36, 0, -28), "house"), 0.0)
 	var late := pick_tree(world, 400)
 	fell(world, late)
 	world.state.ember = 90.0
@@ -164,7 +168,41 @@ func host() -> void:
 		if p.id == "rock" and p.uid > 0 and not p.taken:
 			picked = false
 	check(picked, "a pickup taken by the mate disappears here")
+	# 2.17: 동료가 선 자리에는 집터를 놓지 못한다
+	check(world.builds.mate_in_way(mate.global_position) != "" and world.builds.mate_in_way(mate.global_position + Vector3(30, 0, 0)) == "", "a house site on top of the mate is refused")
+	# 2.17: 동료가 집을 올리면 집을 한도까지 채운다(참가자의 집터가 거절되고 재료를 돌려받는지 본다)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 20000 and world.builds.houses()[0].stage < 2:
+		await wait(0.1)
+	check(world.builds.houses()[0].stage == 2, "the mate raised the walls of the house (the host said yes)")
+	var plots_left: Array = world.builds.plots()
+	check(plots_left.size() == 1 and plots_left[0].crop == "", "the mate harvested the plot, and it is empty here too")
+	var k := 0
+	while world.builds.houses().size() < Building.MAX_HOUSES:
+		world.builds.place("house", Vector3(-300 + k * 14, 0, -300), 0.0)
+		k += 1
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 25000 and not _heard(world, MATE_NAME, "한도 확인"):
+		await wait(0.1)
+	check(_heard(world, MATE_NAME, "한도 확인"), "the mate finished the limit check")
+	check(world.builds.houses().size() == Building.MAX_HOUSES, "no house beyond the shared limit appears")
+	# 2.17: 함께할 때 방장이 다시 시작해도 모두의 시계는 그대로
+	var before: float = world.state.clock
+	world.respawn()
+	check(absf(world.state.clock - before) < 1.0, "the host respawning does not skip everyone's clock to morning")
 	await wait(4.0)
+
+
+## 2.17: start 가까이에서 지을 수 있는 자리(양쪽이 따로 찾지 않는다. 방장이 놓고 알린다)
+func open_spot(world: Node, start: Vector3, kind: String) -> Vector3:
+	for ring in 40:
+		for k in 12:
+			var a := k * TAU / 12.0
+			var p := start + Vector3(cos(a), 0, sin(a)) * ring * 3.0
+			p.y = world.terrain.height_at(p.x, p.z)
+			if world.builds.site_problem(kind, p, 0.0) == "":
+				return p
+	return Vector3(start.x, world.terrain.height_at(start.x, start.z), start.z)
 
 
 ## 채팅 줄 가운데 who(빈 글이면 알림 줄)가 text를 말한 줄이 있나
@@ -266,11 +304,18 @@ func client() -> void:
 			break
 	world.scatter.take(gid)
 	world.net.event("take", {"gid": gid})
+	var rock_uid := 0
 	for p in world.pickups.get_children():
 		if p.id == "rock" and p.uid > 0:
 			p.age = 1.0
+			rock_uid = p.uid
 			world.collect_pickup(p)
-	check(world.state.count("rock") >= 2, "pick up a shared rock")
+	t0 = Time.get_ticks_msec()
+	while world.state.count("rock") < 2 and Time.get_ticks_msec() - t0 < 8000:
+		await wait(0.05)
+	check(world.state.count("rock") >= 2, "pick up a shared rock (the host says yes)")
+	var again := await ask(world, "pickup_req", {"u": rock_uid})
+	check(again.get("ok", true) == false and world.state.count("rock") == 2, "the same pickup cannot be taken twice")
 	# 호스트가 하는 일을 기다린다
 	t0 = Time.get_ticks_msec()
 	var late := -1
@@ -298,4 +343,87 @@ func client() -> void:
 	check(_heard(world, HOST_NAME, "반가워요 " + MATE_NAME), "the host's reply arrives with the host's nickname")
 	# 남의 이름(방장 번호)으로 말해 보기: 방장이 보낸 사람 이름을 붙인다
 	world.net.chat_msg.rpc_id(1, 1, "가짜")
+	await wait(1.0)
+	await client_2_17(world)
 	await wait(3.0)
+
+
+## 참가자: 방장에게 묻고 답을 기다린다
+func ask(world: Node, kind: String, data: Dictionary) -> Dictionary:
+	var res := {}
+	world.net.request(kind, data, func(ok: bool, d: Dictionary) -> void:
+		res.merge(d, true)
+		res["ok"] = ok)
+	var t0 := Time.get_ticks_msec()
+	while not res.has("ok") and Time.get_ticks_msec() - t0 < 8000:
+		await wait(0.05)
+	return res
+
+
+## 2.17 방장 확인: 거두기·집 올리기·한도
+func client_2_17(world: Node) -> void:
+	var s: SurvivalState = world.state
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and (world.builds.plots().is_empty() or world.builds.houses().is_empty()):
+		await wait(0.1)
+	check(world.builds.plots().size() == 1 and world.builds.houses().size() == 1, "the host's plot and house site arrive")
+	if world.builds.plots().is_empty() or world.builds.houses().is_empty():
+		return
+	var plot: Node = world.builds.plots()[0]
+	check(plot.ripe(), "the host's carrots are ripe here too")
+	world.player.global_position = plot.global_position + Vector3(0, 0.5, 2.0)
+	await wait(0.4)
+	var carrots := s.count("carrot")
+	plot.use()
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and (s.count("carrot") == carrots or plot.crop != ""):
+		await wait(0.05)
+	check(s.count("carrot") > carrots and plot.crop == "", "harvest the host's plot (the host says yes)")
+	var twice := await ask(world, "harvest_req", {"at": plot._at(), "crop": "carrot"})
+	check(twice.get("ok", true) == false, "the same plot cannot be harvested twice")
+	# 집 올리기
+	var h: Node = world.builds.houses()[0]
+	world.player.global_position = h.global_transform * Vector3(0, 0.5, -Cabin.HALF - 2.5)
+	await wait(0.4)
+	s.inventory["log"] = 6
+	s.inventory["branch"] = 10
+	check(world.builds.raise(h), "ask to raise the walls")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and h.stage < 2:
+		await wait(0.05)
+	check(h.stage == 2 and s.count("log") == 0, "the walls go up and the logs are used")
+	# 내 화면이 한 단계 늦었다고 치고 다시 올려 본다: 방장이 거절하고 재료를 돌려준다
+	h.stage = 1
+	s.inventory["log"] = 6
+	s.inventory["branch"] = 10
+	world.builds.raise(h)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and h.has_meta("asking"):
+		await wait(0.05)
+	check(s.count("log") == 6 and s.count("branch") == 10, "raising a stage a mate already raised gives the materials back")
+	h.stage = 2
+	# 한도: 방장이 집을 6채로 채우면 내 집터는 거절되고 돌을 돌려받는다
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and world.builds.houses().size() < Building.MAX_HOUSES:
+		await wait(0.1)
+	check(world.builds.houses().size() == Building.MAX_HOUSES, "the host's houses fill the shared limit")
+	var spot := Vector3.ZERO
+	for ring in range(4, 60):
+		var p := Vector3(140 - ring * 3.0, 0, 120)
+		p.y = world.terrain.height_at(p.x, p.z)
+		if world.builds.site_problem("house", p, 0.0) == "":
+			spot = p
+			break
+	check(spot != Vector3.ZERO, "find an open place for a house")
+	world.player.rotation.y = 0.0
+	world.player.global_position = spot + Vector3(0, 0.5, Building.KINDS["house"]["ahead"])
+	await wait(0.4)
+	s.inventory["rock"] = 8
+	world.builds.placing = "house"
+	world.builds.yaw = 0.0
+	check(world.builds.confirm(), "ask the host to place a house")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and s.count("rock") < 8:
+		await wait(0.05)
+	check(s.count("rock") == 8 and world.builds.houses().size() == Building.MAX_HOUSES, "over the host's limit the house is refused and the stones come back")
+	world.chat.send_text("한도 확인")
