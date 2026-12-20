@@ -71,3 +71,11 @@
 - 사막 오두막과 지은 집은 같은 `world/cabin.gd`(단계 `stage`, 문 `hut_door.gd`)를 쓴다. 짓기 규칙은 `core/building.gd`, 농사 규칙은 `core/farming.gd`(심은 시각으로 자람), 놓기·저장은 `world/builder.gd`(`world.builds`), 밭은 `farm_plot.gd`(충돌 층 8, 플레이어 광선은 1|8). 저장 키 `builds`, LAN 사건 `build`·`house`·`door`·`plot`.
 - 닉네임은 `Settings.nickname`과 `core/nickname.gd`, 채팅 화면은 `ui/chat.gd`(`world.chat`, 키 액션 `chat`). `net.gd`의 `roster`(방장이 이름을 다듬어 돌림)와 `chat_msg`(방장이 보낸 사람 번호로 이름을 붙임)를 바꾸면 LAN·온라인 검사를 함께 돌린다.
 - 새 소리는 `make_audio.py`의 `sfx216`(따로 씨앗을 둔 난수)으로 만들어 예전 소리가 바뀌지 않는다. 검증 기록은 [2.16 검증](docs/2.16-QA.ko.md).
+
+## 2.17 (feature/2.17-godot)
+
+- 동료의 `improvement/desert-map-clarity`(5477c7e) 위에 음성 대화, 서로 공격, 사람 표시, 함께하기 방장 확인, 짐승 동기화, 집 살림·보관 상자·밭 울타리를 더한 PC판이다. 동료·Codex 브랜치에는 직접 커밋하지 않는다.
+- 함께하기에서 보상·자리를 나누는 일은 방장이 정한다: 참가자는 `net.request("*_req", 자료, 답 함수)`로 묻고 방장의 `_answer`가 `_reply`로 답한다. 방장만 보내는 사건은 `Net.HOST_ONLY`에 넣는다(참가자가 보내면 버림). 새 공유 동작을 더할 때도 이 흐름을 쓰고 `tests/lan_test.gd`에 양쪽 검사를 더한다.
+- 짐승은 방장만 움직인다(`net._send_herd` → `herd`, 참가자 짐승은 `puppet`). 사람을 칠 때는 `world.strike_player(peer, …)`, 맞힐 때는 `world.hit_animal`.
+- 서로 공격 규칙은 `core/pvp.gd`(값과 판정), 방장 확인은 `net.host_hit`. 음성은 `core/adpcm.gd`·`core/voice_rules.gd`(규칙)와 `net/voice.gd`(마이크·재생), 키 액션 `voice`·`mic_toggle`·`people`. 이 환경엔 마이크가 없어 실제 소리는 사람이 확인해야 한다.
+- 화덕은 `campfire.gd`의 `hearth`(집 `builds`에 연료로 저장, `world.fires` 저장에서는 뺌), 침대는 `world/bed.gd`(`state.home` → `world.respawn`), 상자는 `world/chest.gd`와 메뉴 `chest` 화면, 비 자람·토끼는 `Farming.rain_between`·`builder._pests`. 2.17 장면만 빨리 돌리려면 `run_tests.gd -- 217`. 검증 기록은 [2.17 검증](docs/2.17-QA.ko.md).
