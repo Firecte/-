@@ -19,6 +19,8 @@ var lamp_core: MeshInstance3D
 var tag: Label3D
 var last_pos := Vector3.ZERO
 var lamp_pos := Vector3(-0.3, 0.72, -0.05)
+## 2.17 맞았을 때 잠깐 움찔(내 화면에서 맞힌 것을 보여 준다)
+var flinch_t := 0.0
 
 
 func _ready() -> void:
@@ -86,6 +88,11 @@ func describe() -> String:
 	return mate_name
 
 
+## 2.17: 내가 맞혔을 때
+func flinch() -> void:
+	flinch_t = 0.3
+
+
 func _process(delta: float) -> void:
 	t += delta
 	if not placed and target != Vector3.ZERO:
@@ -106,6 +113,12 @@ func _process(delta: float) -> void:
 		body.rotation.x = lerpf(body.rotation.x, -PI * 0.5, minf(1.0, delta * 3.0))
 	else:
 		body.rotation.x = lerpf(body.rotation.x, 0.0, minf(1.0, delta * 5.0))
+	if flinch_t > 0.0:
+		flinch_t = maxf(0.0, flinch_t - delta)
+		body.rotation.x += sin(flinch_t * 30.0) * 0.12
+		tag.modulate = Color(1.0, 0.86, 0.62).lerp(Color(1.0, 0.3, 0.25), flinch_t / 0.3)
+	elif tag.modulate != Color(1.0, 0.86, 0.62):
+		tag.modulate = Color(1.0, 0.86, 0.62)
 	var e := clampf(ember / 100.0, 0.0, 1.0)
 	lamp.light_energy = (0.3 + 1.4 * e) * (1.0 + 0.05 * sin(t * 11.0))
 	lamp.omni_range = 3.0 + 6.0 * e

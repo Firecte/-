@@ -186,6 +186,38 @@ func host() -> void:
 		await wait(0.1)
 	check(_heard(world, MATE_NAME, "한도 확인"), "the mate finished the limit check")
 	check(world.builds.houses().size() == Building.MAX_HOUSES, "no house beyond the shared limit appears")
+	# 2.17 서로 공격: 동료가 창으로 두 번 빠르게 찌르면 한 번만 들어간다
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and not _heard(world, MATE_NAME, "때렸어요"):
+		await wait(0.05)
+	check(int(world.net.last_hurt.get("d", 0)) == Pvp.damage("spear") and int(world.net.last_hurt.get("by", 0)) == mid, "a mate's spear thrust hurts the host by %d" % Pvp.damage("spear"))
+	check(world.state.life > 100.0 - Pvp.damage("spear") * 2 + 1 and world.state.life < 100.0 - Pvp.damage("spear") + 1, "only one of two quick thrusts counts (life %.0f)" % world.state.life)
+	world.net.set_pvp(false)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and not _heard(world, MATE_NAME, "꺼짐 확인"):
+		await wait(0.05)
+	check(_heard(world, MATE_NAME, "꺼짐 확인"), "the mate saw fighting turned off")
+	world.net.set_pvp(true)
+	var shots := 0
+	t0 = Time.get_ticks_msec()
+	while shots < 3 and Time.get_ticks_msec() - t0 < 6000:
+		if world.net.host_hit(1, mid, "gun") == "":
+			shots += 1
+		await wait(0.6)
+	check(shots == 3, "three musket shots (35 each) land on the mate")
+	var down_line := "%s님이 %s님을 쓰러뜨렸습니다" % [HOST_NAME, MATE_NAME]
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and not (_heard(world, "", down_line) and is_instance_valid(mate) and mate.dead):
+		await wait(0.05)
+	check(_heard(world, "", down_line), "the knock-out notice reaches the host's chat")
+	var again_hit: String = world.net.host_hit(1, mid, "gun")
+	check(again_hit.contains("쓰러졌"), "a knocked-out mate cannot be hit again (%s, dead %s)" % [again_hit, str(is_instance_valid(mate) and mate.dead)])
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and not _heard(world, MATE_NAME, "다시 시작"):
+		await wait(0.05)
+	await wait(0.3)
+	var guard_hit: String = world.net.host_hit(1, mid, "gun")
+	check(guard_hit.contains("보호"), "a mate who just respawned is protected for a while (%s)" % guard_hit)
 	# 2.17: 함께할 때 방장이 다시 시작해도 모두의 시계는 그대로
 	var before: float = world.state.clock
 	world.respawn()
@@ -348,6 +380,13 @@ func client() -> void:
 	await wait(3.0)
 
 
+## 채팅 보내기(채팅은 연달아 보내지 못하므로 잠깐 기다렸다가)
+func say(world: Node, text: String) -> void:
+	var t0 := Time.get_ticks_msec()
+	while not world.chat.send_text(text) and Time.get_ticks_msec() - t0 < 5000:
+		await wait(0.1)
+
+
 ## 참가자: 방장에게 묻고 답을 기다린다
 func ask(world: Node, kind: String, data: Dictionary) -> Dictionary:
 	var res := {}
@@ -426,4 +465,34 @@ func client_2_17(world: Node) -> void:
 	while Time.get_ticks_msec() - t0 < 8000 and s.count("rock") < 8:
 		await wait(0.05)
 	check(s.count("rock") == 8 and world.builds.houses().size() == Building.MAX_HOUSES, "over the host's limit the house is refused and the stones come back")
-	world.chat.send_text("한도 확인")
+	await say(world, "한도 확인")
+	# 2.17 서로 공격
+	var host_mate: Node3D = world.net.mates[1]
+	world.player.global_position = host_mate.global_position + Vector3(1.2, 0.3, 0)
+	await wait(0.6)
+	check(world.net.pvp, "fighting is on by default and the host's setting arrives")
+	var hit1 := await ask(world, "hit_req", {"to": 1, "w": "spear"})
+	var hit2 := await ask(world, "hit_req", {"to": 1, "w": "spear"})
+	check(hit1.get("ok", false) == true, "a spear thrust at the host lands (the host checks reach and timing)")
+	check(hit2.get("ok", true) == false and str(hit2.get("msg", "")).contains("빨라요"), "hitting again too fast is refused")
+	await say(world, "때렸어요")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and world.net.pvp:
+		await wait(0.05)
+	check(not world.net.pvp and _heard(world, "", "서로 공격: 꺼짐"), "the host turns fighting off and everyone sees it")
+	var hit3 := await ask(world, "hit_req", {"to": 1, "w": "spear"})
+	check(hit3.get("ok", true) == false and str(hit3.get("msg", "")).contains("꺼져"), "with fighting off a hit does nothing")
+	s.inventory["rock"] = 8
+	s.life = 100.0
+	s.warmth = 100.0
+	await say(world, "꺼짐 확인")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 20000 and not s.dead:
+		await wait(0.05)
+	check(s.dead and s.death_reason.contains(HOST_NAME), "the host's musket knocks me out (%s)" % s.death_reason)
+	check(s.count("rock") == 0, "falling to a mate is a normal death: the bag is lost")
+	check(_heard(world, "", "%s님이 %s님을 쓰러뜨렸습니다" % [HOST_NAME, MATE_NAME]), "the knock-out shows in my chat")
+	await wait(2.0)
+	world.respawn()
+	check(not s.dead and world.net.protect_left() > 8.0, "after respawning I am protected for 10 seconds")
+	await say(world, "다시 시작")

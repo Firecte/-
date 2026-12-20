@@ -154,7 +154,12 @@ func _draw_clock(s: SurvivalState, view: Vector2) -> void:
 				lan = ("온라인 방 %s · 동료 %d명" % [code, world.net.mate_count()]) if code != "" else "온라인 방 여는 중…"
 			else:
 				lan = "온라인 참가 중 · 동료의 숲"
+		# 2.17: 서로 공격 켜짐/꺼짐(방장 설정)과 다시 시작한 뒤 남은 보호
+		lan += " · 서로 공격 " + ("켜짐" if world.net.pvp else "꺼짐")
 		UiKit.text(self, lan, Vector2(r.position.x + 8, r.end.y + 18), 12, UiKit.WARM)
+		var guard: float = world.net.protect_left()
+		if guard > 0.0 and world.net.pvp:
+			UiKit.text(self, "보호 중 %d초 · 동료에게 맞지 않아요" % ceili(guard), Vector2(r.position.x + 8, r.end.y + 34), 12, UiKit.COLD)
 
 
 # ── 나침반: 야영지, 봉화대, 가까운 모닥불, 고친 탈것 ──

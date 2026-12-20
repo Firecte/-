@@ -552,6 +552,8 @@ func respawn() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	sound.play("ignite", -4.0)
 	player.select("hand")
+	if net != null:
+		net.on_respawn()
 
 
 func _on_ending() -> void:

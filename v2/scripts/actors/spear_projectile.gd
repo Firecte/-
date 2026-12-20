@@ -44,6 +44,17 @@ func _physics_process(delta: float) -> void:
 			world.sound.play_at(world, to, "spear_hit", 2.0, 30.0)
 			_land(to, false)
 			return
+	# 2.17 서로 공격: 던진 창이 동료에게 꽂힌다(방장이 확인)
+	var net: Node = world.net
+	if net != null and net.is_online() and net.pvp:
+		for id in net.mates:
+			var mate: Node3D = net.mates[id]
+			if is_instance_valid(mate) and not mate.dead and not mate.riding and Pvp.point_in_body(to, mate.global_position):
+				mate.flinch()
+				world.sound.play_at(world, to, "spear_hit", 2.0, 30.0)
+				net.try_hit(int(id), "spear_throw")
+				_land(to, false)
+				return
 	for f in get_tree().get_nodes_in_group("flock"):
 		var i: int = f.hit_sphere(to, 0.25)
 		if i >= 0:

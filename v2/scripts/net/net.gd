@@ -47,7 +47,16 @@ var req_seq := 0
 var pending := {}
 
 ## 2.17: 방장만 보내는 사건. 참가자가 보내면 방장은 버리고 다시 보내지도 않는다.
-const HOST_ONLY := ["clock", "fires", "pickup_add", "pickup_take", "build", "house", "plot", "reply"]
+const HOST_ONLY := ["clock", "fires", "pickup_add", "pickup_take", "build", "house", "plot", "reply", "pvp", "hurt"]
+
+## 2.17 서로 공격: 방장의 설정(모두에게 간다), 방장이 재는 보호 끝 시각과 지난번에 맞힌 시각(ms)
+var pvp := true
+var protect_until := {}
+var hit_times := {}
+## 내 보호가 끝나는 시각(ms, 내 화면에 보여 준다)
+var my_protect_until := 0
+## 마지막으로 맞은 일 {"by", "d", "w"} (화면·검사용)
+var last_hurt := {}
 
 
 func _ready() -> void:
@@ -93,6 +102,9 @@ func shutdown() -> void:
 	if has_room():
 		_room.close()
 	transport = ""
+	protect_until.clear()
+	hit_times.clear()
+	pending.clear()
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -160,6 +172,7 @@ func start_host() -> bool:
 	role = "host"
 	transport = "lan"
 	names = {1: my_name()}
+	pvp = Settings.pvp
 	status = "LAN에 열림 · 주소 " + ", ".join(local_addresses())
 	world.state.note("숲을 LAN에 열었습니다 · 동료는 %s 로 들어와요" % local_addresses()[0])
 	return true
@@ -205,6 +218,7 @@ func start_host_online() -> bool:
 	role = "host"
 	transport = "online"
 	names = {1: my_name()}
+	pvp = Settings.pvp
 	status = "온라인 방을 여는 중…"
 	if world.playing:
 		world.state.note(status)
@@ -331,6 +345,7 @@ func ready_to_play() -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not ready_peers.has(id):
 		ready_peers.append(id)
+	protect_until[id] = Time.get_ticks_msec() + int(Pvp.PROTECT * 1000.0)
 	snapshot.rpc_id(id, _world_snapshot())
 	world.state.note("%s님이 숲에 들어왔습니다" % names.get(id, "동료"))
 	_chat_system("%s님이 숲에 들어왔습니다" % names.get(id, "동료"))
@@ -349,6 +364,7 @@ func _world_snapshot() -> Dictionary:
 	d["clock"] = world.state.clock
 	d["beacons_lit"] = world.state.beacons_lit
 	d["names"] = names.duplicate()
+	d["pvp"] = pvp
 	d["host_pos"] = [world.player.global_position.x, world.player.global_position.z]
 	var ps := []
 	for p in world.pickups.get_children():
@@ -428,6 +444,8 @@ func snapshot(d: Dictionary) -> void:
 	world.state.clock = float(d.get("clock", world.state.clock))
 	world.state.beacons_lit = clampi(int(d.get("beacons_lit", 0)), 0, SurvivalState.BEACON_COUNT)
 	_take_names(d.get("names", {}))
+	pvp = bool(d.get("pvp", true))
+	my_protect_until = Time.get_ticks_msec() + int(Pvp.PROTECT * 1000.0)
 	var hp: Array = d.get("host_pos", [0.0, 3.0])
 	var at := Vector3(float(hp[0]) + 2.0, 0, float(hp[1]) + 2.0)
 	world.loading.visible = false
@@ -435,6 +453,7 @@ func snapshot(d: Dictionary) -> void:
 	world.player.global_position = Vector3(at.x, world.terrain.height_at(at.x, at.z) + 0.5, at.z)
 	world.state.note("동료의 숲에 들어왔습니다 · 불씨와 가방은 각자 따로예요")
 	_chat_system("%s 들어왔어요 · %s 채팅" % [Korean.josa(my_name(), "으로"), Korean.josa(Controls.key_label("chat"), "으로")])
+	_chat_system(pvp_line())
 
 
 # ── 사건 주고받기 ────────────────────────────────────
@@ -458,7 +477,8 @@ func ev(kind: String, data: Dictionary) -> void:
 		if kind.ends_with("_req"):
 			_answer(kind, data, from)
 			return
-		# 다른 참가자에게 다시 보낸다
+		# 다른 참가자에게 다시 보낸다(2.17: 보낸 사람 번호 _by를 방장이 붙인다)
+		data["_by"] = from
 		for p in ready_peers:
 			if p != from:
 				ev.rpc_id(p, kind, data)
@@ -547,6 +567,9 @@ func _answer(kind: String, d: Dictionary, from: int) -> void:
 				_reply(from, r, true, {"stage": next})
 			else:
 				_reply(from, r, false, {"msg": "동료가 먼저 올렸어요"})
+		"hit_req":
+			var why_hit := host_hit(from, int(d.get("to", 0)), str(d.get("w", "")))
+			_reply(from, r, why_hit == "", {"msg": why_hit})
 		"build_req":
 			var kind2 := str(d.get("kind", ""))
 			var at4 := _v3(d.get("at", [0, 0, 0]))
@@ -617,6 +640,22 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 		"reply":
 			if is_client() and from == 1:
 				_on_reply(d)
+		# 2.17 서로 공격
+		"pvp":
+			if is_client() and from == 1:
+				pvp = bool(d.get("on", true))
+				_chat_system(pvp_line())
+				world.state.note(pvp_line())
+		"hurt":
+			if is_client() and from == 1:
+				hurt_me(int(d.get("by", 0)), clampi(int(d.get("d", 0)), 0, 100), str(d.get("w", "hand")), _v3(d.get("at", [0, 0, 0])))
+		"respawned":
+			if is_host():
+				protect_until[from] = Time.get_ticks_msec() + int(Pvp.PROTECT * 1000.0)
+		"downed":
+			var victim := int(d.get("_by", from)) if from == 1 and d.has("_by") else from
+			var by := int(d.get("by", 0))
+			_chat_system("%s님이 %s님을 쓰러뜨렸습니다" % [_name_of(by), _name_of(victim)])
 		"pickup_add":
 			spawn_remote_pickup(d)
 		"pickup_take":
@@ -957,3 +996,112 @@ func _chat_allowed(id: int) -> bool:
 func _chat_system(text: String) -> void:
 	if world != null and world.chat != null:
 		world.chat.system(text)
+
+
+# ── 2.17 서로 공격 ───────────────────────────────────
+
+func pvp_line() -> String:
+	return "서로 공격: 켜짐 · 동료를 때리면 생명이 줄어요" if pvp else "서로 공격: 꺼짐 · 동료를 때려도 다치지 않아요"
+
+
+## 방장: 켜고 끈다(모두에게 알린다)
+func set_pvp(on: bool) -> void:
+	pvp = on
+	Settings.pvp = on
+	Settings.save_settings()
+	if is_host():
+		event("pvp", {"on": on})
+		_chat_system(pvp_line())
+
+
+func _name_of(id: int) -> String:
+	if is_online() and id == multiplayer.get_unique_id():
+		return my_name()
+	return str(names.get(id, "방장" if id == 1 else "동료"))
+
+
+func _pos_of(id: int) -> Vector3:
+	if id == 1 and is_host():
+		return world.player.global_position
+	if mates.has(id) and is_instance_valid(mates[id]):
+		return mates[id].target
+	return Vector3(INF, INF, INF)
+
+
+func _dead_of(id: int) -> bool:
+	if id == 1 and is_host():
+		return world.state.dead
+	if mates.has(id) and is_instance_valid(mates[id]):
+		return mates[id].dead
+	return true
+
+
+## 내 화면에서 동료 target을 무기 w로 맞혔다. 방장이 확인하면 맞은 사람에게 간다.
+func try_hit(target: int, w: String) -> void:
+	if not is_online():
+		return
+	if is_host():
+		_hit_answer(host_hit(1, target, w))
+	elif is_client():
+		request("hit_req", {"to": target, "w": w}, func(ok: bool, d: Dictionary) -> void:
+			_hit_answer("" if ok else str(d.get("msg", ""))))
+
+
+func _hit_answer(why: String) -> void:
+	if why != "" and why != "너무 빨라요":
+		world.state.note(why)
+
+
+## 방장: 공격자 attacker가 target을 w로 맞혔다고 한다. 빈 글이면 맞은 것으로 쳤다.
+func host_hit(attacker: int, target: int, w: String) -> String:
+	if not is_host() or target == attacker or not (target == 1 or ready_peers.has(target)):
+		return "맞힐 수 없어요"
+	var now := Time.get_ticks_msec()
+	var apos := _pos_of(attacker)
+	var tpos := _pos_of(target)
+	var gap := float(now - int(hit_times.get(attacker, -1000000))) / 1000.0
+	var left := maxf(0.0, float(int(protect_until.get(target, 0)) - now) / 1000.0)
+	var why := Pvp.why_not(pvp, w, apos.distance_to(tpos), gap, _dead_of(target), left, _name_of(target))
+	if why != "":
+		return why
+	hit_times[attacker] = now
+	# 먼저 때리면 내 보호는 끝난다
+	protect_until.erase(attacker)
+	var dmg := Pvp.damage(w)
+	if target == 1:
+		hurt_me(attacker, dmg, w, apos)
+	else:
+		ev.rpc_id(target, "hurt", {"by": attacker, "d": dmg, "w": w, "at": v3a(apos)})
+	return ""
+
+
+## 내가 동료에게 맞았다
+func hurt_me(by: int, dmg: int, w: String, from_pos: Vector3) -> void:
+	var s: SurvivalState = world.state
+	if s.dead or dmg <= 0:
+		return
+	var who := _name_of(by)
+	last_hurt = {"by": by, "d": dmg, "w": w}
+	world.player_struck(from_pos, float(dmg), Pvp.down_reason(who), 0.45)
+	s.note(Pvp.hurt_note(who, dmg, w))
+	if s.dead:
+		_chat_system("%s님이 %s님을 쓰러뜨렸습니다" % [who, my_name()])
+		event("downed", {"by": by})
+
+
+## 다시 시작하면 잠깐 보호된다(world.respawn이 부른다)
+func on_respawn() -> void:
+	if not is_online():
+		return
+	my_protect_until = Time.get_ticks_msec() + int(Pvp.PROTECT * 1000.0)
+	if is_host():
+		protect_until[1] = my_protect_until
+	else:
+		event("respawned", {})
+	if pvp:
+		world.state.note("%d초 동안 동료에게 맞지 않아요" % int(Pvp.PROTECT))
+
+
+## 내 보호가 남은 초(없으면 0)
+func protect_left() -> float:
+	return maxf(0.0, float(my_protect_until - Time.get_ticks_msec()) / 1000.0)

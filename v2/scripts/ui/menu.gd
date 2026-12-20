@@ -27,6 +27,8 @@ var pause_net: Label
 var pause_host: Button
 var pause_host_online: Button
 var pause_copy: Button
+## 2.17 방장: 서로 공격 켜고 끄기
+var pause_pvp: Button
 var lan_code: LineEdit
 var confirm_text: Label
 var confirm_yes: Callable
@@ -596,6 +598,9 @@ func _build_pause() -> void:
 			world.net.start_host()
 			show_pause()))
 	pause_net = _label(box, "", 14, UiKit.WARM)
+	pause_pvp = _button(box, "", func():
+		world.net.set_pvp(not world.net.pvp if world.net.is_online() else not Settings.pvp)
+		_refresh_pause_net())
 	pause_copy = _button(box, "방 코드 복사", func():
 		var c: String = world.net.room_code()
 		if c != "":
@@ -1295,6 +1300,9 @@ func _refresh_pause_net() -> void:
 	pause_host.visible = not net.is_online()
 	pause_host_online.visible = not net.is_online()
 	pause_copy.visible = net.is_host() and net.room_code() != ""
+	pause_pvp.visible = not net.is_client()
+	var pvp_on: bool = net.pvp if net.is_online() else Settings.pvp
+	pause_pvp.text = "서로 공격: %s  (누르면 %s)" % ["켜짐" if pvp_on else "꺼짐", "끔" if pvp_on else "켬"]
 	if net.is_host() and net.is_online_room():
 		var c: String = net.room_code()
 		if c == "":

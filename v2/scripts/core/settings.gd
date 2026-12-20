@@ -31,6 +31,18 @@ static var character := "dodam"
 ## 2.16 함께하기 닉네임(처음 함께하기에 들어갈 때 정한다. 빈 글이면 아직 안 정함)
 static var nickname := ""
 static var binds := {}
+## 2.17 방장이 연 숲에서 서로 공격하기(방장의 설정이 모두에게 간다)
+static var pvp := true
+## 2.17 글자·창 크기 배율(1.0 ~ 1.5)
+static var ui_scale := 1.0
+## 2.17 음성: "ptt"(누르고 말하기) 또는 "open"(마이크 계속 켜기)
+static var mic_mode := "ptt"
+static var voice_volume := 1.0
+## 가까운 사람 목소리가 더 크게(끄면 모두 같은 크기)
+static var voice_near := true
+## 사람별 음량(닉네임 → 0 ~ 2)과 음소거(닉네임 → true)
+static var voice_people := {}
+static var voice_muted := {}
 
 
 static func load_settings() -> void:
@@ -60,6 +72,22 @@ static func load_settings() -> void:
 	show_minimap = bool(cfg.get_value("game", "show_minimap", true))
 	character = Characters.valid(str(cfg.get_value("game", "character", "dodam")))
 	nickname = Nickname.clean(str(cfg.get_value("game", "nickname", "")))
+	pvp = bool(cfg.get_value("game", "pvp", true))
+	ui_scale = clampf(float(cfg.get_value("video", "ui_scale", 1.0)), 1.0, 1.5)
+	mic_mode = "open" if str(cfg.get_value("voice", "mic_mode", "ptt")) == "open" else "ptt"
+	voice_volume = clampf(float(cfg.get_value("voice", "volume", 1.0)), 0.0, 2.0)
+	voice_near = bool(cfg.get_value("voice", "near", true))
+	voice_people = {}
+	var vp: Variant = cfg.get_value("voice", "people", {})
+	if vp is Dictionary:
+		for k in vp:
+			voice_people[str(k)] = clampf(float(vp[k]), 0.0, 2.0)
+	voice_muted = {}
+	var vm: Variant = cfg.get_value("voice", "muted", {})
+	if vm is Dictionary:
+		for k in vm:
+			if bool(vm[k]):
+				voice_muted[str(k)] = true
 
 
 static func save_settings() -> void:
@@ -84,6 +112,13 @@ static func save_settings() -> void:
 	cfg.set_value("game", "show_minimap", show_minimap)
 	cfg.set_value("game", "character", character)
 	cfg.set_value("game", "nickname", nickname)
+	cfg.set_value("game", "pvp", pvp)
+	cfg.set_value("video", "ui_scale", ui_scale)
+	cfg.set_value("voice", "mic_mode", mic_mode)
+	cfg.set_value("voice", "volume", voice_volume)
+	cfg.set_value("voice", "near", voice_near)
+	cfg.set_value("voice", "people", voice_people)
+	cfg.set_value("voice", "muted", voice_muted)
 	cfg.save(path)
 
 

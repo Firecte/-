@@ -1663,6 +1663,27 @@ func rules_2_17() -> void:
 	var items := Net.clean_items({"rock": 3, "nope": 5, "log": -2, "branch": 500})
 	check(items == {"rock": 3, "branch": 99}, "items the host sends are cleaned (unknown, negative and huge counts)")
 	check("reply" in Net.HOST_ONLY and "pickup_take" in Net.HOST_ONLY and "build" in Net.HOST_ONLY, "only the host may send replies, take shared pickups and place builds")
+	pvp_rules()
+
+
+func pvp_rules() -> void:
+	check(Pvp.damage("hand") == 4 and Pvp.damage("torch") == 6 and Pvp.damage("pickaxe") == 9 and Pvp.damage("axe") == 10, "fighting damage: hand 4, torch 6, pickaxe 9, axe 10")
+	check(Pvp.damage("spear") == 14 and Pvp.damage("spear_throw") == 18 and Pvp.damage("gun") == 35 and Pvp.damage("rock") == 0, "spear 14, thrown spear 18, musket 35")
+	check(Pvp.melee_weapon("hand", true) == "spear" and Pvp.melee_weapon("hand", false) == "hand" and Pvp.melee_weapon("axe", true) == "axe", "an empty hand thrusts the spear in the bag, like hunting")
+	var o := Vector3(0, 1.6, 0)
+	check(absf(Pvp.ray_body(o, Vector3(0, 0, -1), Vector3(0, 0, -2.0), 3.0) - 2.0) < 0.05, "a straight look hits the body in front")
+	check(Pvp.ray_body(o, Vector3(0, 0, -1), Vector3(1.0, 0, -2.0), 3.0) < 0.0, "a mate a metre to the side is missed")
+	check(Pvp.ray_body(o, Vector3(0, 0, -1), Vector3(0, 0, -5.0), 3.0) < 0.0, "a mate beyond reach is missed")
+	check(Pvp.ray_body(o, Vector3(0, -1, -1).normalized(), Vector3(0, 0, -1.2), 3.0) > 0.0, "looking down at a mate's legs still hits")
+	check(Pvp.point_in_body(Vector3(0.2, 1.0, -3.0), Vector3(0, 0, -3.0)) and not Pvp.point_in_body(Vector3(0, 2.4, -3.0), Vector3(0, 0, -3.0)), "a thrown spear tip inside the body counts, above the head does not")
+	check(Pvp.why_not(true, "spear", 3.0, 9.0, false, 0.0, "수달") == "", "the host accepts a hit in reach")
+	check(Pvp.why_not(false, "spear", 3.0, 9.0, false, 0.0, "수달").contains("꺼져"), "fighting off: refused")
+	check(Pvp.why_not(true, "spear", 9.0, 9.0, false, 0.0, "수달") == "너무 멀어요", "too far: refused")
+	check(Pvp.why_not(true, "gun", 60.0, 9.0, false, 0.0, "수달") == "", "a musket reaches far")
+	check(Pvp.why_not(true, "axe", 2.0, 0.1, false, 0.0, "수달") == "너무 빨라요", "too fast: refused")
+	check(Pvp.why_not(true, "hand", 2.0, 9.0, true, 0.0, "수달").contains("쓰러졌"), "a knocked-out mate cannot be hit")
+	check(Pvp.why_not(true, "hand", 2.0, 9.0, false, 6.2, "수달").contains("7초"), "a protected mate cannot be hit (seconds shown)")
+	check(Pvp.hurt_note("불씨지기", 35, "gun") == "불씨지기님에게 총에 맞았습니다 (-35)" and Pvp.down_reason("불씨지기") == "불씨지기님에게 쓰러졌습니다", "the hit and knock-out lines name who did it")
 
 
 func scene_2_17() -> void:

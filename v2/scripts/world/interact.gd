@@ -133,6 +133,8 @@ func primary() -> void:
 		return
 	if _melee_bird():
 		return
+	if _melee_mate():
+		return
 	match aim.get("type", ""):
 		"pickup":
 			collect(aim.node)
@@ -310,6 +312,63 @@ func _strike(animal: Node) -> void:
 	animal.hit(dmg, player.global_position)
 
 
+## 2.17 서로 공격: 바로 앞 동료를 손에 든 것으로 친다(방장이 켠 숲에서만). 맞혔는지는 방장이 확인한다.
+func _melee_mate() -> bool:
+	var player: Node = world.player
+	var w := Pvp.melee_weapon(player.held, world.state.count("spear") > 0)
+	var id := mate_in_reach(Pvp.reach(w))
+	if id < 0:
+		return false
+	match w:
+		"spear":
+			if player.held == "hand":
+				player.hands.use_tool_briefly("spear")
+			player.hands.thrust()
+			player.cooldown = 0.55
+			world.sound.play("spear_hit", -2.0, 0.1)
+		"axe", "pickaxe":
+			player.hands.chop()
+			player.cooldown = 0.55 * Characters.tool_cooldown(world.state.character)
+			world.sound.play("hit", -3.0, 0.1)
+		_:
+			player.hands.punch()
+			player.cooldown = 0.4
+			world.sound.play("punch", -3.0, 0.1)
+	_struck_mate(id, w)
+	return true
+
+
+## 조준선 위 reach 안에서 가장 가까운 동료(다른 것에 가려지지 않은). 없으면 -1.
+func mate_in_reach(reach: float) -> int:
+	var net: Node = world.net
+	if net == null or not net.is_online() or not net.pvp:
+		return -1
+	var player: Node = world.player
+	var origin: Vector3 = player.aim_origin()
+	var dir: Vector3 = player.aim_dir()
+	var best := reach
+	if aim.has("dist"):
+		best = minf(best, float(aim["dist"]) + 0.2)
+	var found := -1
+	for id in net.mates:
+		var a: Node3D = net.mates[id]
+		if not is_instance_valid(a) or a.dead or a.riding:
+			continue
+		var d := Pvp.ray_body(origin, dir, a.global_position, best)
+		if d >= 0.0 and d < best:
+			best = d
+			found = int(id)
+	return found
+
+
+func _struck_mate(id: int, w: String) -> void:
+	var a: Node3D = world.net.mates.get(id)
+	if a != null and is_instance_valid(a):
+		a.flinch()
+		Fx.burst(world, a.global_position + Vector3(0, 1.2, 0), "dust")
+	world.net.try_hit(id, w)
+
+
 func _melee_wraith() -> bool:
 	var player: Node = world.player
 	if not player.held in ["spear", "axe", "pickaxe"] and not (player.held == "hand" and world.state.count("spear") > 0):
@@ -372,6 +431,9 @@ func _torch_swing() -> void:
 			f.kill(i)
 			break
 	refresh()
+	var mid := mate_in_reach(Pvp.reach("torch"))
+	if mid >= 0:
+		_struck_mate(mid, "torch")
 	if aim.get("type", "") == "node" and aim.node.is_in_group("campfire") and not aim.node.lit():
 		world.tend_fire(aim.node)
 
@@ -471,6 +533,16 @@ func _fire() -> void:
 		if not h.is_empty() and h.dist < best_d:
 			best_d = h.dist
 			best = {"flock": f, "index": h.index}
+	# 2.17 서로 공격: 동료도 총에 맞는다
+	if world.net != null and world.net.is_online() and world.net.pvp:
+		for id in world.net.mates:
+			var mate: Node3D = world.net.mates[id]
+			if not is_instance_valid(mate) or mate.dead or mate.riding:
+				continue
+			var md := Pvp.ray_body(origin, dir, mate.global_position, best_d)
+			if md >= 0.0 and md < best_d:
+				best_d = md
+				best = {"mate": int(id)}
 	for w in get_tree().get_nodes_in_group("wraith"):
 		var c: Vector3 = w.global_position + Vector3(0, 1.4, 0)
 		var oc := origin - c
@@ -483,7 +555,9 @@ func _fire() -> void:
 				best = {"wraith": w}
 	if best is Dictionary:
 		var bd: Dictionary = best
-		if bd.has("flock"):
+		if bd.has("mate"):
+			_struck_mate(int(bd["mate"]), "gun")
+		elif bd.has("flock"):
 			bd.flock.kill(bd.index)
 		elif bd.has("wraith"):
 			bd.wraith.banish(origin)
