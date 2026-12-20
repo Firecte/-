@@ -13,6 +13,9 @@ var planted := 0.0
 var choice := ""
 var _shown_stage := -2
 var _crop_mesh: MeshInstance3D
+## 2.17 밭 귀퉁이 팻말: 심은 것(없으면 고른 씨앗)의 색. 멀리서도 무엇을 심었는지 보인다.
+var _tag: MeshInstance3D
+var _tag_for := "-"
 var _timer := 0.0
 ## 2.17: 방장의 답을 기다리는 중(두 번 누르지 않게)
 var asking := false
@@ -37,6 +40,10 @@ func _ready() -> void:
 	_crop_mesh.material_override = Shapes.material(0.85)
 	_crop_mesh.visibility_range_end = 200.0
 	add_child(_crop_mesh)
+	_tag = MeshInstance3D.new()
+	_tag.material_override = Shapes.material(0.8)
+	_tag.visibility_range_end = 120.0
+	add_child(_tag)
 	_refresh()
 
 
@@ -78,6 +85,9 @@ func ripe() -> bool:
 
 func describe() -> String:
 	if crop == "":
+		var owned := Farming.seeds_owned(world.state)
+		if not owned.is_empty():
+			return "밭 · 비어 있음 · 고른 씨앗: %s" % Items.label(Farming.CROPS[_pick(owned)]["seed"])
 		return "밭 · 비어 있음"
 	var name: String = Farming.CROPS[crop]["name"]
 	if ripe():
@@ -116,7 +126,9 @@ func cycle_choice() -> void:
 		return
 	var i := owned.find(_pick(owned))
 	choice = owned[(i + 1) % owned.size()]
-	world.state.note("심을 씨앗: %s" % Items.label(Farming.CROPS[choice]["seed"]))
+	world.state.note("심을 씨앗: %s (%d개 있음)" % [Items.label(Farming.CROPS[choice]["seed"]), world.state.count(Farming.CROPS[choice]["seed"])])
+	world.sound.play("ui", -8.0)
+	_refresh_tag()
 
 
 ## E. 한 일이 있으면 true
@@ -220,15 +232,49 @@ func _process(delta: float) -> void:
 	var st := -1 if crop == "" else Farming.stage(growth())
 	if st != _shown_stage:
 		_refresh()
+	elif crop == "":
+		_refresh_tag()
 
 
 func _refresh() -> void:
+	_refresh_tag()
 	var st := -1 if crop == "" else Farming.stage(growth())
 	_shown_stage = st
 	if st < 0:
 		_crop_mesh.mesh = null
 		return
 	_crop_mesh.mesh = _plants(crop, st)
+
+
+## 2.17 팻말: 심은 작물, 비었으면 고른 씨앗(가진 것 가운데)의 색
+func _refresh_tag() -> void:
+	if _tag == null:
+		return
+	var what := crop
+	if what == "" and world != null and world.state != null:
+		var owned := Farming.seeds_owned(world.state)
+		what = _pick(owned) if not owned.is_empty() else ""
+	if what == _tag_for:
+		return
+	_tag_for = what
+	if what == "":
+		_tag.mesh = null
+		return
+	var st := Shapes.begin()
+	var h := SIZE * 0.5 + 0.08
+	var base := Vector3(-h, 0, h)
+	var p := global_transform * base if is_inside_tree() else position + base
+	base.y = world.terrain.height_at(p.x, p.z) - position.y
+	var wood := Color(0.5, 0.36, 0.22)
+	Shapes.stick(st, base - Vector3(0, 0.1, 0), base + Vector3(0, 0.72, 0), 0.025, 0.02, wood)
+	var info: Dictionary = Farming.CROPS[what]
+	var board: Color = info["fruit"]
+	Shapes.box(st, Vector3(0.36, 0.22, 0.04), Shapes.xf(base + Vector3(0, 0.66, 0)), board)
+	Shapes.box(st, Vector3(0.38, 0.03, 0.05), Shapes.xf(base + Vector3(0, 0.555, 0)), wood.darkened(0.2))
+	# 빈 밭(고른 씨앗만)일 때는 팻말에 초록 잎 하나를 더 그려 '심을 것'임을 알린다
+	if crop == "":
+		Shapes.ball(st, 0.06, Shapes.xf(base + Vector3(0, 0.8, 0), Vector3.ZERO, Vector3(1.4, 0.5, 0.9)), info["leaf"], 6, 3)
+	_tag.mesh = Shapes.finish(st)
 
 
 ## 아홉 포기의 모양(단계마다 다르다)

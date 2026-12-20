@@ -1025,9 +1025,68 @@ func _pickup_sound(id: String) -> void:
 	sound.play(sfx, -4.0, 0.08)
 
 
-func on_animal_killed(a: Node, loot: Dictionary) -> void:
-	spawn_drops(a.global_position + Vector3(0, 0.6, 0), loot, 1.0, "local")
-	tutorial_event("hunt")
+## by_me: 내가 잡았나. 2.17: 함께할 때는 짐승이 모두에게 같으므로 고기·가죽도 함께 보는 물건으로 떨군다(방장이 만든다).
+func on_animal_killed(a: Node, loot: Dictionary, by_me: bool = true) -> void:
+	var shared: bool = net != null and net.is_online()
+	spawn_drops(a.global_position + Vector3(0, 0.6, 0), loot, 1.0, "replica" if shared else "local")
+	if shared and net.is_host():
+		net.event("animal_dead", {"u": a.uid})
+	if by_me:
+		tutorial_event("hunt")
+
+
+# ── 2.17 함께하기: 짐승은 방장이 움직인다 ────────────
+
+## p에서 가장 가까운 사람 {pos, peer, dist}. 혼자면 나.
+func nearest_player(p: Vector3) -> Dictionary:
+	var best := {"pos": player_position(), "peer": 1, "dist": player_position().distance_to(p)}
+	if net != null and net.is_host():
+		for id in net.mates:
+			var m: Node3D = net.mates[id]
+			if is_instance_valid(m) and not m.dead:
+				var d := m.global_position.distance_to(p)
+				if d < float(best.dist):
+					best = {"pos": m.global_position, "peer": int(id), "dist": d}
+	return best
+
+
+## 짐승이 이 사람에게 닿을 수 있나(탈것·쓰러짐, outdoors면 집 안도 본다)
+func can_reach_player(peer: int, outdoors: bool) -> bool:
+	if peer <= 1 or net == null or not net.mates.has(peer):
+		return player.vehicle == null and not state.dead and not (outdoors and indoors())
+	var m: Node3D = net.mates[peer]
+	if not is_instance_valid(m) or m.dead or m.riding:
+		return false
+	return not (outdoors and cabin_at(m.global_position) != null)
+
+
+## 짐승이 사람을 친다. 동료면 그 사람 화면으로 보낸다.
+func strike_player(peer: int, from: Vector3, damage: float, reason: String, knock: float = 1.0) -> void:
+	if peer <= 1 or net == null or not net.is_host():
+		player_struck(from, damage, reason, knock)
+	else:
+		net.strike(peer, from, damage, reason, knock)
+
+
+## 짐승 맞히기. 참가자는 모습만 보이고 방장에게 알린다(쓰러뜨렸는지는 방장이 답한다).
+func hit_animal(a: Node, damage: int, from: Vector3) -> void:
+	if net != null and net.is_client():
+		a.hit_fx()
+		net.request("animal_hit_req", {"u": a.uid, "d": damage}, func(ok: bool, d: Dictionary) -> void:
+			if ok and bool(d.get("killed", false)):
+				state.stats["hunted"] += 1
+				tutorial_event("hunt"))
+		return
+	a.hit(damage, from)
+
+
+## 큰 소리(총)·불빛(횃불): 짐승이 놀란다. 참가자는 방장에게도 알린다.
+func scare_animals(at: Vector3, radius: float) -> void:
+	for a in get_tree().get_nodes_in_group("animal"):
+		if a.global_position.distance_to(at) < radius:
+			a.scare(at)
+	if net != null and net.is_client():
+		net.event("scare", {"at": Net.v3a(at), "r": radius})
 
 
 func _check_thorns(delta: float, feet: Vector3) -> void:

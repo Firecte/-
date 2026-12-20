@@ -222,7 +222,9 @@ func _spawn_group(kind: String, at: Vector3, size: int) -> int:
 
 ## 사냥으로 줄어든 짐승과 새 떼를 먼 곳에서 조금씩 채운다.
 func _refill(p: Vector3) -> void:
-	for kind in POPULATION:
+	# 2.17: 참가자의 짐승은 방장이 채운다(새 떼는 각자)
+	var animals_here: bool = world.net == null or not world.net.is_client()
+	for kind in (POPULATION if animals_here else {}):
 		var lack: int = POPULATION[kind] - count_alive(kind)
 		if lack > 0:
 			_fill(kind, mini(lack, int(GROUP[kind][1])), p)
@@ -300,12 +302,17 @@ func _ring_point(center: Vector3, min_r: float, max_r: float, accept: Callable) 
 	return terrain.random_land(rng, Vector2(center.x, center.z), min_r, max_r, accept, 24)
 
 
-func spawn_animal(kind: String, at: Vector3) -> Node:
+## force_uid: 참가자가 방장이 보낸 짐승을 만들 때 그 번호(2.17)
+func spawn_animal(kind: String, at: Vector3, force_uid: int = -1) -> Node:
 	var a := CharacterBody3D.new()
 	a.set_script(load("res://scripts/actors/animal.gd"))
 	a.setup(kind, world, rng.randi())
-	a.uid = uid
-	uid += 1
+	if force_uid > 0:
+		a.uid = force_uid
+		uid = maxi(uid, force_uid + 1)
+	else:
+		a.uid = uid
+		uid += 1
 	a.position = at + Vector3(0, 0.3, 0)
 	world.animals.add_child(a)
 	return a

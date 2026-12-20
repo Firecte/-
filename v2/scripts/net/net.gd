@@ -47,7 +47,16 @@ var req_seq := 0
 var pending := {}
 
 ## 2.17: 방장만 보내는 사건. 참가자가 보내면 방장은 버리고 다시 보내지도 않는다.
-const HOST_ONLY := ["clock", "fires", "pickup_add", "pickup_take", "build", "house", "plot", "reply", "pvp", "hurt"]
+const HOST_ONLY := ["clock", "fires", "pickup_add", "pickup_take", "build", "house", "plot", "reply", "pvp", "hurt",
+	"struck", "animal_dead"]
+## 2.17 짐승 동기화: 방장이 참가자 곁 짐승 상태를 보내는 간격(초)과 거리, 한 번에 보낼 수
+const ANIMAL := preload("res://scripts/actors/animal.gd")
+const HERD_RATE := 0.1
+const HERD_RANGE := 230.0
+const HERD_MAX := 90
+var herd_timer := 0.0
+var _animal_index := {}
+var _animal_index_n := -1
 
 ## 2.17 사람마다 다른 색(이름표·나침반·미니맵·전체 지도에 같이 쓴다). 방장이 들어온 차례대로 칸을 준다.
 const COLORS := [Color("ffa94d"), Color("5cc8ff"), Color("9be15d"), Color("ff70b0"), Color("b18cff"), Color("ffe45c"), Color("ff5f57"), Color("c8f4ff")]
@@ -388,6 +397,7 @@ func _world_snapshot() -> Dictionary:
 	d["names"] = names.duplicate()
 	d["slots"] = slots.duplicate()
 	d["pvp"] = pvp
+	d["animals"] = _animal_list()
 	d["host_pos"] = [world.player.global_position.x, world.player.global_position.z]
 	var ps := []
 	for p in world.pickups.get_children():
@@ -469,6 +479,7 @@ func snapshot(d: Dictionary) -> void:
 	_take_slots(d.get("slots", {}))
 	_take_names(d.get("names", {}))
 	pvp = bool(d.get("pvp", true))
+	_take_animals(d.get("animals", []))
 	my_protect_until = Time.get_ticks_msec() + int(Pvp.PROTECT * 1000.0)
 	var hp: Array = d.get("host_pos", [0.0, 3.0])
 	var at := Vector3(float(hp[0]) + 2.0, 0, float(hp[1]) + 2.0)
@@ -598,6 +609,13 @@ func _answer(kind: String, d: Dictionary, from: int) -> void:
 				return
 			var final := _rename(from, want)
 			_reply(from, r, true, {"name": final})
+		"animal_hit_req":
+			var ha: Node = animal_of(int(d.get("u", 0)))
+			if ha == null or not ha.alive() or not _near_peer(from, ha.global_position, 140.0):
+				_reply(from, r, false, {})
+				return
+			var killed: bool = ha.hit(clampi(int(d.get("d", 1)), 1, 8), _pos_of(from), false)
+			_reply(from, r, true, {"killed": killed})
 		"hit_req":
 			var why_hit := host_hit(from, int(d.get("to", 0)), str(d.get("w", "")))
 			_reply(from, r, why_hit == "", {"msg": why_hit})
@@ -680,6 +698,22 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 		"hurt":
 			if is_client() and from == 1:
 				hurt_me(int(d.get("by", 0)), clampi(int(d.get("d", 0)), 0, 100), str(d.get("w", "hand")), _v3(d.get("at", [0, 0, 0])))
+		# 2.17 짐승 동기화
+		"struck":
+			if is_client() and from == 1:
+				world.player_struck(_v3(d.get("at", [0, 0, 0])), clampf(float(d.get("d", 0.0)), 0.0, 60.0), str(d.get("why", "")), clampf(float(d.get("k", 1.0)), 0.0, 1.5))
+		"animal_dead":
+			if is_client() and from == 1:
+				var dead_a: Node = animal_of(int(d.get("u", 0)))
+				if dead_a != null:
+					dead_a.die_remote()
+		"scare":
+			if is_host():
+				var at_s := _v3(d.get("at", [0, 0, 0]))
+				var rad := clampf(float(d.get("r", 4.0)), 0.0, 80.0)
+				for a in get_tree().get_nodes_in_group("animal"):
+					if a.global_position.distance_to(at_s) < rad:
+						a.scare(at_s)
 		"respawned":
 			if is_host():
 				protect_until[from] = Time.get_ticks_msec() + int(Pvp.PROTECT * 1000.0)
@@ -850,6 +884,10 @@ func _process(delta: float) -> void:
 		else:
 			pose.rpc_id(1, 0, d)
 	if is_host():
+		herd_timer -= delta
+		if herd_timer <= 0.0 and not ready_peers.is_empty():
+			herd_timer = HERD_RATE
+			_send_herd()
 		clock_timer -= delta
 		if clock_timer <= 0.0:
 			clock_timer = CLOCK_RATE
@@ -1247,3 +1285,123 @@ func _rename(id: int, want: String) -> String:
 	for p in ready_peers:
 		chat_msg.rpc_id(p, -1, line)
 	return final
+
+
+# ── 2.17 짐승 동기화 ─────────────────────────────────
+
+## 방장: 짐승이 동료를 쳤다
+func strike(peer: int, from: Vector3, damage: float, reason: String, knock: float) -> void:
+	if is_host() and ready_peers.has(peer):
+		ev.rpc_id(peer, "struck", {"at": v3a(from), "d": damage, "why": reason, "k": knock})
+
+
+## 번호로 짐승 찾기
+func animal_of(u: int) -> Node:
+	var list: Node = world.animals
+	if list.get_child_count() != _animal_index_n:
+		_animal_index.clear()
+		for a in list.get_children():
+			_animal_index[int(a.uid)] = a
+		_animal_index_n = list.get_child_count()
+	var a2: Variant = _animal_index.get(u, null)
+	if a2 != null and is_instance_valid(a2):
+		return a2
+	# 바뀐 것이 있으면 다시 찾는다
+	for a in list.get_children():
+		if int(a.uid) == u:
+			_animal_index[u] = a
+			return a
+	return null
+
+
+static func kind_index(kind: String) -> int:
+	return ANIMAL.KINDS.keys().find(kind)
+
+
+static func kind_name(i: int) -> String:
+	var keys: Array = ANIMAL.KINDS.keys()
+	return str(keys[i]) if i >= 0 and i < keys.size() else ""
+
+
+## 살아 있는 짐승 모두(들어올 때 한 번): [번호, 종류, x, z, 바라봄, 생명]
+func _animal_list() -> Array:
+	var out := []
+	for a in world.animals.get_children():
+		if a.alive():
+			out.append([int(a.uid), kind_index(a.kind), snappedf(a.global_position.x, 0.01), snappedf(a.global_position.z, 0.01), snappedf(a.rotation.y, 0.01), int(a.health)])
+	return out
+
+
+## 참가자: 방장의 짐승 목록에 맞춘다(없는 것은 지우고, 모르는 것은 만들고, 모두 따라가기로)
+func _take_animals(list: Variant) -> void:
+	if not (list is Array):
+		return
+	var keep := {}
+	for e in list:
+		if e is Array and (e as Array).size() >= 6:
+			keep[int(e[0])] = e
+	for a in world.animals.get_children():
+		if not keep.has(int(a.uid)):
+			a.free()
+	_animal_index_n = -1
+	for u in keep:
+		var e: Array = keep[u]
+		var a2: Node = animal_of(int(u))
+		var at := Vector3(float(e[2]), 0, float(e[3]))
+		at.y = world.terrain.height_at(at.x, at.z)
+		if a2 == null:
+			var kind := kind_name(int(e[1]))
+			if kind == "":
+				continue
+			a2 = world.spawner.spawn_animal(kind, at, int(u))
+		a2.puppet = true
+		a2.net_state(at, float(e[4]), 0.0, 0, int(e[5]))
+	_animal_index_n = -1
+
+
+## 방장: 참가자마다 곁의 짐승 상태를 보낸다(믿지 않는 통로, 초당 10번)
+func _send_herd() -> void:
+	var animals: Array = world.animals.get_children()
+	for p in ready_peers:
+		if not mates.has(p) or not is_instance_valid(mates[p]):
+			continue
+		var c: Vector3 = mates[p].global_position
+		var picked: Array = []
+		for a in animals:
+			if a.alive():
+				var d: float = Vector2(a.global_position.x - c.x, a.global_position.z - c.z).length()
+				if d < HERD_RANGE:
+					picked.append([d, a])
+		if picked.size() > HERD_MAX:
+			picked.sort_custom(func(x, y): return x[0] < y[0])
+			picked.resize(HERD_MAX)
+		var f := PackedFloat32Array()
+		for pa in picked:
+			var a: Node3D = pa[1]
+			f.append_array([float(a.uid), float(kind_index(a.kind)), a.global_position.x, a.global_position.z, a.rotation.y,
+				float(a.net_speed), float(a.net_flags()), float(a.health)])
+		herd.rpc_id(p, f.to_byte_array())
+
+
+@rpc("authority", "call_remote", "unreliable_ordered", 3)
+func herd(data: PackedByteArray) -> void:
+	if not is_client() or world == null or not world.built:
+		return
+	var f := data.to_float32_array()
+	var n := f.size() / 8
+	for i in mini(n, HERD_MAX):
+		var k := i * 8
+		var u := int(f[k])
+		var a: Node = animal_of(u)
+		var at := Vector3(f[k + 2], 0, f[k + 3])
+		if a == null:
+			var kind := kind_name(int(f[k + 1]))
+			if kind == "":
+				continue
+			at.y = world.terrain.height_at(at.x, at.z)
+			a = world.spawner.spawn_animal(kind, at, u)
+			_animal_index_n = -1
+		if not a.alive():
+			continue
+		a.puppet = true
+		a.net_state(at, f[k + 4], f[k + 5], int(f[k + 6]), int(f[k + 7]))

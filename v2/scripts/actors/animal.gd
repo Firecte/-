@@ -91,6 +91,17 @@ var draw_range := DRAW_RANGE
 ## 먼 짐승은 FAR_STEP 프레임에 한 번씩 몰아서 움직인다(서로 다른 프레임에 나눠서).
 const FAR_STEP := 6
 var far_skip := 0
+## 2.17 아주 멀면(모든 사람에게서 VERY_FAR 밖) 더 드물게 움직인다(339마리 성능)
+const VERY_FAR := 360.0
+const VERY_FAR_STEP := 18
+## 2.17 함께하기: 방장이 짐승을 움직이고, 참가자 화면의 짐승(puppet)은 방장이 보낸 자리를 따라간다.
+var puppet := false
+var net_target := Vector3.INF
+var net_yaw := 0.0
+var net_speed := 0.0
+## 방장 쪽: 지금 노리는 사람(1 = 방장 자신)과, 방장에게서 멀어 물리 없이 움직이는지
+var target_peer := 1
+var loose := false
 
 
 func setup(kind_name: String, world_node: Node, seed_value: int) -> void:
@@ -324,20 +335,26 @@ func scare(_from: Vector3) -> void:
 			_start_growl()
 
 
-## 명중. 쓰러뜨리면 true.
-func hit(damage: int, from: Vector3) -> bool:
-	if dying > 0.0:
-		return false
-	health -= damage
+## 맞은 모습(번쩍, 움찔, 털, 소리). 참가자 화면에서는 이것만 하고 생명은 방장이 줄인다.
+func hit_fx() -> void:
 	flinch = 1.0
 	flash = 1.0
 	Fx.burst(world, global_position + Vector3(0, KINDS[kind]["box"].y * 0.6, 0), "fur")
 	world.sound.play_at(world, global_position, "hurt_" + kind, 0.0, 30.0)
+
+
+## 명중. 쓰러뜨리면 true. by_me: 내가 잡았나(2.17: 방장이 참가자의 사냥을 대신 처리할 때는 거짓)
+func hit(damage: int, from: Vector3, by_me: bool = true) -> bool:
+	if dying > 0.0:
+		return false
+	health -= damage
+	hit_fx()
 	if health <= 0:
 		dying = 0.01
 		remove_from_group("animal")
-		world.state.stats["hunted"] += 1
-		world.on_animal_killed(self, (KINDS[kind]["loot"] as Dictionary).duplicate())
+		if by_me:
+			world.state.stats["hunted"] += 1
+		world.on_animal_killed(self, (KINDS[kind]["loot"] as Dictionary).duplicate(), by_me)
 		return true
 	if kind == "boar":
 		angry = true
@@ -402,6 +419,15 @@ func _start_paw() -> void:
 	world.sound.play_at(world, global_position, "boar_snort", 2.0, 35.0)
 
 
+## 2.17 참가자 화면: 방장이 쓰러뜨렸다
+func die_remote() -> void:
+	if dying > 0.0:
+		return
+	dying = 0.01
+	remove_from_group("animal")
+	hit_fx()
+
+
 func _physics_process(delta: float) -> void:
 	t += delta
 	if dying > 0.0:
@@ -413,10 +439,16 @@ func _physics_process(delta: float) -> void:
 		if dying > 7.0:
 			queue_free()
 		return
-	var player_pos: Vector3 = world.player_position()
+	if puppet:
+		_follow(delta)
+		return
+	# 2.17: 함께할 때는 가장 가까운 사람을 본다(방장에게서 멀어도 참가자 곁이면 제대로 움직인다)
+	var near: Dictionary = world.nearest_player(global_position)
+	var player_pos: Vector3 = near.pos
+	target_peer = int(near.peer)
 	if far:
 		far_skip += 1
-		if far_skip < FAR_STEP:
+		if far_skip < (VERY_FAR_STEP if float(near.dist) > VERY_FAR else FAR_STEP):
 			return
 		delta *= float(far_skip)
 		far_skip = 0
@@ -426,6 +458,8 @@ func _physics_process(delta: float) -> void:
 	away.y = 0
 	var dist := away.length()
 	far = dist > FAR_SIMPLE
+	# 방장 곁(지형·나무 충돌이 있는 곳)이 아니면 물리 없이 땅을 따라 움직인다
+	loose = target_peer != 1 and world.player_position().distance_to(global_position) > FAR_SIMPLE
 	if kind == "boar" and _boar(delta, dist, away):
 		return
 	if kind == "badger" and _badger(delta, dist, away):
@@ -476,7 +510,7 @@ func _boar(delta: float, dist: float, away: Vector3) -> bool:
 			_move(delta, KINDS["boar"]["run"])
 			if not hit_player and dist < 1.6:
 				hit_player = true
-				world.player_struck(global_position, CHARGE_DAMAGE, "멧돼지에게 들이받혔습니다")
+				world.strike_player(target_peer, global_position, CHARGE_DAMAGE, "멧돼지에게 들이받혔습니다")
 			if mode_t <= 0.0:
 				mode = "rest"
 				mode_t = 1.6
@@ -489,9 +523,9 @@ func _boar(delta: float, dist: float, away: Vector3) -> bool:
 				if charges >= 3:
 					angry = false
 					charges = 0
-					_panic(world.player_position(), 6.0)
+					_panic(world.nearest_player(global_position).pos, 6.0)
 			return true
-	if flee_timer <= 0.0 and (angry or day) and dist < KINDS["boar"]["sense"] and world.player.vehicle == null and not world.state.dead:
+	if flee_timer <= 0.0 and (angry or day) and dist < KINDS["boar"]["sense"] and world.can_reach_player(target_peer, false):
 		_start_paw()
 		return true
 	return false
@@ -509,7 +543,7 @@ func _start_growl() -> void:
 func _badger(delta: float, dist: float, away: Vector3) -> bool:
 	calm = maxf(0.0, calm - delta)
 	var to := -away.normalized() if dist > 0.01 else heading
-	var can_reach: bool = world.player.vehicle == null and not world.state.dead and not world.indoors()
+	var can_reach: bool = world.can_reach_player(target_peer, true)
 	match mode:
 		"growl":
 			mode_t -= delta
@@ -525,7 +559,7 @@ func _badger(delta: float, dist: float, away: Vector3) -> bool:
 			heading = heading.lerp(to, minf(1.0, delta * 7.0)).normalized()
 			_move(delta, KINDS["badger"]["run"])
 			if dist < 1.15 and can_reach:
-				world.player_struck(global_position, BITE_DAMAGE, "벌꿀오소리에게 물렸습니다", 0.35)
+				world.strike_player(target_peer, global_position, BITE_DAMAGE, "벌꿀오소리에게 물렸습니다", 0.35)
 				world.sound.play_at(world, global_position, "badger_bite", 2.0, 25.0)
 				bites += 1
 				mode = "gnaw"
@@ -572,12 +606,16 @@ func _move(delta: float, speed: float) -> void:
 		heading = Vector3(-heading.z, 0, heading.x)
 		if mode == "charge":
 			mode_t = 0.0
-	if far:
-		if speed > 0.0:
+	if far or loose:
+		net_speed = absf(speed)
+		if speed != 0.0:
 			global_position += heading * speed * delta
 			global_position.y = terrain.height_at(global_position.x, global_position.z)
 			rotation.y = atan2(-heading.x, -heading.z)
+		if loose and not far:
+			_animate(delta, absf(speed))
 		return
+	net_speed = absf(speed)
 	velocity.x = heading.x * speed
 	velocity.z = heading.z * speed
 	velocity.y = -9.0 if not is_on_floor() else -1.0
@@ -592,6 +630,39 @@ func _move(delta: float, speed: float) -> void:
 		if blended.length() > 0.01:
 			look_at(global_position + blended, Vector3.UP)
 	_animate(delta, absf(speed))
+
+
+# ── 2.17 함께하기: 방장이 보낸 자리 따라가기 ─────────
+
+## 방장이 보낸 상태. flags: 1 몸 말기, 2 땅 긁기·으르렁, 4 풀 뜯기
+func net_state(at: Vector3, yaw: float, spd: float, flags: int, hp: int) -> void:
+	if net_target == Vector3.INF or Vector2(at.x - global_position.x, at.z - global_position.z).length() > 25.0:
+		global_position = Vector3(at.x, world.terrain.height_at(at.x, at.z), at.z)
+		rotation.y = yaw
+	net_target = at
+	net_yaw = yaw
+	net_speed = spd
+	curl = 0.6 if flags & 1 else 0.0
+	mode = ("paw" if kind == "boar" else "growl") if flags & 2 else ""
+	grazing = 1.0 if flags & 4 else 0.0
+	health = clampi(hp, 0, max_health)
+
+
+func net_flags() -> int:
+	return (1 if curl > 0.0 else 0) | (2 if mode in ["paw", "growl"] else 0) | (4 if grazing > 0.0 else 0)
+
+
+func _follow(delta: float) -> void:
+	if net_target != Vector3.INF:
+		var p := global_position.lerp(Vector3(net_target.x, global_position.y, net_target.z), minf(1.0, delta * 8.0))
+		p.y = world.terrain.height_at(p.x, p.z)
+		global_position = p
+		rotation.y = lerp_angle(rotation.y, net_yaw, minf(1.0, delta * 8.0))
+	if mode == "paw" and head_node != null:
+		head_node.rotation.x = 0.35 + sin(t * 18.0) * 0.12
+	elif mode == "growl" and head_node != null:
+		head_node.rotation.x = -0.25 + sin(t * 30.0) * 0.06
+	_animate(delta, net_speed)
 
 
 func _animate(delta: float, speed: float) -> void:

@@ -309,7 +309,7 @@ func _strike(animal: Node) -> void:
 		player.hands.punch()
 		player.cooldown = 0.4
 		world.sound.play("punch", -3.0, 0.1)
-	animal.hit(dmg, player.global_position)
+	world.hit_animal(animal, dmg, player.global_position)
 
 
 ## 2.17 서로 공격: 바로 앞 동료를 손에 든 것으로 친다(방장이 켠 숲에서만). 맞혔는지는 방장이 확인한다.
@@ -422,9 +422,7 @@ func _torch_swing() -> void:
 		to.y = 0
 		if to.length() < 4.2 and fwd.dot(to.normalized()) > 0.2:
 			w.banish(origin)
-	for a in get_tree().get_nodes_in_group("animal"):
-		if a.global_position.distance_to(origin) < 4.0:
-			a.scare(origin)
+	world.scare_animals(origin, 4.0)
 	for f in get_tree().get_nodes_in_group("flock"):
 		var i: int = f.melee_target(player.aim_origin(), player.aim_dir())
 		if i >= 0:
@@ -567,13 +565,11 @@ func _fire() -> void:
 			while n != null and not n.is_in_group("animal"):
 				n = n.get_parent()
 			if n != null:
-				n.hit(6, origin)
+				world.hit_animal(n, 6, origin)
 			else:
 				Fx.burst(world, bd.position, "dust")
 				world.sound.play_at(world, bd.position, "ricochet", -4.0, 50.0)
-	for a in get_tree().get_nodes_in_group("animal"):
-		if a.global_position.distance_to(origin) < 70.0:
-			a.scare(origin)
+	world.scare_animals(origin, 70.0)
 	for f2 in get_tree().get_nodes_in_group("flock"):
 		if f2.center.distance_to(origin) < 90.0:
 			f2.take_off(origin)

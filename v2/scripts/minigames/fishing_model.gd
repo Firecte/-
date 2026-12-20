@@ -25,6 +25,9 @@ const SPECIES := [
 		"big": true, "heavy": 1.3},
 ]
 const SLACK_LIMIT := 2.5
+## 2.17 대형 어종 감기 빠르기·놓을 때 풀리는 정도
+const BIG_PACE := 1.2
+const BIG_UNWIND := 0.8
 
 var phase := Phase.WAIT
 var rng := RandomNumberGenerator.new()
@@ -152,12 +155,15 @@ func _reel(dt: float, holding: bool) -> void:
 		thrash = rng.randf_range(0.5, 1.0) * s * tire
 		thrash_timer = rng.randf_range(0.9, 1.9)
 	thrash = maxf(0.0, thrash - dt * 1.6)
+	# 2.17: 대형 어종은 1분 넘게 걸려 지루했다(잘 감아도 피라루쿠 58초) → 감는 빠르기를 올리고 놓을 때 덜 풀리게(약 40초)
+	var pace := BIG_PACE if big() else 1.0
+	var unwind := BIG_UNWIND if big() else 1.0
 	if holding:
 		tension += (0.42 * s + thrash * 0.9) * dt
-		progress += 0.16 / s / heavy * dt * (1.0 if tension < 0.85 else 0.5)
+		progress += 0.16 / s / heavy * pace * dt * (1.0 if tension < 0.85 else 0.5)
 	else:
 		tension += (thrash * 0.5 - 0.55) * dt
-		progress -= 0.03 * s / heavy * dt
+		progress -= 0.03 * s / heavy * unwind * dt
 	tension = clampf(tension, 0.0, 1.2)
 	progress = clampf(progress, 0.0, 1.0)
 	slack = slack + dt if tension < 0.05 else 0.0

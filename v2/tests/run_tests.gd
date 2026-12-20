@@ -1670,6 +1670,40 @@ func rules_2_17() -> void:
 	for c in Net.COLORS:
 		cols[c.to_html()] = true
 	check(Net.COLORS.size() == Net.MAX_PLAYERS and cols.size() == Net.MAX_PLAYERS, "eight players get eight different colours")
+	var kinds_ok := true
+	for k in ["rabbit", "deer", "boar", "badger", "horse", "elephant"]:
+		kinds_ok = kinds_ok and Net.kind_name(Net.kind_index(k)) == k
+	check(kinds_ok and Net.kind_index("dragon") < 0, "animal kinds go over the wire as small numbers and come back")
+	big_fish_time()
+
+
+## 2.17: 대형 어종은 줄을 잘 다루면 40초 안팎이면 잡힌다(2.16은 1분 넘게 걸림)
+func big_fish_time() -> void:
+	var total := 0.0
+	var caught := 0
+	for trial in 12:
+		var m := FishingModel.new()
+		m.start(500 + trial, 0, "big")
+		for sp in FishingModel.SPECIES:
+			if sp.id == "pirarucu":
+				m.species = sp
+		m.phase = FishingModel.Phase.REEL
+		m.tension = 0.35
+		m.progress = 0.0
+		var t := 0.0
+		var holding := true
+		while m.phase == FishingModel.Phase.REEL and t < 300.0:
+			if m.tension > 0.8:
+				holding = false
+			elif m.tension < 0.55:
+				holding = true
+			m._reel(0.05, holding)
+			t += 0.05
+		if m.phase == FishingModel.Phase.CAUGHT:
+			caught += 1
+			total += t
+	var avg := total / maxf(1, caught)
+	check(caught >= 10 and avg > 20.0 and avg < 45.0, "the biggest fish takes about 40 s with a careful hand (%.0f s, %d/12 caught)" % [avg, caught])
 
 
 func pvp_rules() -> void:

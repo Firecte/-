@@ -187,6 +187,8 @@ func host() -> void:
 		await wait(0.1)
 	check(_heard(world, MATE_NAME, "한도 확인"), "the mate finished the limit check")
 	check(world.builds.houses().size() == Building.MAX_HOUSES, "no house beyond the shared limit appears")
+	# 2.17 짐승 동기화: 방장 쪽 짐승이 동료를 친다
+	world.strike_player(mid, mate.global_position + Vector3(1, 0, 0), 3.0, "검사용 멧돼지에게 들이받혔습니다", 0.2)
 	# 2.17 서로 공격: 동료가 창으로 두 번 빠르게 찌르면 한 번만 들어간다
 	t0 = Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 15000 and not _heard(world, MATE_NAME, "때렸어요"):
@@ -425,6 +427,28 @@ func ask(world: Node, kind: String, data: Dictionary) -> Dictionary:
 ## 2.17 방장 확인: 거두기·집 올리기·한도
 func client_2_17(world: Node) -> void:
 	var s: SurvivalState = world.state
+	# 짐승 동기화: 내 화면의 짐승은 방장을 따라간다
+	var all_puppet := true
+	for a in world.animals.get_children():
+		if not a.puppet:
+			all_puppet = false
+	check(all_puppet and world.animals.get_child_count() > 100, "animals on my screen follow the host (%d)" % world.animals.get_child_count())
+	var prey: Node = null
+	for a in world.animals.get_children():
+		if a.alive() and a.kind == "rabbit":
+			prey = a
+			break
+	world.player.global_position = prey.global_position + Vector3(3, 0.6, 0)
+	await wait(1.2)
+	check(prey.net_target != Vector3.INF and Vector2(prey.net_target.x - prey.global_position.x, prey.net_target.z - prey.global_position.z).length() < 6.0, "the host keeps sending where nearby animals are")
+	var drops_before: int = world.pickups.get_child_count()
+	var shot := await ask(world, "animal_hit_req", {"u": prey.uid, "d": 8})
+	check(bool(shot.get("killed", false)), "hunting a shared animal: the host takes the hit and it falls")
+	var t1 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t1 < 4000 and (world.pickups.get_child_count() <= drops_before or (is_instance_valid(prey) and prey.alive())):
+		await wait(0.05)
+	check(not is_instance_valid(prey) or not prey.alive(), "it falls on my screen too")
+	check(world.pickups.get_child_count() > drops_before, "its meat drops for everyone to pick up")
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 15000 and (world.builds.plots().is_empty() or world.builds.houses().is_empty()):
 		await wait(0.1)
@@ -488,7 +512,12 @@ func client_2_17(world: Node) -> void:
 	while Time.get_ticks_msec() - t0 < 8000 and s.count("rock") < 8:
 		await wait(0.05)
 	check(s.count("rock") == 8 and world.builds.houses().size() == Building.MAX_HOUSES, "over the host's limit the house is refused and the stones come back")
+	var life_s := s.life
 	await say(world, "한도 확인")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 6000 and s.life > life_s - 2.5:
+		await wait(0.05)
+	check(s.life <= life_s - 2.5, "an animal moved by the host can hurt me (life %.0f → %.0f)" % [life_s, s.life])
 	# 2.17 서로 공격
 	var host_mate: Node3D = world.net.mates[1]
 	world.player.global_position = host_mate.global_position + Vector3(1.2, 0.3, 0)

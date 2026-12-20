@@ -40,7 +40,7 @@ func _physics_process(delta: float) -> void:
 		var box: Vector3 = a.KINDS[a.kind]["box"]
 		var c: Vector3 = a.global_position + Vector3(0, box.y * 0.5, 0)
 		if c.distance_to(to) < maxf(box.x, box.z) * 0.6 + 0.2:
-			a.hit(DAMAGE, world.player_position())
+			world.hit_animal(a, DAMAGE, world.player_position())
 			world.sound.play_at(world, to, "spear_hit", 2.0, 30.0)
 			_land(to, false)
 			return
