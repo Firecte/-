@@ -261,6 +261,33 @@ func _initialize() -> void:
 		eb.wings[1].rotation.z = 0.25
 		await frames(5)
 		await shot("41_birds_2_16")
+	if wants("thatch_detail"):
+		world.weather.forced = {"sand": 0.0}
+		world.fog.fill(Color.WHITE)
+		world.fog_dirty = true
+		for hut: Cabin in get_nodes_in_group("cabin"):
+			var roof_rng := RandomNumberGenerator.new()
+			roof_rng.seed = hash([hut.position.x, hut.position.z])
+			if roof_rng.randf() >= 0.5:
+				continue
+			await look(hut.to_global(Vector3(5, 0, -11)), hut.to_global(Vector3(0, hut.floor_y + 2, 0)), 330.0)
+			await shot("52_thatched_hut")
+			break
+	if wants("desert_detail"):
+		world.weather.forced = {"sand": 0.0}
+		world.fog.fill(Color(1, 1, 1))
+		world.fog_dirty = true
+		var sites := DesertScenery.sites(world.terrain, world.plan, world.world_seed)
+		if not sites.is_empty():
+			var at: Vector3 = sites[0]
+			await look(at + Vector3(16, 0, 22), at + Vector3(0, 3, 0), 330.0)
+			await shot("50_desert_outcrops")
+		var huts := get_nodes_in_group("cabin")
+		for i in mini(3, huts.size()):
+			var h: Cabin = huts[i]
+			var front := h.to_global(Vector3(6, 0, -12))
+			await look(front, h.to_global(Vector3(0, h.floor_y + 2.0, 0)), 330.0)
+			await shot("51_round_hut_%d" % i)
 	if wants("hut216"):
 		# 2.16 사막 오두막: 밖에서 본 모습과 문을 연 안쪽
 		var site: Vector3 = world.plan.shelters[0]

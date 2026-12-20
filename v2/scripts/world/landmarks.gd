@@ -114,6 +114,7 @@ static func _dock(terrain: TerrainField, lake: Dictionary) -> Dictionary:
 static func build(world: Node, p: Dictionary) -> void:
 	var terrain: TerrainField = world.terrain
 	_oasis_palms(world, terrain.lake_of_kind("oasis"))
+	DesertScenery.build(world)
 	# 2.16: 사막 대피소는 문을 열고 들어가는 오두막(문은 사막 가운데 쪽)
 	for site: Vector3 in p.shelters:
 		world.props.add_child(Cabin.desert(world, site, Cabin.face_yaw(site, terrain.desert_c)))
@@ -289,9 +290,9 @@ static func _oasis_palms(world: Node, lake: Dictionary) -> void:
 	group.name = "OasisPalms"
 	group.position = Vector3(c.x, TerrainField.WATER_Y, c.y)
 	var st := Shapes.begin()
-	for i in 12:
-		var out := Vector2.from_angle((i / 3) * PI * 0.5 + 0.35 + (i % 3) * 0.21)
-		var p := c + out * float(lake.r) * r.randf_range(1.09, 1.3)
+	for i in 24:
+		var out := Vector2.from_angle((i / 6) * PI * 0.5 + 0.35 + (i % 6) * 0.16)
+		var p := c + out * float(lake.r) * r.randf_range(1.09, 1.55)
 		var base := Vector3(p.x, t.height_at(p.x, p.y) - 0.15, p.y)
 		if base.y < TerrainField.WATER_Y or DesertRules.nearest(base, world.plan.shelters).distance_to(base) < 6.0:
 			continue

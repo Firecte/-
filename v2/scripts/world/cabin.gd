@@ -1,7 +1,7 @@
 class_name Cabin
 extends StaticBody3D
 ## 2.16: 문을 열고 들어가는 오두막.
-## 사막 모래폭풍 대피소(style "desert", 흙벽과 청록 띠, 지붕 위 깃발)와 플레이어가 지은 집(style "wood",
+## 사막 모래폭풍 대피소(style "desert", 둥근 흙벽과 원뿔 지붕)와 플레이어가 지은 집(style "wood",
 ## 통나무 벽과 풀 지붕)이 함께 쓴다. 벽·지붕·문에 충돌이 있어 문을 열어야 드나들 수 있다.
 ## 안(INNER)에 있으면 비와 모래폭풍을 피하고, 새와 짐승이 덤비지 않는다. 문을 닫으면 모래가 들어오지 않는다.
 ## 지은 집은 단계마다 모습이 늘어난다: 1 돌 기초, 2 통나무 벽, 3 지붕, 4 문(완성). 지붕부터 비바람을 막는다.
@@ -110,7 +110,9 @@ func contains(p: Vector3) -> bool:
 	if stage < 3 or not is_inside_tree():
 		return false
 	var l := global_transform.affine_inverse() * p
-	return absf(l.x) < INNER and absf(l.z) < INNER and l.y > base_y - 0.6 and l.y < floor_y + HEIGHT + 0.4
+	var within := Vector2(l.x, l.z).length() < INNER if style == "desert" else absf(l.x) < INNER and absf(l.z) < INNER
+	var ceiling := floor_y + HEIGHT + (0.0 if style == "desert" else 0.4)
+	return within and l.y > base_y - 0.6 and l.y < ceiling
 
 
 func door_closed() -> bool:
@@ -132,6 +134,10 @@ func rebuild() -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.mesh = Shapes.finish(st)
 	mesh.material_override = Shapes.material(0.92)
+	if style == "desert":
+		var adobe := ShaderMaterial.new()
+		adobe.shader = preload("res://shaders/adobe.gdshader")
+		mesh.material_override = adobe
 	mesh.visibility_range_end = 420.0
 	_add(mesh)
 	if stage >= STAGES:
@@ -157,9 +163,20 @@ func _solid(pos: Vector3, size: Vector3, rot := Vector3.ZERO) -> void:
 
 func _floor(st: SurfaceTool, top: Color, side: Color) -> void:
 	var h := floor_y - base_y
-	Shapes.box(st, Vector3(HALF * 2.0, h, HALF * 2.0), Shapes.xf(Vector3(0, base_y + h * 0.5, 0)), side)
-	Shapes.box(st, Vector3(HALF * 2.0 - 0.1, 0.03, HALF * 2.0 - 0.1), Shapes.xf(Vector3(0, floor_y + 0.005, 0)), top)
-	_solid(Vector3(0, base_y + h * 0.5, 0), Vector3(HALF * 2.0, h, HALF * 2.0))
+	if style == "desert":
+		Shapes.cyl(st, HALF, HALF, h, Shapes.xf(Vector3(0, base_y + h * 0.5, 0)), side, 48)
+		Shapes.cyl(st, HALF - 0.05, HALF - 0.05, 0.03, Shapes.xf(Vector3(0, floor_y + 0.005, 0)), top, 48)
+		var col := CollisionShape3D.new()
+		var shape := CylinderShape3D.new()
+		shape.radius = HALF
+		shape.height = h
+		col.shape = shape
+		col.position.y = base_y + h * 0.5
+		_add(col)
+	else:
+		Shapes.box(st, Vector3(HALF * 2.0, h, HALF * 2.0), Shapes.xf(Vector3(0, base_y + h * 0.5, 0)), side)
+		Shapes.box(st, Vector3(HALF * 2.0 - 0.1, 0.03, HALF * 2.0 - 0.1), Shapes.xf(Vector3(0, floor_y + 0.005, 0)), top)
+		_solid(Vector3(0, base_y + h * 0.5, 0), Vector3(HALF * 2.0, h, HALF * 2.0))
 	# 문 앞 디딤판: 바닥이 땅보다 높으면 비탈을 놓는다
 	var rise := floor_y - ground_front
 	if rise > 0.14:
@@ -225,37 +242,77 @@ func _add_door() -> void:
 
 # ── 사막 오두막 ──────────────────────────────────────
 
+## 원형 흙벽. 앞 30도는 문 자리로 비우고, 각 벽 조각의 실제 꼭짓점으로 충돌을 만든다.
 func _desert_body(st: SurfaceTool) -> void:
-	var clay := Color("d8b48a")
-	var clay_dark := Color("b88f63")
-	var trim := Color("137582")
-	var timber := Color("593827")
-	var canvas := Color("ffdf9f")
-	_floor(st, Color("c9a77c"), clay_dark)
+	var clay := Color("d4b58c")
+	var chalk := Color("eee0c5")
+	var timber := Color("62412c")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([position.x, position.z])
+	var thatched := rng.randf() < 0.5
+	_floor(st, Color("c3a37a"), clay.darkened(0.18))
 	var top := floor_y + HEIGHT
-	var h := top - base_y
-	# 흙벽
-	Shapes.box(st, Vector3(HALF * 2.0, h, WALL), Shapes.xf(Vector3(0, base_y + h * 0.5, HALF - WALL * 0.5)), clay)
-	for s in [-1.0, 1.0]:
-		Shapes.box(st, Vector3(WALL, h, HALF * 2.0), Shapes.xf(Vector3(s * (HALF - WALL * 0.5), base_y + h * 0.5, 0)), clay)
-	_front_wall(st, clay, h)
-	_wall_solids()
-	# 청록 띠와 모서리 기둥
-	for s in [-1.0, 1.0]:
-		for t in [-1.0, 1.0]:
-			Shapes.box(st, Vector3(0.3, h + 0.05, 0.3), Shapes.xf(Vector3(s * (HALF - 0.1), base_y + h * 0.5, t * (HALF - 0.1))), timber)
-	_bands(st, trim, top - 0.35)
-	_bands(st, trim, floor_y + 0.25)
-	# 문틀과 작은 창
-	_door_frame(st, trim)
-	for s in [-1.0, 1.0]:
-		_window(st, Vector3(s * (HALF + 0.005), floor_y + 1.45, 0.0), Vector3(0, PI * 0.5, 0), trim, Color("2a2420"))
-	_roof(st, canvas, trim, clay)
-	# 멀리서도 보이는 청록 깃발(예전 천막과 같은 표시)
-	var pole_base := Vector3(-HALF + 0.3, top - 0.2, HALF - 0.3)
-	Shapes.stick(st, pole_base, pole_base + Vector3(0, 3.6, 0), 0.07, 0.05, timber)
-	Shapes.box(st, Vector3(2.2, 1.1, 0.05), Shapes.xf(pole_base + Vector3(1.1, 3.0, 0)), trim)
-	Shapes.box(st, Vector3(0.25, 1.1, 0.06), Shapes.xf(pole_base + Vector3(0.38, 3.0, 0)), canvas)
+	var inner := HALF - WALL
+	for i in 44:
+		var a := PI / 12.0 + i * (TAU - PI / 6.0) / 44.0
+		var b := PI / 12.0 + (i + 1) * (TAU - PI / 6.0) / 44.0
+		var da := Vector3(sin(a), 0, -cos(a))
+		var db := Vector3(sin(b), 0, -cos(b))
+		# 충돌 조각을 8mm 정도 겹쳐 정확히 이음새를 지나는 광선·플레이어도 막는다.
+		var ca := Vector3(sin(a - 0.003), 0, -cos(a - 0.003))
+		var cb := Vector3(sin(b + 0.003), 0, -cos(b + 0.003))
+		var points := PackedVector3Array()
+		for y in [base_y, top]:
+			for v in [ca * HALF, cb * HALF, ca * inner, cb * inner]:
+				points.append(v + Vector3.UP * y)
+		var shape := ConvexPolygonShape3D.new()
+		shape.points = points
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		_add(col)
+		# 작은 색 변화로 햇볕에 바랜 회벽과 아래쪽의 흙 얼룩을 표현한다.
+		for row in 7:
+			var low := lerpf(base_y, top, row / 7.0)
+			var high := lerpf(base_y, top, (row + 1) / 7.0)
+			var color := clay.lerp(chalk, smoothstep(0.0, 4.0, row) * 0.72).darkened(rng.randf_range(0.0, 0.065))
+			Shapes.quad(st, da * HALF + Vector3.UP * low, db * HALF + Vector3.UP * low, db * HALF + Vector3.UP * high, da * HALF + Vector3.UP * high, color)
+		Shapes.quad(st, db * inner + Vector3.UP * base_y, da * inner + Vector3.UP * base_y, da * inner + Vector3.UP * top, db * inner + Vector3.UP * top, clay.darkened(0.08))
+		Shapes.quad(st, da * inner + Vector3.UP * top, da * HALF + Vector3.UP * top, db * HALF + Vector3.UP * top, db * inner + Vector3.UP * top, chalk)
+	# 좁은 목재 문과 흙 문설주. 기존 문 위치를 유지해 저장·동기화 좌표가 바뀌지 않는다.
+	for side in [-1.0, 1.0]:
+		var c := Vector3(side * (DOOR_W * 0.5 + 0.06), base_y + (top - base_y) * 0.5, -HALF + WALL * 0.5)
+		var size := Vector3(0.12, top - base_y, WALL + 0.06)
+		Shapes.box(st, size, Shapes.xf(c), chalk)
+		_solid(c, size)
+	var lintel := Vector3(DOOR_W, HEIGHT - DOOR_H, WALL + 0.06)
+	var lc := Vector3(0, floor_y + DOOR_H + lintel.y * 0.5, -HALF + WALL * 0.5)
+	Shapes.box(st, lintel, Shapes.xf(lc), chalk)
+	_solid(lc, lintel)
+	_door_frame(st, timber)
+	# 원뿔형 회벽 지붕 / 겹쳐 엮은 풀 지붕 두 가지. 서로 같은 실내와 출입 동작.
+	var roof_h := 2.7
+	var radius := HALF + (0.36 if thatched else 0.05)
+	var cover := Color("b38b4c") if thatched else chalk
+	Shapes.cyl(st, 0.055, radius, roof_h, Shapes.xf(Vector3(0, top + roof_h * 0.5, 0)), cover, 48)
+	if thatched:
+		for tier in 4:
+			var y := tier * roof_h / 4.0
+			var r := radius * (1.0 - y / roof_h)
+			Shapes.cyl(st, maxf(0.04, r - radius / 4.0), r + 0.12, roof_h / 4.0 + 0.06, Shapes.xf(Vector3(0, top + y + roof_h / 8.0, 0)), cover.darkened(tier % 2 * 0.12), 48)
+		for k in 120:
+			var a := k * TAU / 120.0
+			var d := Vector3(sin(a), 0, cos(a))
+			Shapes.stick(st, d * (radius + 0.08) + Vector3.UP * top, d * 0.12 + Vector3.UP * (top + roof_h - 0.08), 0.012, 0.006, cover.darkened(rng.randf_range(0.08, 0.28)), 4)
+	var roof_points := PackedVector3Array([Vector3(0, top + roof_h, 0)])
+	for k in 48:
+		roof_points.append(Vector3(sin(k * TAU / 48.0) * radius, top, cos(k * TAU / 48.0) * radius))
+	var roof_shape := ConvexPolygonShape3D.new()
+	roof_shape.points = roof_points
+	var roof_col := CollisionShape3D.new()
+	roof_col.shape = roof_shape
+	_add(roof_col)
+	# 길찾기 표식은 작은 청록 현판으로 남긴다.
+	Shapes.box(st, Vector3(0.28, 0.3, 0.04), Shapes.xf(Vector3(0.96, floor_y + 1.65, -2.65)), Color("287e79"))
 
 
 # ── 지은 집 ──────────────────────────────────────────

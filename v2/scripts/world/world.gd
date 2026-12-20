@@ -133,7 +133,10 @@ func _build_world() -> void:
 	world_seed = _pick_seed()
 	rng.seed = world_seed
 	terrain = TerrainField.new(world_seed)
+	# 고해상도 지도는 지형 격자가 준비된 뒤, 나머지 월드를 만드는 동안 계산한다.
 	terrain.build_grid()
+	var map_job := Thread.new()
+	var map_started := map_job.start(terrain.map_image.bind(1536)) == OK
 	chunks = Node3D.new()
 	chunks.name = "Terrain"
 	chunks.set_script(load("res://scripts/world/terrain_chunks.gd"))
@@ -221,6 +224,10 @@ func _build_world() -> void:
 	last_day = state.day_number()
 	forest.new_day(last_day)
 	spawner.refresh_dig_sites(last_day)
+	if map_started:
+		map_texture = ImageTexture.create_from_image(map_job.wait_to_finish())
+	else:
+		map_image()
 	built = true
 	hud.world_ready()
 	loading.visible = false
@@ -602,7 +609,7 @@ func load_fog(b64: String) -> void:
 
 func map_image() -> ImageTexture:
 	if map_texture == null:
-		map_texture = ImageTexture.create_from_image(terrain.map_image(384))
+		map_texture = ImageTexture.create_from_image(terrain.map_image(1536))
 	return map_texture
 
 
@@ -615,11 +622,14 @@ func fog_texture() -> ImageTexture:
 		return _fog_texture
 	var src := fog.get_data()
 	var out := PackedByteArray()
-	out.resize(src.size() * 2)
+	out.resize(src.size() * 4)
 	for i in src.size():
-		out[i * 2] = 8
-		out[i * 2 + 1] = 255 - src[i]
-	var img := Image.create_from_data(FOG_SIZE, FOG_SIZE, false, Image.FORMAT_LA8, out)
+		# RGBA를 명시해 Compatibility 렌더러에서도 안개의 투명도를 유지한다.
+		out[i * 4] = 8
+		out[i * 4 + 1] = 12
+		out[i * 4 + 2] = 16
+		out[i * 4 + 3] = 255 - src[i]
+	var img := Image.create_from_data(FOG_SIZE, FOG_SIZE, false, Image.FORMAT_RGBA8, out)
 	if _fog_texture == null:
 		_fog_texture = ImageTexture.create_from_image(img)
 	else:

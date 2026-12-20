@@ -171,6 +171,7 @@ func add_house(at: Vector3, turn_yaw: float, stage: int, door_open: bool) -> Nod
 		c.door.angle = c.door.OPEN_ANGLE
 		c.door.rotation.y = c.door.angle
 	world.scatter.clear_area(at, Cabin.HALF + 0.8)
+	DesertScenery.clear_area(world, at, Cabin.HALF + 2.0)
 	return c
 
 
@@ -185,6 +186,7 @@ func add_plot(at: Vector3, turn_yaw: float, crop: String, planted: float) -> Nod
 		p.planted = planted
 	add_child(p)
 	world.scatter.clear_area(at, 1.4)
+	DesertScenery.clear_area(world, at, 1.4)
 	return p
 
 
