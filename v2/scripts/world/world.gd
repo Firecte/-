@@ -764,6 +764,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		menu.show_map()
 	elif event.is_action_pressed("missions"):
 		menu.show_missions()
+	# 2.17 함께하기: 사람·음성 화면, 마이크 계속 켜기
+	elif event.is_action_pressed("people") and net != null and net.is_online():
+		menu.show_people()
+	elif event.is_action_pressed("mic_toggle") and net != null and net.is_online():
+		net.voice.toggle_open()
 	elif event.is_action_pressed("feed"):
 		feed_lantern()
 	elif event.is_action_pressed("campfire"):

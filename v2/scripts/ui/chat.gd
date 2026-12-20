@@ -4,7 +4,8 @@ extends Control
 ## 왼쪽, 임무 상자 아래에 최근 글이 몇 줄 떠 있다가 사라지고, 입력 칸을 열면 더 많이 보인다.
 ## 들어옴·나감 알림도 여기에 회색으로 남는다. 받은 글은 서식 없이 그대로 그린다.
 
-const KEEP := 40
+## 2.17: 기록을 더 많이 남기고, 입력 칸을 열면 휠·PageUp/PageDown으로 지난 글을 본다
+const KEEP := 200
 const SHOW_CLOSED := 6
 const SHOW_OPEN := 8
 const LIFE := 14.0
@@ -19,6 +20,8 @@ var opened := false
 var input: LineEdit
 var t := 0.0
 var last_sent := -10.0
+## 입력 칸을 연 동안 거슬러 올라간 글 수(0이면 맨 아래)
+var scroll := 0
 
 
 func _ready() -> void:
@@ -74,22 +77,45 @@ func _place_input() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
+	# 2.17: 입력 칸을 연 동안 휠로 지난 글을 본다
+	if opened and event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			scroll_by(1)
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			scroll_by(-1)
+			get_viewport().set_input_as_handled()
+		return
+	if not (event is InputEventKey) or not event.pressed:
 		return
 	if opened:
-		if event.keycode == KEY_ESCAPE:
+		if event.keycode == KEY_PAGEUP:
+			scroll_by(4)
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_PAGEDOWN:
+			scroll_by(-4)
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_ESCAPE and not event.echo:
 			close_chat()
 			get_viewport().set_input_as_handled()
+		return
+	if event.echo:
 		return
 	if event.is_action_pressed("chat") and can_chat() and world.builds.placing == "":
 		open_chat()
 		get_viewport().set_input_as_handled()
 
 
+func scroll_by(n: int) -> void:
+	scroll = clampi(scroll + n, 0, maxi(0, lines.size() - 1))
+	queue_redraw()
+
+
 func open_chat() -> void:
 	if opened:
 		return
 	opened = true
+	scroll = 0
 	input.text = ""
 	input.visible = true
 	input.grab_focus()
@@ -120,17 +146,20 @@ func send_text(text: String) -> bool:
 		return false
 	last_sent = t
 	world.net.say(msg)
-	add(world.net.my_name(), msg, "me")
+	add(world.net.my_name(), msg, "me", world.net.color_of(world.net.my_id()))
 	return true
 
 
-func add(who: String, text: String, kind: String) -> void:
+## col: 말한 사람의 색(2.17, 지도 표시와 같은 색). 비우면 예전 색.
+func add(who: String, text: String, kind: String, col: Color = Color(0, 0, 0, 0)) -> void:
 	var head := "" if kind == "system" else who + ":"
 	var headw := 0.0 if head == "" else UiKit.text_width(head, SIZE, UiKit.title_font()) + 8.0
-	lines.append({"name": who, "text": text, "kind": kind, "born": t, "head": head, "headw": headw,
+	lines.append({"name": who, "text": text, "kind": kind, "born": t, "head": head, "headw": headw, "col": col,
 		"rows": _wrap(text, WIDTH - 12.0 - headw, WIDTH - 12.0)})
 	while lines.size() > KEEP:
 		lines.pop_front()
+	if opened and scroll > 0:
+		scroll = mini(scroll + 1, lines.size() - 1)
 
 
 func system(text: String) -> void:
@@ -158,7 +187,8 @@ func _draw() -> void:
 		UiKit.panel(self, Rect2(rx, y + 8, hw, 36), Color(0.04, 0.06, 0.08, 0.8), Color(0.55, 0.85, 0.9, 0.3), 8)
 		UiKit.text(self, who, Vector2(rx + 13, y + 31), 14, Color(0.7, 0.92, 0.95))
 		UiKit.panel(self, Rect2(10, y - LINE_H * limit - 6, WIDTH + 8, LINE_H * limit + 8), Color(0.03, 0.05, 0.07, 0.45), Color(1, 1, 1, 0.05), 8)
-	for i in range(lines.size() - 1, -1, -1):
+	var top := lines.size() - 1 - (scroll if opened else 0)
+	for i in range(top, -1, -1):
 		if shown >= limit:
 			break
 		var l: Dictionary = lines[i]
@@ -182,12 +212,67 @@ func _draw() -> void:
 			else:
 				if r == 0:
 					var col := Color(1.0, 0.8, 0.45, a) if l.kind == "me" else Color(0.6, 0.9, 0.98, a)
+					var pc: Color = l.get("col", Color(0, 0, 0, 0))
+					if pc.a > 0.0:
+						col = Color(pc.lerp(Color.WHITE, 0.2), a)
 					UiKit.text(self, str(l.head), Vector2(20, ly), SIZE, col, UiKit.title_font())
 				UiKit.text(self, text, Vector2(x, ly), SIZE, Color(UiKit.TEXT, a))
 			shown += 1
+	if opened:
+		var older := maxi(0, top + 1 - limit)
+		if scroll > 0 or older > 0:
+			var tip := "휠·PageUp으로 지난 글 보기" if scroll == 0 else "지난 글 %d개 위 · 휠·PageDown으로 내려가기" % scroll
+			UiKit.text(self, tip, Vector2(20, y - LINE_H * limit - 12), 12, Color(UiKit.DIM, 0.9))
 	if not opened and can_chat():
-		var hint := Controls.fmt("{chat} 채팅")
+		var hint := Controls.fmt("{chat} 채팅 · {voice} 누르고 말하기 · {mic_toggle} 마이크 계속 켜기 · {people} 사람·음성")
 		UiKit.text(self, hint, Vector2(20, y + 26), 12, Color(UiKit.DIM, 0.8))
+	_draw_voice(y)
+
+
+## 2.17 음성: 내 마이크 상태와 지금 말하는 사람
+func _draw_voice(y: float) -> void:
+	var v: Node = world.net.voice
+	if v == null:
+		return
+	var open: bool = Settings.mic_mode == "open"
+	var x := 20.0
+	var by := y + 50.0
+	var label := ""
+	var col := UiKit.DIM
+	if v.sending:
+		label = "말하는 중"
+		col = UiKit.GOOD
+	elif open:
+		label = "마이크 계속 켜짐"
+		col = UiKit.WARM
+	if label != "":
+		var w := UiKit.text_width(label, 13) + 54.0
+		UiKit.panel(self, Rect2(x - 8, by - 16, w + 46, 24), Color(0.04, 0.06, 0.08, 0.7), Color(col, 0.5), 6)
+		_mic_icon(Vector2(x + 4, by - 4), col)
+		UiKit.text(self, label, Vector2(x + 18, by + 1), 13, col)
+		var bar := Rect2(x + 22 + UiKit.text_width(label, 13), by - 8, 60, 6)
+		draw_rect(bar, Color(1, 1, 1, 0.12))
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(v.level * 6.0, 0.0, 1.0), bar.size.y)), col)
+	# 말하는 사람들(제 색)
+	var names: Array = []
+	for id in world.net.names:
+		if int(id) != world.net.my_id() and v.speaking(int(id)) and not Settings.is_muted(str(world.net.names[id])):
+			names.append(int(id))
+	var sx := x + (190.0 if label != "" else 0.0)
+	for id in names:
+		var nm := str(world.net.names[id])
+		var c: Color = world.net.color_of(id)
+		var w2 := UiKit.text_width(nm, 13) + 30.0
+		UiKit.panel(self, Rect2(sx - 8, by - 16, w2, 24), Color(0.04, 0.06, 0.08, 0.7), Color(c, 0.6), 6)
+		_mic_icon(Vector2(sx + 4, by - 4), c)
+		UiKit.text(self, nm, Vector2(sx + 16, by + 1), 13, c)
+		sx += w2 + 6.0
+
+
+func _mic_icon(c: Vector2, col: Color) -> void:
+	draw_rect(Rect2(c.x - 3, c.y - 7, 6, 10), col)
+	draw_arc(c + Vector2(0, 0), 6.0, 0.0, PI, 10, col, 1.5, true)
+	draw_line(c + Vector2(0, 6), c + Vector2(0, 9), col, 1.5, true)
 
 
 ## 줄 나누기: 첫 줄은 이름 뒤 남은 폭, 다음 줄부터 온 폭. 띄어쓰기에서 먼저 끊고, 안 되면 글자에서 끊는다.

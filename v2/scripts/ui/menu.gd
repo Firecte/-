@@ -55,6 +55,14 @@ var nick_msg: Label
 var nick_then: Callable
 var nick_back: Callable
 var nick_rng := RandomNumberGenerator.new()
+## 2.17 함께하는 사람·음성 화면
+var people_list: VBoxContainer
+var people_mic: Button
+var people_level: ProgressBar
+var people_state: Label
+var people_pvp: Button
+var people_rows := {}   # peer id → {"name": Label}
+var pause_people: Button
 var credits_back := "title"
 var missions_list: VBoxContainer
 var missions_head: Label
@@ -225,6 +233,7 @@ func _ready() -> void:
 	_build_characters()
 	_build_credits()
 	_build_missions()
+	_build_people()
 	hide_all()
 
 
@@ -232,6 +241,7 @@ func _process(delta: float) -> void:
 	t += delta
 	if current == "title":
 		queue_redraw()
+	_tick_people()
 
 
 # ── 테마 ─────────────────────────────────────────────
@@ -607,9 +617,9 @@ func _confirm_nick() -> void:
 		return
 	Settings.nickname = n
 	Settings.save_settings()
-	if world.net.is_host() and world.net.names.has(1):
-		world.net.names[1] = n
-		world.net._send_roster()
+	# 2.17: 함께하는 중에도 바꿀 수 있다(방장이 겹치지 않게 다듬어 모두에게 알린다)
+	if world.net.is_online():
+		world.net.rename(n)
 	if nick_then.is_valid():
 		nick_then.call()
 	else:
@@ -643,6 +653,9 @@ func _build_pause() -> void:
 		from_pause = true
 		show_missions())
 	_button(box, "설정", func(): show_settings("pause"))
+	pause_people = _button(box, "함께하는 사람·음성 (%s)" % Controls.key_label("people"), func():
+		from_pause = true
+		show_people())
 	pause_host_online = _button(box, "온라인 방 열기 (방 코드로 초대)", func():
 		_with_nick(func():
 			world.net.start_host_online()
@@ -722,6 +735,29 @@ func _build_settings() -> void:
 	_slider(list, "주변 소리", 0.0, 1.0, 0.05, Settings.ambience, func(x):
 		Settings.ambience = x
 		_apply(), "pct")
+	_section(list, "음성 대화 (함께하기)")
+	_choice(list, "마이크", ["%s 누르고 말하기" % Controls.key_label("voice"), "계속 켜기 (말소리가 들릴 때 보냄)"], 1 if Settings.mic_mode == "open" else 0, func(i):
+		Settings.mic_mode = "open" if i == 1 else "ptt"
+		_apply())
+	var devices := AudioServer.get_input_device_list()
+	var dev_labels: Array = []
+	for d in devices:
+		dev_labels.append("기본 마이크" if d == "Default" else d)
+	_choice(list, "마이크 장치", dev_labels, maxi(0, Array(devices).find(Settings.mic_device)), func(i):
+		Settings.mic_device = devices[i]
+		_apply()
+		if world != null:
+			world.net.voice.apply_device())
+	_slider(list, "계속 켜기 감도", 1.0, 10.0, 1.0, _gate_to_ui(Settings.mic_gate), func(x):
+		Settings.mic_gate = _ui_to_gate(x)
+		_apply())
+	_slider(list, "목소리 전체 크기", 0.0, 2.0, 0.05, Settings.voice_volume, func(x):
+		Settings.voice_volume = x
+		_apply(), "pct")
+	_toggle(list, "가까운 사람 목소리 더 크게", Settings.voice_near, func(on):
+		Settings.voice_near = on
+		_apply())
+	_label(list, "사람마다 음량과 음소거는 함께할 때 Esc 메뉴의 '함께하는 사람·음성'(%s)에서 바꿔요. 내 목소리가 메아리로 돌아가지 않게 헤드셋을 권해요." % Controls.key_label("people"), 13, UiKit.DIM)
 	_section(list, "조작")
 	_slider(list, "마우스 감도", 0.2, 3.0, 0.1, Settings.sensitivity, func(x):
 		Settings.sensitivity = x
@@ -1310,7 +1346,7 @@ func _show(id: String) -> void:
 	for k in screens:
 		screens[k].visible = k == id
 	current = id
-	if not (id in ["pause", "bag", "craft", "build", "map", "missions", "settings"]):
+	if not (id in ["pause", "bag", "craft", "build", "map", "missions", "settings", "people", "nick"]):
 		from_pause = false
 	mouse_filter = Control.MOUSE_FILTER_STOP if id != "" else Control.MOUSE_FILTER_IGNORE
 	if id != "":
@@ -1358,6 +1394,8 @@ func _refresh_pause_net() -> void:
 	pause_host_online.visible = not net.is_online()
 	pause_copy.visible = net.is_host() and net.room_code() != ""
 	pause_pvp.visible = not net.is_client()
+	pause_people.visible = net.is_online()
+	pause_people.text = "함께하는 사람·음성 (%s)" % Controls.key_label("people")
 	var pvp_on: bool = net.pvp if net.is_online() else Settings.pvp
 	pause_pvp.text = "서로 공격: %s  (누르면 %s)" % ["켜짐" if pvp_on else "꺼짐", "끔" if pvp_on else "켬"]
 	if net.is_host() and net.is_online_room():
@@ -1432,7 +1470,7 @@ func show_ending() -> void:
 
 
 func resume() -> void:
-	if from_pause and current in ["bag", "craft", "build", "map", "missions"]:
+	if from_pause and current in ["bag", "craft", "build", "map", "missions", "people"]:
 		from_pause = false
 		show_pause()
 		return
@@ -1516,6 +1554,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			if event.is_action_pressed("pause") or event.is_action_pressed("missions"):
 				resume()
 				get_viewport().set_input_as_handled()
+		"people":
+			if event.is_action_pressed("pause") or event.is_action_pressed("people"):
+				resume()
+				get_viewport().set_input_as_handled()
+			elif event.is_action_pressed("mic_toggle"):
+				world.net.voice.toggle_open()
+				_refresh_people_state()
+				get_viewport().set_input_as_handled()
 		"death":
 			if event is InputEventKey and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
 				world.respawn()
@@ -1527,3 +1573,151 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					show_characters(func(): world.new_game())
 				get_viewport().set_input_as_handled()
+
+
+# ── 2.17 함께하는 사람·음성 ──────────────────────────
+
+func _gate_to_ui(g: float) -> float:
+	return clampf(roundf(11.0 - g / 0.006), 1.0, 10.0)
+
+
+func _ui_to_gate(x: float) -> float:
+	return clampf((11.0 - x) * 0.006, 0.003, 0.06)
+
+
+func _build_people() -> void:
+	var box := _screen("people", 680)
+	_label(box, "함께하는 사람 · 음성", 32, UiKit.TEXT, true)
+	people_state = _label(box, "", 14, UiKit.WARM)
+	var mic_row := HBoxContainer.new()
+	mic_row.add_theme_constant_override("separation", 10)
+	box.add_child(mic_row)
+	people_mic = _button(mic_row, "", func():
+		world.net.voice.toggle_open()
+		_refresh_people_state())
+	people_mic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var lv := VBoxContainer.new()
+	lv.custom_minimum_size = Vector2(170, 0)
+	mic_row.add_child(lv)
+	_label(lv, "내 마이크 소리", 12, UiKit.DIM, false, false)
+	people_level = ProgressBar.new()
+	people_level.min_value = 0.0
+	people_level.max_value = 1.0
+	people_level.show_percentage = false
+	people_level.custom_minimum_size = Vector2(170, 14)
+	lv.add_child(people_level)
+	_label(box, "사람마다 목소리 크기(0~200%)와 음소거를 고를 수 있어요. 메아리가 생기지 않게 헤드셋을 권해요.", 13, UiKit.DIM)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 250)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	people_list = VBoxContainer.new()
+	people_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	people_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(people_list)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	var nb := _button(row, "내 닉네임 바꾸기", func():
+		show_nick(func(): show_people(), func(): show_people()))
+	nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	people_pvp = _button(row, "", func():
+		world.net.set_pvp(not world.net.pvp)
+		_refresh_people_state())
+	people_pvp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(box, "돌아가기", func(): resume())
+
+
+func show_people() -> void:
+	if world == null or not world.net.is_online():
+		return
+	get_tree().paused = false
+	_rebuild_people()
+	_refresh_people_state()
+	_show("people")
+
+
+func _rebuild_people() -> void:
+	for c in people_list.get_children():
+		c.queue_free()
+	people_rows.clear()
+	var net: Node = world.net
+	var ids: Array = net.names.keys()
+	ids.sort()
+	var me: int = net.my_id()
+	for id in ids:
+		var nm := str(net.names[id])
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		people_list.add_child(row)
+		var dot := ColorRect.new()
+		dot.color = net.color_of(int(id))
+		dot.custom_minimum_size = Vector2(14, 14)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(dot)
+		var who := nm + (" (방장)" if int(id) == 1 else "") + (" · 나" if int(id) == me else "")
+		var l := _label(row, who, 16, net.color_of(int(id)).lerp(Color.WHITE, 0.3), false, false)
+		l.custom_minimum_size = Vector2(200, 0)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		people_rows[int(id)] = {"name": l, "base": who}
+		if int(id) == me:
+			continue
+		var sl := HSlider.new()
+		sl.min_value = 0.0
+		sl.max_value = 2.0
+		sl.step = 0.1
+		sl.value = Settings.voice_of(nm)
+		sl.custom_minimum_size = Vector2(170, 24)
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(sl)
+		var pct := _label(row, "%d%%" % roundi(sl.value * 100.0), 14, UiKit.DIM, false, false)
+		pct.custom_minimum_size = Vector2(52, 0)
+		pct.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sl.value_changed.connect(func(x: float) -> void:
+			pct.text = "%d%%" % roundi(x * 100.0)
+			Settings.voice_people[nm] = x
+			Settings.save_settings())
+		var mute := CheckButton.new()
+		mute.text = "음소거"
+		mute.button_pressed = Settings.is_muted(nm)
+		mute.toggled.connect(func(on: bool) -> void:
+			if on:
+				Settings.voice_muted[nm] = true
+			else:
+				Settings.voice_muted.erase(nm)
+			Settings.save_settings())
+		row.add_child(mute)
+
+
+func _refresh_people_state() -> void:
+	var net: Node = world.net
+	var v: Node = net.voice
+	var open := Settings.mic_mode == "open"
+	people_mic.text = ("마이크 계속 켜짐 (누르면 %s 누르고 말하기로)" % Controls.key_label("voice")) if open else ("%s 누르고 말하기 (누르면 마이크 계속 켜기)" % Controls.key_label("voice"))
+	var head := "함께 %d명" % net.names.size()
+	if not v.input_ready():
+		head += " · 이 게임에서 마이크를 쓸 수 없어요"
+	head += " · " + net.pvp_line()
+	people_state.text = UiKit.keep_words(head)
+	people_pvp.visible = net.is_host()
+	people_pvp.text = "서로 공격: %s (누르면 %s)" % ["켜짐" if net.pvp else "꺼짐", "끔" if net.pvp else "켬"]
+
+
+## 열려 있는 동안 말하는 사람과 내 마이크 막대를 새로 쓴다
+func _tick_people() -> void:
+	if current != "people" or world == null:
+		return
+	var net: Node = world.net
+	if not net.is_online():
+		resume()
+		return
+	if net.names.size() != people_rows.size():
+		_rebuild_people()
+	var v: Node = net.voice
+	people_level.value = clampf(v.level * 6.0, 0.0, 1.0)
+	people_level.modulate = UiKit.GOOD if v.sending else Color(0.8, 0.8, 0.8)
+	for id in people_rows:
+		var talk: bool = v.sending if id == net.my_id() else v.speaking(id)
+		var muted: bool = id != net.my_id() and Settings.is_muted(str(net.names.get(id, "")))
+		people_rows[id].name.text = people_rows[id].base + ("  · 말하는 중" if talk else "") + ("  · 음소거" if muted else "")

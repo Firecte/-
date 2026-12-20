@@ -43,6 +43,10 @@ static var voice_near := true
 ## 사람별 음량(닉네임 → 0 ~ 2)과 음소거(닉네임 → true)
 static var voice_people := {}
 static var voice_muted := {}
+## 계속 켜기에서 말소리로 볼 크기(낮을수록 작은 소리도 보낸다)
+static var mic_gate := 0.012
+## 마이크 장치 이름("Default"는 기본 장치)
+static var mic_device := "Default"
 
 
 static func load_settings() -> void:
@@ -77,6 +81,8 @@ static func load_settings() -> void:
 	mic_mode = "open" if str(cfg.get_value("voice", "mic_mode", "ptt")) == "open" else "ptt"
 	voice_volume = clampf(float(cfg.get_value("voice", "volume", 1.0)), 0.0, 2.0)
 	voice_near = bool(cfg.get_value("voice", "near", true))
+	mic_gate = clampf(float(cfg.get_value("voice", "gate", 0.012)), 0.003, 0.06)
+	mic_device = str(cfg.get_value("voice", "device", "Default"))
 	voice_people = {}
 	var vp: Variant = cfg.get_value("voice", "people", {})
 	if vp is Dictionary:
@@ -117,6 +123,8 @@ static func save_settings() -> void:
 	cfg.set_value("voice", "mic_mode", mic_mode)
 	cfg.set_value("voice", "volume", voice_volume)
 	cfg.set_value("voice", "near", voice_near)
+	cfg.set_value("voice", "gate", mic_gate)
+	cfg.set_value("voice", "device", mic_device)
 	cfg.set_value("voice", "people", voice_people)
 	cfg.set_value("voice", "muted", voice_muted)
 	cfg.save(path)
@@ -163,3 +171,12 @@ static func apply_audio() -> void:
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), linear_to_db(maxf(0.0001, music)))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("SFX"), linear_to_db(maxf(0.0001, sfx)))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Ambience"), linear_to_db(maxf(0.0001, ambience)))
+
+
+## 2.17 사람별 음성 크기(닉네임으로 기억한다. 기본 1)
+static func voice_of(name: String) -> float:
+	return float(voice_people.get(name, 1.0))
+
+
+static func is_muted(name: String) -> bool:
+	return bool(voice_muted.get(name, false))

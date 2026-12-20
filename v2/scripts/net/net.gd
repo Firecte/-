@@ -63,6 +63,11 @@ var my_protect_until := 0
 var last_hurt := {}
 
 
+## 2.17 음성 대화(voice.gd)
+var voice: Node
+var _voice_counts := {}   # peer → [초, 그 초에 받은 묶음 수]
+
+
 func _ready() -> void:
 	var mp := multiplayer
 	mp.peer_connected.connect(_on_peer_connected)
@@ -80,6 +85,11 @@ func _ready() -> void:
 	if role == "" and has_room() and _room.mode == "host":
 		role = "host"
 		transport = "online"
+	voice = Node.new()
+	voice.name = "Voice"
+	voice.set_script(load("res://scripts/net/voice.gd"))
+	voice.net = self
+	add_child(voice)
 
 
 func port() -> int:
@@ -581,6 +591,13 @@ func _answer(kind: String, d: Dictionary, from: int) -> void:
 				_reply(from, r, true, {"stage": next})
 			else:
 				_reply(from, r, false, {"msg": "동료가 먼저 올렸어요"})
+		"rename_req":
+			var want := Nickname.clean(str(d.get("name", "")))
+			if want == "" or not names.has(from):
+				_reply(from, r, false, {"msg": "쓸 수 없는 이름이에요"})
+				return
+			var final := _rename(from, want)
+			_reply(from, r, true, {"name": final})
 		"hit_req":
 			var why_hit := host_hit(from, int(d.get("to", 0)), str(d.get("w", "")))
 			_reply(from, r, why_hit == "", {"msg": why_hit})
@@ -1020,8 +1037,12 @@ func chat_msg(id: int, text: String) -> void:
 		return
 	if id == multiplayer.get_unique_id():
 		return
+	# 2.17: 방장이 보내는 알림 줄(이름 바꿈 등)
+	if id == -1 and from == 1:
+		_chat_system(msg)
+		return
 	if world.chat != null:
-		world.chat.add(str(names.get(id, "동료")), msg, "mate")
+		world.chat.add(str(names.get(id, "동료")), msg, "mate", color_of(id))
 	world.sound.play("chat", -8.0)
 
 
@@ -1153,3 +1174,76 @@ func on_respawn() -> void:
 ## 내 보호가 남은 초(없으면 0)
 func protect_left() -> float:
 	return maxf(0.0, float(my_protect_until - Time.get_ticks_msec()) / 1000.0)
+
+
+# ── 2.17 음성 대화 ───────────────────────────────────
+
+## 내 목소리 묶음을 보낸다(방장은 모두에게, 참가자는 방장에게)
+func send_voice(pkt: PackedByteArray) -> void:
+	if is_host():
+		for p in ready_peers:
+			voice_pkt.rpc_id(p, 1, pkt)
+	elif is_client():
+		voice_pkt.rpc_id(1, 0, pkt)
+
+
+## 소리 묶음. 늦게 온 것은 버려도 되므로 믿지 않는 순서 통로(2번)로 보낸다. id는 말한 사람(참가자가 보낼 때는 0).
+@rpc("any_peer", "call_remote", "unreliable_ordered", 2)
+func voice_pkt(id: int, pkt: PackedByteArray) -> void:
+	var from := multiplayer.get_remote_sender_id()
+	if pkt.size() < Adpcm.HEADER or pkt.size() > 4096:
+		return
+	if is_host():
+		if not ready_peers.has(from) or not _voice_allowed(from):
+			return
+		id = from
+		for p in ready_peers:
+			if p != from:
+				voice_pkt.rpc_id(p, id, pkt)
+	elif from != 1:
+		return
+	if id == multiplayer.get_unique_id() or voice == null:
+		return
+	voice.receive(id, pkt)
+
+
+## 방장: 한 사람이 1초에 VoiceRules.MAX_RATE개까지만 다시 보낸다
+func _voice_allowed(id: int) -> bool:
+	var sec := Time.get_ticks_msec() / 1000
+	var c: Array = _voice_counts.get(id, [sec, 0])
+	if int(c[0]) != sec:
+		c = [sec, 0]
+	c[1] = int(c[1]) + 1
+	_voice_counts[id] = c
+	return int(c[1]) <= VoiceRules.MAX_RATE
+
+
+# ── 2.17 게임 중 닉네임 바꾸기 ───────────────────────
+
+## 내 닉네임을 바꾼다(방장이 겹치지 않게 다듬어 모두에게 알린다)
+func rename(want: String) -> void:
+	if is_host():
+		_rename(1, want)
+	elif is_client():
+		request("rename_req", {"name": want}, func(ok: bool, d: Dictionary) -> void:
+			if not ok:
+				world.state.note(str(d.get("msg", "이름을 바꾸지 못했어요"))))
+
+
+## 방장: id의 이름을 바꾸고 목록·채팅으로 알린다. 다듬은 이름을 돌려준다.
+func _rename(id: int, want: String) -> String:
+	var before := str(names.get(id, ""))
+	var others: Array = []
+	for k in names:
+		if int(k) != id:
+			others.append(names[k])
+	var final := Nickname.unique(Nickname.clean(want), others)
+	if final == "" or final == before:
+		return before
+	names[id] = final
+	_send_roster()
+	var line := "%s님이 이름을 %s 바꿨어요" % [before, Korean.josa(final, "으로")]
+	_chat_system(line)
+	for p in ready_peers:
+		chat_msg.rpc_id(p, -1, line)
+	return final

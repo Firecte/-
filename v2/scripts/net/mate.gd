@@ -23,6 +23,8 @@ var lamp_pos := Vector3(-0.3, 0.72, -0.05)
 var flinch_t := 0.0
 ## 2.17 이 사람의 색(이름표·지도 표시가 같은 색)
 var color := Color(1.0, 0.86, 0.62)
+## 2.17 말하는 중(음성 대화)
+var talking := false
 
 
 func _ready() -> void:
@@ -129,4 +131,4 @@ func _process(delta: float) -> void:
 	lamp.light_energy = (0.3 + 1.4 * e) * (1.0 + 0.05 * sin(t * 11.0))
 	lamp.omni_range = 3.0 + 6.0 * e
 	lamp_core.scale = Vector3.ONE * (0.5 + 0.7 * e)
-	tag.text = "%s · %s" % [mate_name, Characters.info(character)["name"]] + ("  (쓰러짐)" if dead else "")
+	tag.text = "%s · %s" % [mate_name, Characters.info(character)["name"]] + ("  (쓰러짐)" if dead else "") + ("\n(말하는 중)" if talking else "")

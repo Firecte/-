@@ -504,6 +504,36 @@ func _initialize() -> void:
 		await shot("61_players_map")
 		world.menu.resume()
 		await frames(3)
+		if wants("people217"):
+			# 2.17: 음성 대화(말하는 사람 표시, 마이크 계속 켜기)와 함께하는 사람 화면(사람별 음량·음소거)
+			Settings.mic_mode = "open"
+			Settings.voice_people = {"졸린부엉이": 1.4}
+			Settings.voice_muted = {"Maple": true}
+			var v: Node = world.net.voice
+			v._hang = 100.0
+			var pk := Adpcm.encode(PackedInt32Array([0, 4000, 8000, 4000, 0, -4000, -8000, -4000]), [0, 0])
+			world.chat.system("날쌘수달님이 숲에 들어왔습니다")
+			world.chat.add("날쌘수달", "목소리 들려요?", "mate", world.net.color_of(2))
+			world.chat.add("불씨지기", "잘 들려요! 오두막 앞에서 봐요", "me", world.net.color_of(1))
+			v.receive(2, pk)
+			v.receive(3, pk)
+			# 느린 화면 찍기에서도 '말하는 중'이 보이게 마지막 받은 때를 앞으로 당겨 둔다
+			v.speakers[2].last = Time.get_ticks_msec() + 600000
+			v.speakers[3].last = Time.get_ticks_msec() + 600000
+			for k in 20:
+				v.level = 0.08
+				await frames(1)
+			await shot("63_voice_hud")
+			world.menu.show_people()
+			for k in 12:
+				v.level = 0.08
+				await frames(1)
+			await shot("64_people_voice")
+			world.menu.resume()
+			Settings.mic_mode = "ptt"
+			Settings.voice_people = {}
+			Settings.voice_muted = {}
+			world.chat.clear()
 		if wants("uiscale217"):
 			Settings.ui_scale = 1.25
 			Settings.apply_display(world.get_viewport())

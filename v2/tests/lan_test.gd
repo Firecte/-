@@ -219,6 +219,19 @@ func host() -> void:
 	await wait(0.3)
 	var guard_hit: String = world.net.host_hit(1, mid, "gun")
 	check(guard_hit.contains("보호"), "a mate who just respawned is protected for a while (%s)" % guard_hit)
+	# 2.17 음성: 동료 목소리 묶음이 오고, 내 목소리도 보낸다
+	for j in 5:
+		world.net.voice.send_samples(tone(j))
+		await wait(0.04)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and world.net.voice.received < 5:
+		await wait(0.05)
+	check(world.net.voice.received >= 5 and world.net.voice.speakers.has(mid), "the mate's voice packets arrive and play (%d)" % world.net.voice.received)
+	# 2.17 게임 중 닉네임 바꾸기
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and world.net.names.get(mid, "") != "새수달":
+		await wait(0.05)
+	check(world.net.names.get(mid, "") == "새수달" and _heard(world, "", "%s님이 이름을 새수달로 바꿨어요" % MATE_NAME), "the mate renames themselves in the middle of play")
 	# 2.17: 함께할 때 방장이 다시 시작해도 모두의 시계는 그대로
 	var before: float = world.state.clock
 	world.respawn()
@@ -382,6 +395,14 @@ func client() -> void:
 	await wait(3.0)
 
 
+## 검사용 목소리: 40ms 사인파
+func tone(k: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for i in VoiceRules.PACKET:
+		out.append(int(sin(TAU * (300.0 + k * 40.0) * i / VoiceRules.RATE) * 9000.0))
+	return out
+
+
 ## 채팅 보내기(채팅은 연달아 보내지 못하므로 잠깐 기다렸다가)
 func say(world: Node, text: String) -> void:
 	var t0 := Time.get_ticks_msec()
@@ -498,3 +519,18 @@ func client_2_17(world: Node) -> void:
 	world.respawn()
 	check(not s.dead and world.net.protect_left() > 8.0, "after respawning I am protected for 10 seconds")
 	await say(world, "다시 시작")
+	# 2.17 음성: 내 목소리 묶음을 보내고 방장의 것을 받는다
+	await wait(0.5)
+	for j in 5:
+		world.net.voice.send_samples(tone(j))
+		await wait(0.04)
+	check(world.net.voice.sent >= 5, "my voice packets go out")
+	world.net.rename("새수달")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and world.net.voice.received < 5:
+		await wait(0.05)
+	check(world.net.voice.received >= 5 and world.net.voice.speakers.has(1), "the host's voice reaches me (%d packets)" % world.net.voice.received)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and world.net.my_name() != "새수달":
+		await wait(0.05)
+	check(world.net.my_name() == "새수달" and host_mate.mate_name == HOST_NAME, "renaming in play reaches everyone")

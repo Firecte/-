@@ -1,0 +1,108 @@
+class_name VoiceRules
+extends RefCounted
+## 2.17 음성 대화 규칙(노드와 분리해 헤드리스로 검사한다).
+## 마이크 소리를 16kHz 한 줄로 줄이고, 40ms씩 묶어 ADPCM으로 보낸다. 받는 쪽은 사람마다 음량·음소거·거리를 본다.
+
+const RATE := 16000
+## 묶음 하나의 표본 수(40ms)
+const PACKET := 640
+## 계속 켜기에서 말소리로 볼 크기(RMS)와, 말이 끊긴 뒤 조금 더 보내는 시간(초)
+const GATE := 0.012
+const HANG := 0.4
+## 받는 쪽 소리 대기열 한도(초): 넘으면 묶음을 버려 늦어지지 않게 한다
+const MAX_QUEUE := 0.22
+## 말이 끊긴 뒤 다시 시작할 때 앞에 까는 고요(초): 늦게 온 묶음 때문에 끊기지 않게
+const PREBUFFER := 0.06
+## 가까운 사람 목소리가 더 크게: 이 거리까지는 그대로, 멀면 줄되 바닥 아래로는 줄지 않는다
+const NEAR := 12.0
+const FAR := 140.0
+const FLOOR := 0.3
+## 한 사람이 1초에 보낼 수 있는 묶음 수(방장이 넘는 것은 버린다)
+const MAX_RATE := 40
+
+
+## 스테레오 입력을 한 줄로 합치고 ratio(입력 표본률 / 16000)만큼 줄인다(구간 평균).
+## carry = {"pos", "sum", "cnt"}: 이어지는 호출 사이에 남은 것
+static func downmix(buf: PackedVector2Array, ratio: float, carry: Dictionary) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if ratio <= 0.0:
+		return out
+	var pos: float = carry.get("pos", 0.0)
+	var sum: float = carry.get("sum", 0.0)
+	var cnt: int = carry.get("cnt", 0)
+	for v in buf:
+		sum += (v.x + v.y) * 0.5
+		cnt += 1
+		pos += 1.0
+		if pos >= ratio:
+			pos -= ratio
+			out.append(sum / float(cnt))
+			sum = 0.0
+			cnt = 0
+	carry["pos"] = pos
+	carry["sum"] = sum
+	carry["cnt"] = cnt
+	return out
+
+
+static func to_int16(f: PackedFloat32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(f.size())
+	for i in f.size():
+		out[i] = clampi(int(round(f[i] * 32767.0)), -32768, 32767)
+	return out
+
+
+static func to_frames(s: PackedInt32Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(s.size())
+	for i in s.size():
+		var v := float(s[i]) / 32768.0
+		out[i] = Vector2(v, v)
+	return out
+
+
+## 소리 크기(RMS, 0~1)
+static func level(f: PackedFloat32Array) -> float:
+	if f.is_empty():
+		return 0.0
+	var acc := 0.0
+	for x in f:
+		acc += x * x
+	return sqrt(acc / float(f.size()))
+
+
+static func level_int(s: PackedInt32Array) -> float:
+	if s.is_empty():
+		return 0.0
+	var acc := 0.0
+	for x in s:
+		var v := float(x) / 32768.0
+		acc += v * v
+	return sqrt(acc / float(s.size()))
+
+
+## 보낼지: "ptt"면 키를 누른 동안, "open"이면 말소리가 들릴 때(끊긴 뒤 HANG초 더).
+## hang: 남은 덤 시간(초). [보낼지, 새 hang]
+static func should_send(mode: String, held: bool, lvl: float, hang: float, delta: float, gate: float = GATE) -> Array:
+	if mode == "open":
+		if lvl >= gate:
+			return [true, HANG]
+		var left := maxf(0.0, hang - delta)
+		return [left > 0.0, left]
+	return [held, 0.0]
+
+
+## 거리에 따른 크기(가까운 사람 더 크게를 끄면 늘 1)
+static func distance_gain(dist: float, near_on: bool) -> float:
+	if not near_on or dist <= NEAR:
+		return 1.0
+	var k := clampf((dist - NEAR) / (FAR - NEAR), 0.0, 1.0)
+	return lerpf(1.0, FLOOR, k)
+
+
+## 최종 음량(배수): 전체 × 사람별 × 거리. 음소거면 0.
+static func gain(master: float, person: float, dist: float, near_on: bool, muted: bool) -> float:
+	if muted:
+		return 0.0
+	return clampf(master, 0.0, 2.0) * clampf(person, 0.0, 2.0) * distance_gain(dist, near_on)

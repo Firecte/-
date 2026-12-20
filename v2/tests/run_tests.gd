@@ -1664,6 +1664,7 @@ func rules_2_17() -> void:
 	check(items == {"rock": 3, "branch": 99}, "items the host sends are cleaned (unknown, negative and huge counts)")
 	check("reply" in Net.HOST_ONLY and "pickup_take" in Net.HOST_ONLY and "build" in Net.HOST_ONLY, "only the host may send replies, take shared pickups and place builds")
 	pvp_rules()
+	voice_rules()
 	check(UiKit.initial("날쌘수달") == "날" and UiKit.initial(" maple") == "M" and UiKit.initial("") == "?", "map marks show the first letter of a name")
 	var cols := {}
 	for c in Net.COLORS:
@@ -1723,3 +1724,51 @@ func scene_2_17() -> void:
 	check(absf(l.z - 0.3) < 0.01, "standing inside the room is fine")
 	world.queue_free()
 	await frames(3)
+
+
+func voice_rules() -> void:
+	# ADPCM: 440Hz 소리를 줄였다 풀면 거의 같다
+	var tone := PackedInt32Array()
+	for i in VoiceRules.PACKET:
+		tone.append(int(sin(TAU * 440.0 * i / VoiceRules.RATE) * 12000.0))
+	var st := [0, 0]
+	var pkt := Adpcm.encode(tone, st)
+	check(pkt.size() == Adpcm.HEADER + VoiceRules.PACKET / 2, "a 40 ms voice packet is %d bytes (about 66 kbps)" % pkt.size())
+	var back := Adpcm.decode(pkt)
+	var err := 0.0
+	for i in range(40, tone.size()):
+		err += absf(back[i] - tone[i])
+	err /= float(tone.size() - 40)
+	check(back.size() == tone.size() and err < 700.0, "ADPCM round trip keeps the voice (mean error %.0f of 12000)" % err)
+	var pkt2 := Adpcm.encode(tone, st)
+	var back2 := Adpcm.decode(pkt2)
+	check(absf(back2[0] - tone[0]) < 1500.0, "each packet carries its own start, so a lost packet does not break the next")
+	check(Adpcm.decode(PackedByteArray([1, 2])).is_empty(), "a broken packet decodes to nothing")
+	var odd := Adpcm.decode(Adpcm.encode(PackedInt32Array([100, 200, 300]), [0, 0]), 3)
+	check(odd.size() == 3, "an odd number of samples survives")
+	# 48kHz 스테레오 → 16kHz 한 줄
+	var buf := PackedVector2Array()
+	for i in 4800:
+		var v := sin(TAU * 300.0 * i / 48000.0) * 0.5
+		buf.append(Vector2(v, v))
+	var carry := {}
+	var mono := VoiceRules.downmix(buf, 3.0, carry)
+	check(mono.size() == 1600, "100 ms at 48 kHz becomes 1600 samples at 16 kHz")
+	var mono2 := VoiceRules.downmix(buf.slice(0, 1000), 2.75625, carry)
+	check(mono2.size() >= 362 and mono2.size() <= 363, "44.1 kHz input is resampled too (fractions carry over)")
+	check(absf(VoiceRules.level(mono) - 0.5 / sqrt(2.0)) < 0.03, "the mic level is measured (RMS)")
+	# 보낼지
+	check(VoiceRules.should_send("ptt", true, 0.0, 0.0, 0.016)[0] and not VoiceRules.should_send("ptt", false, 0.9, 0.0, 0.016)[0], "push-to-talk sends only while the key is held")
+	var r1 := VoiceRules.should_send("open", false, 0.05, 0.0, 0.016)
+	var r2 := VoiceRules.should_send("open", false, 0.001, r1[1], 0.2)
+	var r3 := VoiceRules.should_send("open", false, 0.001, r2[1], 0.3)
+	check(r1[0] and r2[0] and not r3[0], "always-on mic sends while you talk, a little after, then stops in silence")
+	check(VoiceRules.gain(1.0, 1.0, 5.0, true, false) == 1.0 and is_equal_approx(VoiceRules.gain(1.0, 1.0, 400.0, true, false), VoiceRules.FLOOR) and VoiceRules.gain(1.0, 1.0, 400.0, false, false) == 1.0, "near voices are louder, far ones fade to a floor (or stay equal when turned off)")
+	check(VoiceRules.gain(1.0, 1.5, 0.0, true, true) == 0.0 and is_equal_approx(VoiceRules.gain(0.5, 1.5, 0.0, true, false), 0.75), "per-person volume and mute")
+	Settings.voice_people = {"수달": 1.6}
+	Settings.voice_muted = {"부엉이": true}
+	check(Settings.voice_of("수달") == 1.6 and Settings.voice_of("누구") == 1.0 and Settings.is_muted("부엉이") and not Settings.is_muted("수달"), "volume and mute are remembered by nickname")
+	Settings.voice_people = {}
+	Settings.voice_muted = {}
+	check(InputMap.has_action("voice") and Controls.current_code("voice") == "key:86" and Controls.current_code("mic_toggle") == "key:78", "push to talk is V, always-on mic toggles with N")
+	check(bool(ProjectSettings.get_setting("audio/driver/enable_input", false)), "microphone input is enabled in the project")
