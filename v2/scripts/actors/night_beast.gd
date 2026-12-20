@@ -234,7 +234,7 @@ static func wolf_step(pos: Vector3, target: Vector3, hold: float, turn: float, f
 		var d := away.length()
 		var keep: float = f.w * 1.5
 		if d < keep and d > 0.01:
-			move += away / d * WOLF_SPEED * 1.5 * (1.0 - d / keep + 0.3)
+			move += away / d * WOLF_SPEED * 2.2 * (1.0 - d / keep + 0.3)
 	return pos + move.limit_length(WOLF_SPEED * 1.4) * dt
 
 

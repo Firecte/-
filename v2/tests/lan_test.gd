@@ -254,6 +254,25 @@ func host() -> void:
 	check(_heard(world, "새수달", "살림 확인"), "the mate finished the hearth and chest check")
 	check(hh.hearth and is_instance_valid(hh.hearth_fire) and hh.hearth_fire.hearth, "the mate's hearth stands in the house here too")
 	check(int(chest.items.get("rock", 0)) == 3 and int(chest.items.get("branch", 0)) == 3, "the mate put branches in and took stones out of the shared chest (%s)" % str(chest.items))
+	# 2.18: 꽂은 횃불과 손에 든 도구가 동료에게 보이고, 동료가 뽑으면 여기서도 사라진다
+	world.state.tools["axe"] = true
+	world.player.sync_hotbar()
+	world.state.add("torch", 1)
+	world.player.select("torch")
+	var planted: bool = world.plant_torch()
+	world.player.select("axe")
+	check(planted and world.torches.get_child_count() == 1 and world.player.held == "axe", "the host plants a torch and takes out the axe (2.18)")
+	await say(world, "횃불 준비")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 30000 and not _heard(world, "새수달", "횃불 확인"):
+		await wait(0.1)
+	check(_heard(world, "새수달", "횃불 확인"), "the mate finished the torch check")
+	check(world.torches.get_child_count() == 0, "the mate pulled the planted torch out, so it is gone here too")
+	var knife_here := false
+	for pk in world.pickups.get_children():
+		if pk.id == "knife":
+			knife_here = true
+	check(knife_here, "a tool the mate dropped from the bag lies on the ground here")
 	await wait(4.0)
 
 
@@ -618,3 +637,26 @@ func client_2_17(world: Node) -> void:
 		await wait(0.05)
 	check(s.count("rock") == r0 + 2 and int(chest.items.get("rock", 0)) == 3, "taking stones out of the shared chest")
 	await say(world, "살림 확인")
+	# 2.18 꽂은 횃불·든 도구·떨군 도구
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 20000 and not (_heard(world, HOST_NAME, "횃불 준비") and world.torches.get_child_count() > 0):
+		await wait(0.1)
+	check(world.torches.get_child_count() == 1, "the host's planted torch stands here too (2.18)")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 3000 and not (host_mate.held == "axe" and host_mate.held_node != null):
+		await wait(0.05)
+	check(host_mate.held == "axe" and host_mate.held_node != null, "the host's axe shows in their hand")
+	if world.torches.get_child_count() > 0:
+		var tt: Node = world.torches.get_child(0)
+		world.player.global_position = tt.global_position + Vector3(1.5, 0.5, 0)
+		await wait(0.8)
+		s.torch_time = 0.0
+		world.take_torch(tt)
+		t0 = Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 5000 and (s.torch_time <= 0.0 or world.torches.get_child_count() > 0):
+			await wait(0.05)
+		check(s.torch_time > 0.0 and world.torches.get_child_count() == 0, "pulling out the host's torch: the host says yes and I carry it")
+	s.tools["knife"] = true
+	check(world.drop_from_bag("knife", 1) == 1 and not s.has_tool("knife"), "dropping a tool from the bag")
+	await wait(1.0)
+	await say(world, "횃불 확인")

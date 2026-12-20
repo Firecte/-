@@ -40,9 +40,10 @@ func _ready() -> void:
 	mound.material_override = Shapes.material(0.95)
 	add_child(mound)
 	var top := Vector3(0, 0.12 + ToolMeshes.tip("torch") * SCALE + 0.04, 0)
-	flame = Fx.flame(0.16)
+	flame = Fx.flame(0.26)
 	flame.position = top
-	flame.amount = 22
+	flame.amount = 16
+	flame.local_coords = true
 	add_child(flame)
 	light = OmniLight3D.new()
 	light.light_color = Color(1.0, 0.62, 0.3)

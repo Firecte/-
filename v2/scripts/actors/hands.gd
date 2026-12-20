@@ -79,10 +79,17 @@ func _box(size: Vector3) -> BoxMesh:
 	return b
 
 
+## 2.18: 손·소매·든 도구는 따로 층(HAND_LAYER)에 두어 손에 든 횃불 빛이 바로 곁의 팔을 하얗게 태우지 않게 한다
+## (전에는 팔이 너무 밝아 번짐이 화면 왼쪽을 덮었다). 해·달·등불은 그대로 손을 비춘다.
+const HAND_LAYER := 1 << 19
+
+
 func _no_shadow(n: Node) -> void:
 	for c in n.get_children():
 		if c is GeometryInstance3D:
 			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if c is MeshInstance3D:
+				c.layers = HAND_LAYER
 		_no_shadow(c)
 
 
@@ -174,18 +181,21 @@ func _build_torch() -> void:
 	mi.material_override = Shapes.material(0.9)
 	torch_node.add_child(mi)
 	# 2.18: 불꽃을 작고 촘촘하게(눈앞을 덜 가리게)
-	torch_flame = Fx.flame(0.1)
-	torch_flame.amount = 18
+	# 전역 좌표 입자는 노드 크기를 따르지 않아 불꽃 한 장이 0.5m 넘게 커져 화면을 덮었다 → 손 좌표로 작게
+	torch_flame = Fx.flame(0.16)
+	torch_flame.amount = 14
 	torch_flame.position = Vector3(0, 0.38, 0)
-	torch_flame.local_coords = false
+	torch_flame.local_coords = true
 	torch_node.add_child(torch_flame)
+	# 빛은 손이 아니라 앞쪽 땅을 비춘다(손 층은 빼고)
 	torch_light = OmniLight3D.new()
 	torch_light.light_color = Color(1.0, 0.6, 0.3)
 	torch_light.omni_range = 11.0
-	torch_light.light_energy = 1.6
+	torch_light.light_energy = 1.5
 	torch_light.shadow_enabled = false
-	torch_light.position = Vector3(0, 0.45, 0)
-	torch_node.add_child(torch_light)
+	torch_light.light_cull_mask = 0xFFFFF & ~HAND_LAYER
+	torch_light.position = Vector3(-0.2, 0.25, -0.9)
+	add_child(torch_light)
 	torch_node.rotation = Vector3(0, 0, -PI * 0.5)
 	torch_node.visible = false
 	left.grip.add_child(torch_node)

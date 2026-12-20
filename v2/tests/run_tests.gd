@@ -57,6 +57,9 @@ func _initialize() -> void:
 		# 2.17 장면만(고치는 동안 빨리 돌리기)
 		await scene_2_17()
 		await create_timer(0.15).timeout
+	elif OS.get_cmdline_user_args().has("218"):
+		await scene_2_18()
+		await create_timer(0.15).timeout
 	elif not OS.get_cmdline_user_args().has("core"):
 		await smoke_scene()
 		await desert_scene()
@@ -65,6 +68,7 @@ func _initialize() -> void:
 		await scene_2_14()
 		await scene_2_16()
 		await scene_2_17()
+		await scene_2_18()
 		# 마지막 월드를 지운 뒤 오디오 스레드가 반복 재생 중인 소리를 놓도록 기다린다.
 		await create_timer(0.15).timeout
 	_clean_files()
@@ -1685,6 +1689,9 @@ func rules_2_18() -> void:
 	check(Durability.use(s, "spear") and s.count("spear") == 1 and Durability.left(s, "spear") == Durability.max_of("spear"), "a worn spear breaks and the next one is new")
 	check(Durability.left(s, "torch") == 0 and Durability.ratio(s, "torch") == 1.0, "torches burn instead of wearing")
 	check(Durability.clean({"axe": 999, "nope": 3, "knife": 5}) == {"knife": 5}, "saved wear is cleaned")
+	# 2.18 버그 7: 마이크 끄기
+	check(VoiceRules.next_mode("ptt") == "open" and VoiceRules.next_mode("open") == "off" and VoiceRules.next_mode("off") == "ptt", "N cycles push-to-talk, open mic and off")
+	check(not VoiceRules.mic_wanted("off", true, 0.0) and not VoiceRules.mic_wanted("ptt", false, 5.0) and VoiceRules.mic_wanted("ptt", true, 0.0) and VoiceRules.mic_wanted("open", false, 9.0), "the mic is only opened when it is wanted")
 	# 아래 칸: 맨손이 먼저, 그 뒤로 얻은 차례
 	var h := fresh()
 	check(Hotbar.sync([], h) == ["hand"], "the hotbar starts with bare hands")
@@ -1858,6 +1865,139 @@ func scene_2_17() -> void:
 	await frames(3)
 
 
+## 2.18 장면: 아래 칸, 돌칼, 내구도, 횃불 꽂기, 밤 짐승, 서리귀 체력, 쓰러지면 떨구기, 오르기, 풀줄기
+func scene_2_18() -> void:
+	var world: Node = await make_world("new", 5151)
+	await frames(5)
+	world.menu.hide_all()
+	world.start_game(false)
+	await frames(5)
+	var s: SurvivalState = world.state
+	var pl: Node = world.player
+	check(not world.loading.visible or world.loading.modulate.a < 1.0, "the loading screen fades out once the forest is ready")
+	# 야영지 둘레 억센 풀 무더기(풀줄기)
+	var tufts := 0
+	for e in world.scatter.fixed:
+		if e.type == "tuft" and Vector2(e.pos.x, e.pos.z).length() < 30.0:
+			tufts += 1
+	check(tufts >= 12, "tufts of grass (fiber) grow around the camp (%d)" % tufts)
+	check(int(world.scatter.TYPES["tuft"]["give"]["fiber"]) == 2, "a tuft gives two fiber")
+	# 2.18 버그 5: 짐승 묶음은 한 번에 60마리, 13바이트씩(1200바이트 안쪽)
+	var herd_list: Array = []
+	for a in world.animals.get_children():
+		if a.alive() and herd_list.size() < Net.HERD_PACK:
+			herd_list.append(a)
+	var packed: PackedByteArray = Net.pack_herd(herd_list)
+	var rows: Array = Net.unpack_herd(packed)
+	check(herd_list.size() == Net.HERD_PACK and packed.size() == Net.HERD_PACK * Net.HERD_BYTES and packed.size() <= 1200, "a herd packet of %d animals is %d bytes, under the MTU" % [herd_list.size(), packed.size()])
+	check(rows.size() == herd_list.size() and int(rows[0][0]) == int(herd_list[0].uid) and absf(float(rows[0][2]) - herd_list[0].global_position.x) < 0.05, "a herd packet unpacks to the same animals")
+	# 아래 칸: 얻은 차례, 숫자 키, 휠
+	s.tools["knife"] = true
+	pl.sync_hotbar()
+	s.tools["axe"] = true
+	pl.sync_hotbar()
+	check(s.hotbar == ["hand", "knife", "axe"], "the knife made first sits before the axe")
+	pl.select_index(1)
+	check(pl.held == "knife", "key 2 takes out the stone knife")
+	pl.cycle(1)
+	check(pl.held == "axe", "the wheel turns to the next tool")
+	pl.cycle(1)
+	check(pl.held == "hand", "and back round to bare hands")
+	pl.select("knife")
+	await frames(3)
+	check(pl.hands.items["knife"].visible, "the stone knife shows in the hand")
+	check(pl.held_auto_axe() == false and pl.hand_like() == false, "holding the knife does not swing the axe for you")
+	pl.select("hand")
+	# 내구도: 부서지면 손이 비고 칸에서 빠진다
+	pl.select("axe")
+	s.wear["axe"] = 1
+	world.interact.wear("axe")
+	await frames(2)
+	check(not s.has_tool("axe") and pl.held == "hand" and not s.hotbar.has("axe"), "a broken axe leaves the hand and the hotbar")
+	# 횃불 꽂기·뽑기
+	s.add("torch", 2)
+	pl.select("torch")
+	await frames(2)
+	check(s.torch_time > 0.0, "taking out a torch lights it")
+	var burn: float = s.torch_time
+	check(world.plant_torch() and world.torches.get_child_count() == 1, "a torch can be planted in the ground")
+	var st: Node = world.torches.get_child(0)
+	check(s.torch_time == 0.0 and pl.held == "hand" and absf(st.time_left - burn) < 1.0, "the planted torch keeps its burn time")
+	var near := false
+	for f in world.fire_sources():
+		if Vector3(f.x, f.y, f.z).distance_to(st.global_position) < 0.1:
+			near = true
+	check(near, "a planted torch keeps night creatures away")
+	var snap: Dictionary = SaveGame.snapshot(world)
+	check(snap.get("torches", []).size() == 1, "planted torches are saved")
+	world.take_torch(st)
+	await frames(2)
+	check(s.torch_time > 0.0 and pl.held == "torch" and world.torches.get_child_count() == 0, "pulling it out again carries it on")
+	pl.select("hand")
+	s.torch_time = 0.0
+	# 밤 짐승
+	s.clock = SurvivalState.DAY_SECONDS + 30.0
+	var at: Vector3 = pl.global_position + Vector3(8, 0, 0)
+	var wolf: Node = world.spawner.spawn_wraith("wolf", at)
+	var wisp: Node = world.spawner.spawn_wraith("wisp", at + Vector3(0, 0, 3))
+	var frost: Node = world.spawner.spawn_wraith("frost", at + Vector3(0, 0, -3))
+	await frames(3)
+	check(wolf.is_in_group("wraith") and wisp.is_in_group("wraith"), "the new night creatures are chased off like wraiths")
+	check(wolf.describe().contains("어스름이리") and wisp.describe().contains("홀림불"), "the dusk wolf and the will-o'-wisp have names")
+	frost.hurt(pl.global_position, 1.0)
+	check(not frost.banished and frost.hp > 0.0, "one torch swing no longer banishes a frost wraith")
+	frost.hurt(pl.global_position, 1.0)
+	frost.hurt(pl.global_position, 1.0)
+	check(frost.banished, "three swings do")
+	wolf.hurt(pl.global_position, 1.0)
+	check(not wolf.banished and wolf.recoil_t > 0.0, "a struck wolf backs off")
+	wolf.hurt(pl.global_position, 1.0)
+	wisp.hurt(pl.global_position, 1.0)
+	check(wolf.banished and wisp.banished, "a second hit scatters the wolf, one pops the wisp")
+	var e0: float = s.ember
+	var wisp2: Node = world.spawner.spawn_wraith("wisp", pl.global_position + Vector3(1.0, 0, 0))
+	for k in 60:
+		wisp2.fade = 1.0
+		wisp2._process(1.0 / 60.0)
+	check(s.ember < e0, "a will-o'-wisp beside you sips the ember")
+	var script: GDScript = load("res://scripts/actors/night_beast.gd")
+	var wp := Vector3(30, 0, 0)
+	for k in 400:
+		wp = script.wolf_step(wp, Vector3.ZERO, 6.0, 1.0, [], 0.05)
+	check(absf(Vector2(wp.x, wp.z).length() - 6.0) < 1.5, "dusk wolves circle at the edge of the light")
+	var wf := Vector3(30, 0, 0)
+	for k in 400:
+		wf = script.wolf_step(wf, Vector3.ZERO, 1.0, 1.0, [Vector4(0, 0, 0, CampfireState.WARM_RADIUS)], 0.05)
+	check(Vector2(wf.x, wf.z).length() > CampfireState.WARM_RADIUS, "they keep away from a campfire")
+	s.clock = SurvivalState.START_CLOCK
+	for w in world.wraiths.get_children():
+		w.queue_free()
+	# 쓰러지면 그 자리에 모두 떨군다(도구도)
+	s.tools["knife"] = true
+	s.add("rock", 7)
+	var here: Vector3 = pl.global_position
+	var before: int = world.pickups.get_child_count()
+	s.die("test")
+	await frames(4)
+	var dropped := {}
+	for p in world.pickups.get_children():
+		if p.global_position.distance_to(here) < 6.0:
+			dropped[p.id] = int(dropped.get(p.id, 0)) + int(p.amount)
+	check(world.pickups.get_child_count() > before and int(dropped.get("rock", 0)) == 7 and int(dropped.get("knife", 0)) == 1, "falling drops the bag and the tools where you fell")
+	world.menu.hide_all()
+	world.respawn()
+	await frames(3)
+	# 오르기: 바닥 각도
+	check(pl.floor_max_angle > deg_to_rad(50.0), "steeper hills can be walked up")
+	check(Player_run() < 7.0, "sprinting is a little slower")
+	world.queue_free()
+	await frames(3)
+
+
+func Player_run() -> float:
+	return float(load("res://scripts/actors/player.gd").RUN)
+
+
 ## 2.17: 화덕·침대·상자·울타리, 토끼, 다시 시작
 func home_scene(world: Node, h: Node) -> void:
 	var s: SurvivalState = world.state
@@ -1881,7 +2021,14 @@ func home_scene(world: Node, h: Node) -> void:
 	s.grant({"rock": 10, "log": 1})
 	check(b.begin("hearth") == "" and b.why.contains("이미"), "only one hearth per house")
 	b.cancel()
+	# 2.18 버그 1·2: 침대를 놓아도 문은 열린 그대로, 집 안 모닥불 자리는 집 바닥 높이
+	if h.door != null and not h.door.open:
+		h.door.set_open(true, true)
 	check(b.begin("bed") == "" and b.confirm() and h.bed and h.bed_body != null, "a bed is built along the side wall")
+	check(h.door != null and is_instance_valid(h.door) and h.door.open, "placing a bed keeps the door open (2.18)")
+	world.player.global_position = inside
+	var spot_y: float = world.player.fire_spot().y
+	check(spot_y >= h.global_position.y + h.floor_y - 0.02, "a fire lit inside the house sits on its floor, not under it (2.18)")
 	world.lie_down(h.bed_body)
 	check(s.has_home() and h.bed_body.is_home(), "lying on the bed makes it home")
 	s.die("test")

@@ -472,6 +472,8 @@ func _initialize() -> void:
 		await shot("42_mates")
 		for a in made:
 			a.queue_free()
+	if wants("s218"):
+		await scene_218(s, fire)
 	if wants("pause_online"):
 		var r: OnlineRoom = world.net.room()
 		r.mode = "host"
@@ -808,6 +810,134 @@ func find_tree_body(i: int) -> Node:
 
 
 # ── 도움 함수 ────────────────────────────────────────
+
+## 2.18: 아래 칸·돌칼, 크게 내려치는 도끼, 손의 횃불, 꽂은 횃불, 헤엄, 새 밤 짐승, 동료 손의 도구, 로딩, 가방
+func scene_218(s: SurvivalState, fire: Vector3) -> void:
+	var pl: Node = world.player
+	for id in ["knife", "axe", "pickaxe", "hoe", "rod"]:
+		s.tools[id] = true
+		pl.sync_hotbar()
+	s.add("spear", 2)
+	s.add("torch", 3)
+	pl.sync_hotbar()
+	s.wear["axe"] = 30
+	s.wear["knife"] = 8
+	var field := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) < 0.2 and world.terrain.desert_at(v.x, v.z) < 0.1, 40.0, 160.0)
+	await look(field, field + Vector3(10, 0.5, 24), 140.0)
+	pl.select("knife")
+	await frames(20)
+	await shot("70_hotbar_knife")
+	# 나무 베기: 크게 들어 올린 순간
+	var best := -1
+	var bd := 1e9
+	for i in world.forest.positions.size():
+		var d: float = world.forest.positions[i].distance_to(field)
+		if world.forest.standing(i) and d < bd:
+			bd = d
+			best = i
+	var tp: Vector3 = world.forest.positions[best]
+	await look(tp + Vector3(1.7, 0, 0.6), tp + Vector3(0, 1.1, 0), 150.0)
+	pl.select("axe")
+	await frames(12)
+	pl.hands.chop(true)
+	await frames(18)
+	await shot("71_chop_windup")
+	await frames(10)
+	await shot("71b_chop_strike")
+	pl.select("hand")
+	# 밤: 손의 횃불
+	await look(Vector3(-2.0, 0, 9.0), fire + Vector3(6, 1.0, -6), SurvivalState.DAY_SECONDS + 220.0, 60.0)
+	for w in world.wraiths.get_children():
+		w.queue_free()
+	pl.select("torch")
+	await frames(24)
+	await shot("72_torch_held")
+	# 꽂은 횃불
+	world.plant_torch()
+	var tt: Node3D = world.torches.get_child(world.torches.get_child_count() - 1)
+	pl.global_position += Vector3(0, 0, 2.2)
+	await frames(2)
+	var eye: Vector3 = pl.camera.global_position
+	var to: Vector3 = tt.global_position + Vector3(0, 0.6, 0) - eye
+	pl.rotation.y = atan2(-to.x, -to.z)
+	pl.camera.rotation.x = atan2(to.y, Vector2(to.x, to.z).length())
+	await frames(24)
+	await shot("73_torch_planted")
+	# 새 밤 짐승: 어스름이리 셋, 홀림불 하나
+	var here: Vector3 = pl.global_position
+	var fwd: Vector3 = -pl.global_transform.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized()
+	var made: Array[Node] = []
+	for k in 3:
+		var w: Node = world.spawner.spawn_wraith("wolf", here + fwd * (7.0 + k * 1.5) + fwd.cross(Vector3.UP) * (k - 1) * 2.2)
+		made.append(w)
+	made.append(world.spawner.spawn_wraith("wisp", here + fwd * 4.5 + fwd.cross(Vector3.UP) * -1.5))
+	for w in made:
+		w.fade = 1.0
+		w.dash_cd = 99.0
+	pl.camera.rotation.x = -0.12
+	await frames(30)
+	await shot("74_night_beasts")
+	for w in world.wraiths.get_children():
+		w.queue_free()
+	for st in world.torches.get_children():
+		st.queue_free()
+	pl.select("hand")
+	# 헤엄: 큰 호수 가운데
+	var lake: Dictionary = world.terrain.lake_of_kind("big")
+	var c: Vector2 = lake.c
+	var deep := Vector3(c.x, 0, c.y)
+	for r in range(4, 80, 3):
+		var hit := false
+		for a in 12:
+			var q := Vector3(c.x + cos(a * TAU / 12.0) * r, 0, c.y + sin(a * TAU / 12.0) * r)
+			if world.terrain.is_water(q.x, q.z) and world.terrain.height_at(q.x, q.z) < TerrainField.WATER_Y - 2.5:
+				deep = q
+				hit = true
+				break
+		if hit:
+			break
+	await look(deep, Vector3(c.x, TerrainField.WATER_Y + 0.5, c.y) + (Vector3(c.x, 0, c.y) - deep).normalized() * 30.0, 300.0)
+	pl.global_position = Vector3(deep.x, TerrainField.WATER_Y - 1.3, deep.z)
+	Input.action_press("move_forward")
+	await frames(40)
+	await shot("75_swim")
+	Input.action_release("move_forward")
+	# 동료 손의 도구(밤): 횃불·도끼·창
+	await look(Vector3(0, 0, 0.2), Vector3(0, 1.0, 4.0), SurvivalState.DAY_SECONDS + 240.0, 70.0, 20)
+	var spots := [Vector3(-1.7, 0, 4.4), Vector3(0.0, 0, 3.8), Vector3(1.7, 0, 4.4)]
+	var held := ["torch", "axe", "spear"]
+	var mates: Array[Node3D] = []
+	for k in 3:
+		var a := Node3D.new()
+		a.set_script(load("res://scripts/net/mate.gd"))
+		a.mate_name = "동료 %d" % (k + 1)
+		a.character = Characters.ORDER[k]
+		a.held = held[k]
+		world.add_child(a)
+		var p: Vector3 = spots[k]
+		a.target = Vector3(p.x, world.terrain.height_at(p.x, p.z), p.z)
+		a.target_yaw = PI
+		mates.append(a)
+	await frames(24)
+	await shot("76_mates_tools")
+	for a in mates:
+		a.queue_free()
+	# 가방: 도구와 내구도, 떨구기
+	world.menu.show_inventory()
+	await frames(8)
+	await shot("77_bag_tools")
+	world.menu.resume()
+	await frames(3)
+	# 로딩: 타오르는 불씨
+	world.loading.visible = true
+	world.loading.modulate.a = 1.0
+	world.loading.set_step(0.58, "짐승과 새를 풀어 놓는 중")
+	await frames(20)
+	await shot("78_loading")
+	world.loading.visible = false
+
 
 func wants(name: String) -> bool:
 	return only.is_empty() or only.has(name)

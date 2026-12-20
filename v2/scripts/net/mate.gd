@@ -105,6 +105,8 @@ func _refresh_held() -> void:
 	if held_node != null:
 		held_node.queue_free()
 		held_node = null
+	if torch_light != null:
+		torch_light.queue_free()
 	torch_light = null
 	if not ToolMeshes.HELD.has(held) or arms.size() < 2:
 		return
@@ -114,7 +116,7 @@ func _refresh_held() -> void:
 	held_node = Node3D.new()
 	held_node.position = Vector3(0.03 * side, -0.62, 0)
 	# 손잡이에서 앞위로 뻗게(팔이 내려 있으면 도구 끝이 앞을 본다)
-	held_node.rotation = Vector3(-PI * 0.32 if torch else -PI * 0.42, 0, 0) if held != "gun" else Vector3(0.0, 0, 0)
+	held_node.rotation = Vector3(-PI * 0.12 if torch else -PI * 0.22, 0, 0) if held != "gun" else Vector3(0.0, 0, 0)
 	arm.add_child(held_node)
 	var m := MeshInstance3D.new()
 	m.mesh = ToolMeshes.mesh(held)
@@ -124,17 +126,19 @@ func _refresh_held() -> void:
 	held_node.add_child(m)
 	if torch:
 		var top := Vector3(0, ToolMeshes.tip("torch") * 1.15, 0)
-		var flame := Fx.flame(0.12)
+		var flame := Fx.flame(0.2)
 		flame.position = top
-		flame.amount = 16
+		flame.amount = 14
+		flame.local_coords = true
 		held_node.add_child(flame)
+		# 빛은 몸에서 조금 떨어진 앞위에 둔다(제 옷을 하얗게 태우지 않게)
 		torch_light = OmniLight3D.new()
 		torch_light.light_color = Color(1.0, 0.6, 0.3)
-		torch_light.omni_range = 7.5
-		torch_light.light_energy = 1.4
+		torch_light.omni_range = 8.0
+		torch_light.light_energy = 1.0
 		torch_light.shadow_enabled = false
-		torch_light.position = top + Vector3(0, 0.1, 0)
-		held_node.add_child(torch_light)
+		torch_light.position = Vector3(-0.3, 1.9, -0.8)
+		add_child(torch_light)
 
 
 func _tag_color() -> Color:
@@ -164,7 +168,7 @@ func _process(delta: float) -> void:
 	if held_node != null:
 		held_node.visible = not swimming
 		if torch_light != null:
-			torch_light.light_energy = (1.4 + 0.2 * sin(t * 13.0)) if not swimming else 0.0
+			torch_light.light_energy = (1.0 + 0.15 * sin(t * 13.0)) if not swimming else 0.0
 	if legs.size() == 2:
 		legs[0].rotation.x = swing
 		legs[1].rotation.x = -swing

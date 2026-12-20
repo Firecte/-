@@ -79,3 +79,14 @@
 - 짐승은 방장만 움직인다(`net._send_herd` → `herd`, 참가자 짐승은 `puppet`). 사람을 칠 때는 `world.strike_player(peer, …)`, 맞힐 때는 `world.hit_animal`.
 - 서로 공격 규칙은 `core/pvp.gd`(값과 판정), 방장 확인은 `net.host_hit`. 음성은 `core/adpcm.gd`·`core/voice_rules.gd`(규칙)와 `net/voice.gd`(마이크·재생), 키 액션 `voice`·`mic_toggle`·`people`. 이 환경엔 마이크가 없어 실제 소리는 사람이 확인해야 한다.
 - 화덕은 `campfire.gd`의 `hearth`(집 `builds`에 연료로 저장, `world.fires` 저장에서는 뺌), 침대는 `world/bed.gd`(`state.home` → `world.respawn`), 상자는 `world/chest.gd`와 메뉴 `chest` 화면, 비 자람·토끼는 `Farming.rain_between`·`builder._pests`. 2.17 장면만 빨리 돌리려면 `run_tests.gd -- 217`. 검증 기록은 [2.17 검증](docs/2.17-QA.ko.md).
+
+## 2.18 (feature/2.18-godot)
+
+- 2.17(c4f4c80) 위에 2.17 점검 버그 8개, 사용자 개선 15개(main a5c54bd의 `docs/2.17버전 개선필요사항`), 쓰러지면 물건 떨구기를 더한 PC판이다.
+- 도구 칸은 `core/hotbar.gd`(얻은 차례, `state.hotbar`), 내구도는 `core/durability.gd`(`state.wear`, `state.broke` → `world.tool_broke`). 도구를 쓰는 곳은 `interact.wear(id)`를 부른다. 들 수 있는 도구 모양은 `core/tool_meshes.gd`(1인칭 `hands.gd`와 동료 `mate.gd` 공용). 맨손처럼 자동 도구를 쓰는지는 `player.hand_like()`로 본다(`held == "hand"`로 비교하지 않는다).
+- 나무 베기 판정은 `interact.chop_delay`(0.42초) 뒤에 일어난다. 검사의 `make_world`는 0으로 둔다.
+- 밤 짐승: 서리귀·재귀는 `frost_wraith.gd`, 어스름이리·홀림불은 `night_beast.gd`(둘 다 "wraith" 무리, `hurt(from, 힘)`·`banish`·`chill`). 쫓아내는 곳은 `w.hurt(…)`를 부른다(횃불 1, 찌르기 1.5, 던진 창 2, 총 3). 생기는 수는 `spawner._wraiths`.
+- 꽂은 횃불은 `world/standing_torch.gd`(`world.torches`, 충돌 층 8), `world.plant_torch`·`take_torch`, LAN `torch_plant`·`torch_req`·`torch_take`(방장만), 저장 `torches`. `world.fire_sources()`에 들어가 밤 짐승을 막는다.
+- 손·팔 모양은 `hands.HAND_LAYER`(층 20)에만 그린다. 손에 든 횃불 빛은 그 층을 비추지 않는다. 작은 불꽃은 `local_coords = true`로 써야 크기가 노드를 따른다.
+- 쓰러지면 `state.death_drop`(가방과 도구)을 `world._on_death`가 그 자리에 떨군다. 바닥 물건·LAN·저장의 물건 이름 확인은 `Items.storable`(물건과 도구).
+- 2.18 장면만 빨리 돌리려면 `run_tests.gd -- 218`, 화면은 `capture.gd -- <폴더> s218`. 검증 기록은 [2.18 검증](docs/2.18-QA.ko.md).

@@ -65,7 +65,8 @@ func _initialize() -> void:
 	var outcrop: Node3D = get_nodes_in_group("desert_scenery")[0]
 	var at: Vector3 = outcrop.position
 	world.builds.add_house(at, 0.0, 4, false)
-	check(not is_instance_valid(outcrop), "restored house clears new overlapping scenery")
+	# 2.18: 겹친 장식은 그 자리에서 숨기고 무리에서 빼며, 프레임 끝에 지운다(클릭 처리 도중 충돌체가 사라지지 않게)
+	check(not is_instance_valid(outcrop) or (outcrop.is_queued_for_deletion() and not outcrop.visible and not outcrop.is_in_group("desert_scenery")), "restored house clears new overlapping scenery")
 	print("desert visuals: %d checks, %d failed" % [checks, failed])
 	world.queue_free()
 	for frame in 4:
