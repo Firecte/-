@@ -48,7 +48,7 @@ var pending := {}
 
 ## 2.17: 방장만 보내는 사건. 참가자가 보내면 방장은 버리고 다시 보내지도 않는다.
 const HOST_ONLY := ["clock", "fires", "pickup_add", "pickup_take", "build", "house", "plot", "reply", "pvp", "hurt",
-	"struck", "animal_dead"]
+	"struck", "animal_dead", "furnish", "chest", "nibble"]
 ## 2.17 짐승 동기화: 방장이 참가자 곁 짐승 상태를 보내는 간격(초)과 거리, 한 번에 보낼 수
 const ANIMAL := preload("res://scripts/actors/animal.gd")
 const HERD_RATE := 0.1
@@ -619,6 +619,21 @@ func _answer(kind: String, d: Dictionary, from: int) -> void:
 		"hit_req":
 			var why_hit := host_hit(from, int(d.get("to", 0)), str(d.get("w", "")))
 			_reply(from, r, why_hit == "", {"msg": why_hit})
+		# 2.17 화덕·침대·울타리, 보관 상자
+		"furnish_req":
+			var fk := str(d.get("kind", ""))
+			var fat := _v3(d.get("at", [0, 0, 0]))
+			if not _near_peer(from, fat, 16.0):
+				_reply(from, r, false, {"msg": "너무 멀어요"})
+				return
+			var why_f: String = world.builds.check_remote_furnish(fk, fat)
+			_reply(from, r, why_f == "", {"msg": why_f})
+		"chest_req":
+			if not _near_peer(from, _v3(d.get("at", [0, 0, 0])), 12.0):
+				_reply(from, r, false, {})
+				return
+			var res: Array = world.builds.answer_chest(d)
+			_reply(from, r, bool(res[0]), res[1])
 		"build_req":
 			var kind2 := str(d.get("kind", ""))
 			var at4 := _v3(d.get("at", [0, 0, 0]))
@@ -764,11 +779,23 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 		"build":
 			var at2 := _v3(d.get("at", [0, 0, 0]))
 			var b: Node = world.builds
-			if b.near(at2, "house", 0.5) == null and b.near(at2, "plot", 0.5) == null:
+			if b.near(at2, "house", 0.5) == null and b.near(at2, "plot", 0.5) == null and b.near(at2, "chest", 0.5) == null:
 				if str(d.get("kind", "")) == "house" and b.houses().size() < Building.MAX_HOUSES:
 					b.add_house(at2, float(d.get("yaw", 0.0)), 1, false)
 				elif str(d.get("kind", "")) == "plot" and b.plots().size() < Building.MAX_PLOTS:
 					b.add_plot(at2, float(d.get("yaw", 0.0)), "", 0.0)
+				elif str(d.get("kind", "")) == "chest" and b.chests().size() < Building.MAX_CHESTS:
+					b.add_chest(at2, float(d.get("yaw", 0.0)), {})
+		"furnish":
+			var fk2 := str(d.get("kind", ""))
+			world.builds.furnish(fk2, world.builds.attach_at(fk2, _v3(d.get("at", [0, 0, 0]))))
+		"chest":
+			var ch: Node = world.builds.near(_v3(d.get("at", [0, 0, 0])), "chest", 0.6)
+			if ch != null:
+				ch.set_items(d.get("items", {}))
+				world.menu.refresh_chest()
+		"nibble":
+			world.builds.nibble_note(_v3(d.get("at", [0, 0, 0])), str(d.get("crop", "작물")), bool(d.get("gone", false)))
 		"house":
 			var h: Node = world.builds.near(_v3(d.get("at", [0, 0, 0])), "house", 1.0)
 			if h != null:
@@ -783,7 +810,11 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 			var pl: Node = world.builds.near(_v3(d.get("at", [0, 0, 0])), "plot", 0.6)
 			if pl != null:
 				var crop := str(d.get("crop", ""))
-				if Farming.CROPS.has(crop):
+				if Farming.CROPS.has(crop) and pl.crop == crop:
+					# 2.17: 같은 작물이면 심은 시각만 고친다(토끼가 갉아먹음)
+					pl.planted = float(d.get("planted", pl.planted))
+					pl._refresh()
+				elif Farming.CROPS.has(crop):
 					pl.plant(crop, float(d.get("planted", world.state.clock)), false)
 				else:
 					pl.clear(false)

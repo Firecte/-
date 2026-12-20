@@ -1,8 +1,14 @@
 extends StaticBody3D
 ## 월드에 놓인 모닥불. 돌로 두른 화덕에 장작이 타고, 연료가 다하면 재로 남는다.
+## 2.17 hearth: 다 지은 집 안의 돌 화덕. 모닥불과 같이 연료·굽기·숯가마를 쓰고, 비를 맞지 않아 절반 빠르기로 탄다.
+
+## 화덕은 연료가 이 배로 천천히 준다
+const HEARTH_BURN := 0.5
+const HEARTH_RADIUS := 3.8
 
 var state := CampfireState.new()
 var world: Node
+var hearth := false
 var light: OmniLight3D
 var flame: GPUParticles3D
 var sparks: GPUParticles3D
@@ -23,7 +29,13 @@ func _ready() -> void:
 	_shared()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(global_position)
-	for i in 8:
+	if hearth:
+		add_to_group("hearth")
+		var hm := MeshInstance3D.new()
+		hm.mesh = _hearth_mesh(rng)
+		hm.material_override = Shapes.material(0.95)
+		add_child(hm)
+	for i in (0 if hearth else 8):
 		var a := float(i) / 8.0 * TAU + rng.randf() * 0.2
 		var s := MeshInstance3D.new()
 		s.mesh = _stone_mesh
@@ -71,6 +83,13 @@ func _ready() -> void:
 	shape.height = 0.7
 	col.shape = shape
 	col.position.y = 0.35
+	if hearth:
+		var hb := BoxShape3D.new()
+		hb.size = Vector3(1.4, 1.2, 0.9)
+		col.shape = hb
+		col.position = Vector3(0, 0.6, 0.12)
+		light.position = Vector3(0, 0.7, -0.35)
+		light.omni_attenuation = 1.1
 	add_child(col)
 	if world != null and world.sound != null:
 		crackle = world.sound.loop_3d(self, "crackle", -4.0, 16.0)
@@ -100,9 +119,35 @@ static func _shared() -> void:
 	_log_mat.roughness = 1.0
 
 
+## 돌을 쌓은 화덕: 바닥돌, 뒤 벽, 양 옆 볼, 지붕 연기 구멍까지 오르는 연기 갓
+func _hearth_mesh(rng: RandomNumberGenerator) -> Mesh:
+	var st := Shapes.begin()
+	var stone := Color(0.5, 0.49, 0.46)
+	var dark := Color(0.2, 0.18, 0.17)
+	Shapes.box(st, Vector3(1.4, 0.16, 0.95), Shapes.xf(Vector3(0, 0.08, 0.05)), stone.darkened(0.1))
+	Shapes.box(st, Vector3(0.9, 0.02, 0.6), Shapes.xf(Vector3(0, 0.17, 0.05)), dark)
+	for row in 4:
+		for k in 5:
+			var x := -0.56 + k * 0.28 + (0.14 if row % 2 == 1 else 0.0)
+			if x > 0.62:
+				continue
+			Shapes.rock(st, 0.17, Shapes.xf(Vector3(x, 0.3 + row * 0.25, 0.42), Vector3(0, rng.randf() * TAU, 0), Vector3(1.0, 0.75, 0.7)), stone.lerp(stone.darkened(0.25), rng.randf()), rng.randf() * 10.0)
+	for sx in [-1.0, 1.0]:
+		for row in 3:
+			Shapes.rock(st, 0.15, Shapes.xf(Vector3(sx * 0.6, 0.28 + row * 0.22, 0.12), Vector3(0, rng.randf() * TAU, 0), Vector3(0.8, 0.8, 1.2)), stone.lerp(stone.darkened(0.2), rng.randf()), rng.randf() * 10.0)
+	# 이맛돌과 연기 갓
+	Shapes.box(st, Vector3(1.45, 0.16, 0.5), Shapes.xf(Vector3(0, 1.08, 0.25)), stone.darkened(0.05))
+	Shapes.cyl(st, 0.26, 0.5, 0.9, Shapes.xf(Vector3(0, 1.6, 0.3)), stone.darkened(0.15), 6)
+	Shapes.cyl(st, 0.22, 0.24, 1.3, Shapes.xf(Vector3(0, 2.7, 0.3)), stone.darkened(0.2), 6)
+	return Shapes.finish(st)
+
+
 func _process(delta: float) -> void:
 	t += delta
-	state.tick(delta, world.state.rain if world != null else 0.0)
+	if hearth:
+		state.tick(delta * HEARTH_BURN, 0.0)
+	else:
+		state.tick(delta, world.state.rain if world != null else 0.0)
 	_refresh()
 
 
@@ -120,6 +165,10 @@ func _refresh() -> void:
 	flame.scale = Vector3.ONE * (0.7 + 0.6 * s)
 	light.light_energy = (1.6 + 2.4 * s) * flicker
 	light.omni_range = 6.0 + 9.0 * s
+	if hearth:
+		# 집 안은 벽이 빛을 가두므로 덜 세게
+		light.light_energy *= 0.5
+		light.omni_range *= 0.6
 	core_mat.emission_energy_multiplier = (1.5 + 3.0 * s) * flicker if lit else 0.15 + 0.1 * sin(t * 2.0)
 
 
@@ -128,13 +177,14 @@ func lit() -> bool:
 
 
 func radius() -> float:
-	return CampfireState.WARM_RADIUS
+	return HEARTH_RADIUS if hearth else CampfireState.WARM_RADIUS
 
 
 func describe() -> String:
+	var what := "화덕" if hearth else "모닥불"
 	if state.lit():
-		return "모닥불 · 연료 %d%%" % int(state.fuel)
-	return "꺼진 모닥불"
+		return "%s · 연료 %d%%" % [what, int(state.fuel)]
+	return "꺼진 " + what
 
 
 func actions() -> Array[String]:
@@ -153,4 +203,4 @@ func smother(amount: float) -> void:
 	state.smother(amount)
 	if was and not state.lit() and world != null:
 		world.sound.play_at(world, global_position, "fire_out", 2.0, 30.0)
-		world.state.note("재귀가 모닥불을 덮어 꺼뜨렸습니다!")
+		world.state.note("재귀가 %s 덮어 꺼뜨렸습니다!" % ("화덕을" if hearth else "모닥불을"))

@@ -5,6 +5,7 @@ extends RefCounted
 ## 쓰는 도중 꺼져도 망가지지 않게 임시 파일에 쓴 뒤 바꿔 끼운다.
 ## 2.13: 바꿔 끼우기 전에 직전 저장을 .bak으로 남기고, 본 파일을 못 읽으면 .bak에서 이어 한다.
 ## 2.16: "builds"(지은 집·밭: 자리, 방향, 단계, 문, 작물, 심은 시각)가 더해졌다. 형식 번호는 그대로(없으면 빈 목록).
+## 2.17: "builds"에 화덕(연료)·침대·울타리·보관 상자(물건)가, "state"에 다시 시작할 집("home")이 더해졌다.
 
 const PATH := "user://ember_grove_2_1.json"
 const VERSION := 2
@@ -39,7 +40,9 @@ static func peek_seed() -> int:
 static func snapshot(world: Node) -> Dictionary:
 	var fires := []
 	for f in world.fires.get_children():
-		fires.append({"x": f.global_position.x, "z": f.global_position.z, "fuel": f.state.fuel})
+		# 2.17 집 화덕은 집과 함께 "builds"에 남는다
+		if not f.hearth:
+			fires.append({"x": f.global_position.x, "z": f.global_position.z, "fuel": f.state.fuel})
 	var beacons := []
 	for b in world.beacons.get_children():
 		beacons.append(b.lit)

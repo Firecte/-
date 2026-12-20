@@ -3,6 +3,14 @@ extends RefCounted
 ## 2.16 농사: 돌괭이로 일군 밭에 씨앗을 심으면 월드 시계를 따라 자라고, 다 익으면 거둔다.
 ## 자라는 정도는 심은 시각(clock)으로 정하므로 저장·이어하기·LAN 참가자에게도 같다.
 ## 거두면 먹을 것과 씨앗 몇 개가 다시 나온다. 씨앗은 풀·갈대·덤불을 뜯을 때 가끔 나온다.
+## 2.17: 비가 오는 동안에는 RAIN_BOOST만큼 더 빨리 자란다. 날씨 일정은 시드로 정해져 있어
+## 심은 때부터 지금까지 내린 비(세기 × 초)를 모두가 똑같이 계산한다. 토끼가 갉아먹으면 자람이 되돌아간다.
+
+const WEATHER := preload("res://scripts/world/weather.gd")
+## 비를 맞는 1초마다 더 자라는 초(세기 1일 때). 0.6이면 비 오는 동안 1.6배 빠르기.
+const RAIN_BOOST := 0.6
+## 토끼가 한 번 갉아먹으면 되돌아가는 자람(0~1)
+const NIBBLE := 0.35
 
 ## days: 다 자라는 데 걸리는 게임 날(1일 = SurvivalState.PERIOD초)
 const CROPS := {
@@ -37,11 +45,41 @@ static func grow_seconds(crop: String) -> float:
 	return float(CROPS[crop]["days"]) * SurvivalState.PERIOD
 
 
-## 0(막 심음) ~ 1(다 익음)
-static func growth(crop: String, planted: float, clock: float) -> float:
+## 0(막 심음) ~ 1(다 익음). wet: 심은 뒤 내린 비(rain_between)
+static func growth(crop: String, planted: float, clock: float, wet: float = 0.0) -> float:
 	if not CROPS.has(crop):
 		return 0.0
-	return clampf((clock - planted) / grow_seconds(crop), 0.0, 1.0)
+	return clampf((clock - planted + RAIN_BOOST * wet) / grow_seconds(crop), 0.0, 1.0)
+
+
+static var _plans := {}
+
+
+## a~b 사이에 내린 비(세기 × 초). 소나기와 밤 폭풍을 센다. 같은 시드면 누구나 같은 값.
+static func rain_between(seed_value: int, a: float, b: float) -> float:
+	if b <= a:
+		return 0.0
+	var total := 0.0
+	var d0 := int(a / SurvivalState.PERIOD) + 1
+	var d1 := int(b / SurvivalState.PERIOD) + 1
+	for dn in range(maxi(1, d0 - 1), d1 + 1):
+		var key := Vector2i(seed_value, dn)
+		if not _plans.has(key):
+			if _plans.size() > 48:
+				_plans.clear()
+			_plans[key] = WEATHER.plan_day(seed_value, dn)
+		for e: Dictionary in _plans[key]:
+			if e.kind == "rain" or e.kind == "storm":
+				var lo := maxf(a, float(e.start))
+				var hi := minf(b, float(e.end))
+				if hi > lo:
+					total += (hi - lo) * float(e.power)
+	return total
+
+
+## 토끼가 갉아먹은 뒤의 심은 시각(자람이 NIBBLE만큼 늦어진다)
+static func nibbled(crop: String, planted: float) -> float:
+	return planted + NIBBLE * grow_seconds(crop)
 
 
 ## 0 씨앗, 1 싹, 2 자람, 3 익음
@@ -55,10 +93,11 @@ static func stage(g: float) -> int:
 	return 0
 
 
-static func seconds_left(crop: String, planted: float, clock: float) -> float:
+## 남은 시간(앞으로 비가 오지 않는다고 볼 때)
+static func seconds_left(crop: String, planted: float, clock: float, wet: float = 0.0) -> float:
 	if not CROPS.has(crop):
 		return 0.0
-	return maxf(0.0, planted + grow_seconds(crop) - clock)
+	return maxf(0.0, planted + grow_seconds(crop) - clock - RAIN_BOOST * wet)
 
 
 ## 가진 씨앗 가운데 심을 수 있는 종류들(순서대로)

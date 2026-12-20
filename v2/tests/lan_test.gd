@@ -238,6 +238,22 @@ func host() -> void:
 	var before: float = world.state.clock
 	world.respawn()
 	check(absf(world.state.clock - before) < 1.0, "the host respawning does not skip everyone's clock to morning")
+	# 2.17 집 안 살림·보관 상자: 동료의 집을 다 짓고 곁에 상자를 놓는다
+	var hh: Node = world.builds.houses()[0]
+	world.builds.set_stage(hh, Cabin.STAGES)
+	var hp: Vector3 = hh.global_position
+	world.net.event("house", {"at": [hp.x, hp.y, hp.z], "stage": Cabin.STAGES})
+	var cs := open_spot(world, hp + Vector3(9, 0, 0), "chest")
+	var chest: Node = world.builds.place("chest", cs, 0.0)
+	world.state.grant({"rock": 5})
+	world.builds.chest_put(chest, "rock", 5)
+	await say(world, "살림 준비")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 30000 and not _heard(world, "새수달", "살림 확인"):
+		await wait(0.1)
+	check(_heard(world, "새수달", "살림 확인"), "the mate finished the hearth and chest check")
+	check(hh.hearth and is_instance_valid(hh.hearth_fire) and hh.hearth_fire.hearth, "the mate's hearth stands in the house here too")
+	check(int(chest.items.get("rock", 0)) == 3 and int(chest.items.get("branch", 0)) == 3, "the mate put branches in and took stones out of the shared chest (%s)" % str(chest.items))
 	await wait(4.0)
 
 
@@ -563,3 +579,42 @@ func client_2_17(world: Node) -> void:
 	while Time.get_ticks_msec() - t0 < 8000 and world.net.my_name() != "새수달":
 		await wait(0.05)
 	check(world.net.my_name() == "새수달" and host_mate.mate_name == HOST_NAME, "renaming in play reaches everyone")
+	# 2.17 집 안 살림·보관 상자(방장이 확인)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 20000 and not (_heard(world, HOST_NAME, "살림 준비") and world.builds.chests().size() > 0 and not world.builds.finished_houses().is_empty()):
+		await wait(0.1)
+	check(not world.builds.finished_houses().is_empty() and world.builds.chests().size() == 1, "the host's finished house and chest appear here")
+	if world.builds.finished_houses().is_empty() or world.builds.chests().is_empty():
+		return
+	var house: Node = world.builds.finished_houses()[0]
+	var chest: Node = world.builds.chests()[0]
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 5000 and int(chest.items.get("rock", 0)) != 5:
+		await wait(0.05)
+	check(int(chest.items.get("rock", 0)) == 5, "the host's stones show in the shared chest")
+	world.player.global_position = house.slot(Vector3(0, 0, 0.3)) + Vector3(0, 0.4, 0)
+	await wait(0.6)
+	var hp: Vector3 = house.global_position
+	var fr := await ask(world, "furnish_req", {"kind": "hearth", "at": [hp.x, hp.y, hp.z]})
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 4000 and not house.hearth:
+		await wait(0.05)
+	check(fr.get("ok", false) and house.hearth and is_instance_valid(house.hearth_fire), "my hearth in the house: the host says yes and it appears")
+	var twice_f := await ask(world, "furnish_req", {"kind": "hearth", "at": [hp.x, hp.y, hp.z]})
+	check(not twice_f.get("ok", true) and str(twice_f.get("msg", "")).contains("이미"), "a second hearth in the same house is refused")
+	world.player.global_position = chest.global_position + Vector3(0, 0.5, 1.5)
+	await wait(0.6)
+	s.grant({"branch": 3})
+	var b0 := s.count("branch")
+	var r0 := s.count("rock")
+	world.builds.chest_put(chest, "branch", 3)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 6000 and int(chest.items.get("branch", 0)) != 3:
+		await wait(0.05)
+	check(int(chest.items.get("branch", 0)) == 3 and s.count("branch") == b0 - 3, "putting branches in the shared chest (the host says yes)")
+	world.builds.chest_take(chest, "rock", 2)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 6000 and s.count("rock") != r0 + 2:
+		await wait(0.05)
+	check(s.count("rock") == r0 + 2 and int(chest.items.get("rock", 0)) == 3, "taking stones out of the shared chest")
+	await say(world, "살림 확인")

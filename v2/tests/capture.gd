@@ -343,6 +343,48 @@ func _initialize() -> void:
 		var plot2: Node = world.builds.plots()[2]
 		await look(plot2.global_position + Vector3(-2.2, 0, 2.6), plot2.global_position + Vector3(0.6, 0.2, 0), 330.0)
 		await shot("47_farm_close")
+	if wants("home217"):
+		# 2.17 집 안 화덕·침대·상자, 밭 울타리와 토끼, 상자 창, 짓기 창
+		var spot7 := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) < 0.08 and world.terrain.desert_at(v.x, v.z) < 0.25 and world.terrain.normal_at(v.x, v.z).y > 0.985 and world.forest.trees_near(v, 14.0).is_empty(), 240.0, 380.0)
+		var b7: Node = world.builds
+		var h7: Node = b7.add_house(spot7, 0.0, Cabin.STAGES, true)
+		b7.furnish("hearth", h7, 80.0)
+		b7.furnish("bed", h7)
+		var c7: Node = b7.add_chest(h7.slot(Vector3(-1.7, 0, -0.4)), PI * 0.5, {"log": 12, "rock": 30, "meat": 4, "fiber": 9})
+		world.state.home = h7.bed_body.global_position
+		var eye7: Vector3 = h7.slot(Vector3(0.2, 0, -1.9))
+		world.player.global_position = eye7 + Vector3(0, 0.1, 0)
+		world.chunks.build_near_now(eye7, 220.0)
+		world.state.clock = SurvivalState.DAY_SECONDS + 80.0
+		await frames(3)
+		var to7: Vector3 = h7.slot(Vector3(0.6, 0.75, 1.4)) - world.player.camera.global_position
+		world.player.rotation.y = atan2(-to7.x, -to7.z)
+		world.player.camera.rotation.x = atan2(to7.y, Vector2(to7.x, to7.z).length())
+		await frames(40)
+		await shot("65_house_hearth_bed")
+		var pa7: Vector3 = spot7 + Vector3(-2.0, 0, 8.5)
+		pa7.y = world.terrain.height_at(pa7.x, pa7.z)
+		var pb7: Vector3 = spot7 + Vector3(1.6, 0, 8.5)
+		pb7.y = world.terrain.height_at(pb7.x, pb7.z)
+		world.state.clock = 330.0
+		var fenced7: Node = b7.add_plot(pa7, 0.0, "corn", 330.0 - Farming.grow_seconds("corn") * 0.75)
+		b7.furnish("fence", fenced7)
+		b7.add_plot(pb7, 0.0, "pumpkin", 330.0 - Farming.grow_seconds("pumpkin") * 0.6)
+		var bun: Node = world.spawner.spawn_animal("rabbit", pb7 + Vector3(0.9, 0, 0.6))
+		bun.set_physics_process(false)
+		bun.look_at(pb7, Vector3.UP)
+		await look(spot7 + Vector3(-0.5, 0, 13.5), spot7 + Vector3(0, 0.3, 8.0), 330.0)
+		await shot("66_fence_and_rabbit")
+		world.menu.show_chest(c7)
+		await frames(10)
+		await shot("67_chest")
+		world.menu.resume()
+		world.state.grant({"rock": 12, "log": 4, "branch": 14, "fiber": 12, "hide": 2})
+		world.state.tools["hoe"] = true
+		world.menu.show_build()
+		await frames(10)
+		await shot("68_build_menu_217")
+		world.menu.resume()
 	if wants("build_menu"):
 		world.state.grant({"rock": 9, "branch": 5})
 		world.state.tools["hoe"] = true

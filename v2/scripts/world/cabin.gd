@@ -27,6 +27,11 @@ var floor_y := 0.12
 var base_y := -0.3
 var ground_front := 0.0
 var door: StaticBody3D
+## 2.17 집 안 살림: 화덕(world.fires 안의 모닥불, 이 집이 들고 있다)과 침대
+var hearth := false
+var hearth_fire: Node
+var bed := false
+var bed_body: StaticBody3D
 var _parts: Array[Node] = []
 
 
@@ -97,8 +102,18 @@ func describe() -> String:
 
 
 func actions() -> Array[String]:
-	if style == "desert" or stage >= STAGES:
+	if style == "desert":
 		return ["문을 열고 들어가면 비와 모래폭풍을 피해요"]
+	if stage >= STAGES:
+		var lines: Array[String] = ["문을 열고 들어가면 비와 모래폭풍을 피해요"]
+		var can: Array[String] = []
+		if not hearth:
+			can.append("화덕")
+		if not bed:
+			can.append("침대")
+		if not can.is_empty():
+			lines.append(Controls.fmt("짓기 창({build})에서 %s 놓을 수 있어요" % Korean.josa("·".join(can), "을")))
+		return lines
 	var lines: Array[String] = []
 	var need: Dictionary = Building.stage_cost(stage + 1)
 	lines.append(Controls.hint("use", "%s 올리기 (%s)" % [STAGE_NAMES[stage + 1], Items.describe(need)]))
@@ -142,6 +157,51 @@ func rebuild() -> void:
 	_add(mesh)
 	if stage >= STAGES:
 		_add_door()
+	bed_body = null
+	if style == "wood" and stage >= STAGES and bed:
+		_add_bed()
+
+
+## 집 기준 점(바닥 높이)을 월드 자리로
+func slot(local: Vector3) -> Vector3:
+	var l := Vector3(local.x, floor_y, local.z)
+	return global_transform * l if is_inside_tree() else position + l.rotated(Vector3.UP, rotation.y)
+
+
+## 2.17 침대: 통나무 틀, 풀 요, 가죽 이불, 베개. 누워 보면 다시 시작할 곳이 된다.
+func _add_bed() -> void:
+	var b := StaticBody3D.new()
+	b.set_script(load("res://scripts/world/bed.gd"))
+	b.house = self
+	b.position = Vector3(Building.BED_SLOT.x, floor_y, Building.BED_SLOT.z)
+	var st := Shapes.begin()
+	var wood := Color(0.42, 0.28, 0.17)
+	var straw := Color(0.82, 0.7, 0.42)
+	var hide := Color(0.6, 0.42, 0.28)
+	var w := 0.95
+	var l := 2.0
+	for sx in [-1.0, 1.0]:
+		Shapes.cyl(st, 0.07, 0.07, l, Shapes.xf(Vector3(sx * (w * 0.5 - 0.06), 0.16, 0), Vector3(PI * 0.5, 0, 0)), wood, 6)
+	for sz in [-1.0, 1.0]:
+		Shapes.cyl(st, 0.07, 0.07, w, Shapes.xf(Vector3(0, 0.16, sz * (l * 0.5 - 0.06)), Vector3(0, 0, PI * 0.5)), wood.darkened(0.1), 6)
+		for sx in [-1.0, 1.0]:
+			Shapes.cyl(st, 0.06, 0.07, 0.32 if sz > 0 else 0.22, Shapes.xf(Vector3(sx * (w * 0.5 - 0.06), 0.14 if sz > 0 else 0.1, sz * (l * 0.5 - 0.06))), wood.darkened(0.2), 6)
+	Shapes.box(st, Vector3(w - 0.14, 0.16, l - 0.14), Shapes.xf(Vector3(0, 0.28, 0)), straw)
+	Shapes.box(st, Vector3(w - 0.08, 0.06, l * 0.6), Shapes.xf(Vector3(0, 0.38, -l * 0.17)), hide)
+	Shapes.ball(st, 0.22, Shapes.xf(Vector3(0, 0.42, l * 0.5 - 0.3), Vector3.ZERO, Vector3(1.5, 0.45, 0.8)), straw.lightened(0.15), 7, 4)
+	var m := MeshInstance3D.new()
+	m.mesh = Shapes.finish(st)
+	m.material_override = Shapes.material(0.95)
+	m.visibility_range_end = 140.0
+	b.add_child(m)
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(w, 0.5, l)
+	col.shape = box
+	col.position.y = 0.25
+	b.add_child(col)
+	bed_body = b
+	_add(b)
 
 
 func _add(n: Node) -> void:

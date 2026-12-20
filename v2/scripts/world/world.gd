@@ -319,11 +319,14 @@ func _place_player_at_start() -> void:
 	player.velocity = Vector3.ZERO
 
 
-func add_campfire(pos: Vector3, fuel: float = -1.0) -> Node:
+## hearth(2.17): 집 안 화덕. pos.y(집 바닥)에 놓고 집과 같은 쪽을 본다.
+func add_campfire(pos: Vector3, fuel: float = -1.0, hearth := false, yaw := 0.0) -> Node:
 	var f := StaticBody3D.new()
 	f.set_script(load("res://scripts/actors/campfire.gd"))
 	f.world = self
-	f.position = Vector3(pos.x, terrain.height_at(pos.x, pos.z), pos.z)
+	f.hearth = hearth
+	f.position = pos if hearth else Vector3(pos.x, terrain.height_at(pos.x, pos.z), pos.z)
+	f.rotation.y = yaw
 	if fuel >= 0.0:
 		f.state.fuel = fuel
 	fires.add_child(f)
@@ -546,6 +549,15 @@ func respawn() -> void:
 	dawn_day = maxi(dawn_day, state.day_number())
 	death_shown = false
 	_place_player_at_start()
+	# 2.17: 누워 본 침대가 남아 있으면 그 집에서 일어난다
+	var bed := home_bed()
+	if bed != null:
+		player.global_position = bed.wake_spot()
+		player.rotation.y = bed.global_rotation.y + PI * 0.5
+		state.note("집 침대에서 다시 일어났어요")
+	elif state.has_home():
+		state.home = Vector3.INF
+		state.note("침대가 없어져 야영지에서 다시 시작해요")
 	for w in wraiths.get_children():
 		w.queue_free()
 	menu.hide_all()
@@ -554,6 +566,29 @@ func respawn() -> void:
 	player.select("hand")
 	if net != null:
 		net.on_respawn()
+
+
+## 2.17 누워 본 침대(다시 시작할 곳). 없으면 null.
+func home_bed() -> Node:
+	if not state.has_home():
+		return null
+	for b in get_tree().get_nodes_in_group("bed"):
+		if is_instance_valid(b) and b.is_inside_tree() and (b as Node3D).global_position.distance_to(state.home) < 1.2:
+			return b
+	return null
+
+
+## 2.17 침대에 누워 보기: 다시 시작할 곳으로 정한다
+func lie_down(bed: Node) -> void:
+	if bed.is_home():
+		state.note("이미 이 침대에서 다시 시작해요")
+		return
+	state.home = (bed as Node3D).global_position
+	player.hands.grab()
+	sound.play("ui", -4.0)
+	state.note("이 침대를 다시 시작할 곳으로 정했어요 · 쓰러지면 야영지 대신 여기서 일어나요")
+	tutorial_event("bed")
+	autosave()
 
 
 func _on_ending() -> void:

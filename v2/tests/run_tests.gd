@@ -52,7 +52,11 @@ func _initialize() -> void:
 	dig_rules()
 	moth_rules()
 	wraith_rules()
-	if not OS.get_cmdline_user_args().has("core"):
+	if OS.get_cmdline_user_args().has("217"):
+		# 2.17 장면만(고치는 동안 빨리 돌리기)
+		await scene_2_17()
+		await create_timer(0.15).timeout
+	elif not OS.get_cmdline_user_args().has("core"):
 		await smoke_scene()
 		await desert_scene()
 		await continue_after_death()
@@ -1675,6 +1679,44 @@ func rules_2_17() -> void:
 		kinds_ok = kinds_ok and Net.kind_name(Net.kind_index(k)) == k
 	check(kinds_ok and Net.kind_index("dragon") < 0, "animal kinds go over the wire as small numbers and come back")
 	big_fish_time()
+	home_rules()
+
+
+## 2.17 집 안 살림, 보관 상자, 비와 토끼
+func home_rules() -> void:
+	var s := SurvivalState.new()
+	check(Building.attaches("hearth") == "house" and Building.attaches("bed") == "house" and Building.attaches("fence") == "plot" and Building.attaches("chest") == "", "a hearth and a bed go in a house, a fence round a field, a chest anywhere")
+	check(Building.why_not_kind(s, "hearth", 0, 0).contains("집"), "a hearth needs a house first")
+	check(Building.why_not_kind(s, "fence", 0, 0).contains("밭"), "a fence needs a field first")
+	s.grant({"rock": 10, "log": 1})
+	check(Building.why_not_kind(s, "hearth", 1, 0) == "", "ten stones and a log make a hearth")
+	s.grant({"log": 3, "branch": 4, "fiber": 2})
+	check(Building.why_not_kind(s, "chest", 0, 0, 0) == "" and Building.why_not_kind(s, "chest", 0, 0, Building.MAX_CHESTS) != "", "a chest costs logs, branches and fibre, up to the chest limit")
+	var box := {}
+	for i in Building.CHEST_KINDS:
+		box[Items.DATA.keys()[i]] = 1
+	var other: String = Items.DATA.keys()[Building.CHEST_KINDS]
+	check(Building.chest_room(box, other, 5) == 0 and Building.chest_room(box, Items.DATA.keys()[0], 500) == Building.CHEST_STACK - 1, "a chest holds 12 kinds of things, 99 of each")
+	# 비: 같은 시드면 같은 비, 비를 맞은 작물은 더 자란다
+	var wet := 0.0
+	var rainy_day := 0
+	for d in range(2, 30):
+		var a := float(d - 1) * SurvivalState.PERIOD
+		wet = Farming.rain_between(77, a, a + SurvivalState.PERIOD)
+		if wet > 30.0:
+			rainy_day = d
+			break
+	check(rainy_day > 0 and is_equal_approx(wet, Farming.rain_between(77, float(rainy_day - 1) * SurvivalState.PERIOD, float(rainy_day) * SurvivalState.PERIOD)), "rain over a day is the same for everyone (%.0f rain-seconds)" % wet)
+	check(Farming.growth("corn", 0.0, 300.0, 100.0) > Farming.growth("corn", 0.0, 300.0, 0.0), "rain makes crops grow faster")
+	check(absf(Farming.growth("corn", Farming.nibbled("corn", 0.0), 600.0) - (Farming.growth("corn", 0.0, 600.0) - Farming.NIBBLE)) < 0.01, "a rabbit's nibble sets a crop back")
+	# 다시 시작할 침대 자리는 저장된다
+	var st := SurvivalState.new()
+	st.home = Vector3(12.5, 3.0, -40.0)
+	var back := SurvivalState.new()
+	back.load_dict(JSON.parse_string(JSON.stringify(st.to_dict())))
+	check(back.has_home() and back.home.distance_to(st.home) < 0.01, "the bed to wake up at is saved")
+	back.load_dict({"home": [1e12, 0, 0]})
+	check(not back.has_home(), "a broken home spot is ignored")
 
 
 ## 2.17: 대형 어종은 줄을 잘 다루면 40초 안팎이면 잡힌다(2.16은 1분 넘게 걸림)
@@ -1756,8 +1798,99 @@ func scene_2_17() -> void:
 	world.builds.set_stage(h, 3)
 	l = h.global_transform.affine_inverse() * world.player.global_position
 	check(absf(l.z - 0.3) < 0.01, "standing inside the room is fine")
+	await home_scene(world, h)
 	world.queue_free()
 	await frames(3)
+
+
+## 2.17: 화덕·침대·상자·울타리, 토끼, 다시 시작
+func home_scene(world: Node, h: Node) -> void:
+	var s: SurvivalState = world.state
+	var b: Node = world.builds
+	world.playing = true
+	b.set_stage(h, Cabin.STAGES)
+	var inside: Vector3 = h.slot(Vector3(0, 0, 0.3)) + Vector3(0, 0.4, 0)
+	world.player.global_position = inside
+	s.grant({"rock": 10, "log": 4, "fiber": 8, "hide": 2})
+	check(b.begin("hearth") == "" and b.target == h and b.why == "", "inside a finished house, the hearth goes to its corner")
+	check(b.confirm() and h.hearth and is_instance_valid(h.hearth_fire) and h.hearth_fire.hearth, "the hearth is built")
+	await frames(3)
+	world.player.global_position = inside
+	await frames(2)
+	check(s.near_fire, "by a lit hearth you warm up and the ember refills")
+	var f0: float = h.hearth_fire.state.fuel
+	world.weather.forced = {"rain": 1.0}
+	h.hearth_fire._process(10.0)
+	check(f0 - h.hearth_fire.state.fuel < CampfireState.BURN_RATE * 10.0 * 0.6, "a hearth burns slowly and out of the rain")
+	world.weather.forced = {}
+	s.grant({"rock": 10, "log": 1})
+	check(b.begin("hearth") == "" and b.why.contains("이미"), "only one hearth per house")
+	b.cancel()
+	check(b.begin("bed") == "" and b.confirm() and h.bed and h.bed_body != null, "a bed is built along the side wall")
+	world.lie_down(h.bed_body)
+	check(s.has_home() and h.bed_body.is_home(), "lying on the bed makes it home")
+	s.die("test")
+	world.respawn()
+	var wl: Vector3 = h.global_transform.affine_inverse() * world.player.global_position
+	check(absf(wl.x) < Cabin.INNER and absf(wl.z) < Cabin.INNER and not s.dead, "after falling you wake up beside your bed, not at the camp")
+	# 보관 상자: 집 안 빈 곳과 집 밖
+	s.grant({"log": 6, "branch": 8, "fiber": 4})
+	var spot: Vector3 = h.slot(Vector3(-1.6, 0, -0.2))
+	check(b.chest_problem(spot, 0.0) == "", "a chest fits in the free corner of the house")
+	check(b.chest_problem(h.slot(Building.HEARTH_SLOT), 0.0) != "" and b.chest_problem(h.slot(Vector3(0, 0, -Cabin.INNER + 0.6)), 0.0) != "", "but not on the hearth or in the doorway")
+	var c: Node = b.place("chest", spot, 0.0)
+	s.grant({"rock": 30})
+	var rocks := s.count("rock")
+	b.chest_put(c, "rock", 25)
+	check(int(c.items.get("rock", 0)) == 25 and s.count("rock") == rocks - 25, "putting stones in moves them out of the bag")
+	b.chest_take(c, "rock", 5)
+	check(int(c.items.get("rock", 0)) == 20 and s.count("rock") == rocks - 20, "taking some back")
+	# 밭과 울타리, 토끼
+	var pspot := Vector3.INF
+	for r2 in range(14, 90, 4):
+		for a2 in 12:
+			var q: Vector3 = h.global_position + Vector3(cos(a2 * TAU / 12) * r2, 0, sin(a2 * TAU / 12) * r2)
+			q.y = world.terrain.height_at(q.x, q.z)
+			if b.site_problem("plot", q, 0.0) == "":
+				pspot = q
+				break
+		if pspot != Vector3.INF:
+			break
+	var plot: Node = b.place("plot", pspot, 0.0)
+	plot.plant("carrot", s.clock - 200.0, true)
+	var g0: float = plot.growth()
+	var bunny: Node = world.spawner.spawn_animal("rabbit", pspot + Vector3(0.3, 0, 0.3))
+	world.player.global_position = pspot + Vector3(30, 2, 0)
+	b._pests()
+	check(plot.growth() < g0 or plot.crop == "", "a rabbit at an open field nibbles the crop")
+	plot.plant("carrot", s.clock - 200.0, true)
+	plot.nibbled_at = -1000.0
+	s.grant({"branch": 8, "fiber": 3})
+	world.player.global_position = pspot + Vector3(0, 0.5, 2.4)
+	world.player.rotation.y = 0.0
+	check(b.begin("fence") == "" and b.target == plot and b.confirm() and plot.fenced, "a fence goes round the field")
+	g0 = plot.growth()
+	world.player.global_position = pspot + Vector3(30, 2, 0)
+	b._pests()
+	check(is_equal_approx(plot.growth(), g0) and plot.crop == "carrot", "a fenced field is safe from rabbits")
+	# 저장하고 다시 읽기
+	var fuel_saved: float = h.hearth_fire.state.fuel
+	var hpos: Vector3 = h.global_position
+	var saved: Array = JSON.parse_string(JSON.stringify(b.to_save()))
+	b.apply_saved(saved)
+	await frames(2)
+	var h2: Node = b.near(hpos, "house", 1.0)
+	var c2: Node = b.near(spot, "chest", 0.6)
+	var p2: Node = b.near(pspot, "plot", 0.6)
+	check(h2 != null and h2.hearth and h2.bed and is_instance_valid(h2.hearth_fire) and absf(h2.hearth_fire.state.fuel - fuel_saved) < 0.2, "a saved house keeps its hearth (with fuel) and bed")
+	check(c2 != null and int(c2.items.get("rock", 0)) == 20 and p2 != null and p2.fenced, "a saved chest keeps its things and a field its fence")
+	var hearths := 0
+	for f in world.fires.get_children():
+		if f.hearth:
+			hearths += 1
+	check(hearths == 1, "loading does not double the hearth fire")
+	if is_instance_valid(bunny):
+		bunny.queue_free()
 
 
 func voice_rules() -> void:

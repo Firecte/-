@@ -57,6 +57,8 @@ var frost_pressure := 0.0
 var beacons_lit := 0
 var inventory := {}
 var tools := {}
+## 2.17: 누워 본 침대 자리. 쓰러지면 야영지 대신 이 집에서 다시 시작한다(없으면 INF).
+var home := Vector3.INF
 var upgrades := {"wick": 0, "glass": 0, "cloak": 0, "rod": 0, "net": 0, "bellows": 0, "scarf": 0}
 ## 2.14: "banished"(쫓아낸 서리귀·재귀)도 기본 키에 넣는다. 전에는 저장은 되는데 불러올 때 빠져
 ## 엔딩 화면의 '쫓아낸 그림자'가 이어하기 뒤 0으로 돌아갔다.
@@ -113,6 +115,10 @@ func spend(id: String, amount: int = 1) -> bool:
 		return false
 	inventory[id] = count(id) - amount
 	return true
+
+
+func has_home() -> bool:
+	return home.is_finite()
 
 
 func has_tool(id: String) -> bool:
@@ -446,6 +452,7 @@ func to_dict() -> Dictionary:
 		"beacons_lit": beacons_lit, "inventory": inventory.duplicate(), "tools": tools.duplicate(),
 		"upgrades": upgrades.duplicate(), "stats": stats.duplicate(), "torch_time": torch_time,
 		"character": character, "missions": missions.duplicate(),
+		"home": [home.x, home.y, home.z] if has_home() else [],
 	}
 
 
@@ -477,4 +484,10 @@ func load_dict(d: Dictionary) -> void:
 		stats[k] = maxi(0, int(st.get(k, 0)))
 	# 2.12 이전 저장에는 없다: 처음 캐릭터(도담)와 빈 임무로 이어 한다.
 	character = Characters.valid(str(d.get("character", "dodam")))
+	home = Vector3.INF
+	var hv: Variant = d.get("home", [])
+	if hv is Array and hv.size() == 3:
+		var hp := Vector3(float(hv[0]), float(hv[1]), float(hv[2]))
+		if hp.is_finite() and absf(hp.x) < TerrainField.HALF and absf(hp.z) < TerrainField.HALF:
+			home = hp
 	missions = Missions.clean(d.get("missions", {}))

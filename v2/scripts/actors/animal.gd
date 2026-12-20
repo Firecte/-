@@ -102,6 +102,9 @@ var net_speed := 0.0
 ## 방장 쪽: 지금 노리는 사람(1 = 방장 자신)과, 방장에게서 멀어 물리 없이 움직이는지
 var target_peer := 1
 var loose := false
+## 2.17 토끼가 노리는 밭(울타리 없는 작물). INF면 없음. lure_until(t)까지만 간다.
+var lure := Vector3.INF
+var lure_until := 0.0
 
 
 func setup(kind_name: String, world_node: Node, seed_value: int) -> void:
@@ -386,6 +389,7 @@ func hit(damage: int, from: Vector3, by_me: bool = true) -> bool:
 ## 그다음부터는 짧게 달리다 크게 꺾기를 되풀이해 어디로 갈지 종잡을 수 없다.
 ## (예전처럼 사람과 거리를 재며 곧장 멀어지지 않는다.)
 func _panic(from: Vector3, seconds: float) -> void:
+	lure = Vector3.INF
 	var away := global_position - from
 	away.y = 0
 	if away.length() > 0.01:
@@ -396,6 +400,12 @@ func _panic(from: Vector3, seconds: float) -> void:
 	leg_timer = rng.randf_range(0.5, 0.9)
 	leg_pace = 1.0
 	grazing = 0.0
+
+
+## 2.17 토끼를 밭으로 부른다(방장이나 혼자일 때)
+func lure_to(p: Vector3, seconds: float = 45.0) -> void:
+	lure = p
+	lure_until = t + seconds
 
 
 ## 겁먹은 동안의 다음 한 걸음: 45~150도 꺾고, 빠르기도 조금씩 다르게. 가끔은 잠깐 멈칫한다.
@@ -475,7 +485,16 @@ func _physics_process(delta: float) -> void:
 		if leg_timer <= 0.0:
 			_next_leg()
 		speed = info.run * leg_pace
+	elif lure.is_finite() and t < lure_until:
+		# 2.17: 작물 냄새를 맡은 토끼는 밭으로 깡충깡충 간다(닿으면 밭이 갉아먹힌다)
+		var to := lure - global_position
+		to.y = 0
+		grazing = 0.0
+		if to.length() > 0.7:
+			heading = to.normalized()
+			speed = info.walk * 1.3
 	else:
+		lure = Vector3.INF
 		wander_timer -= delta
 		if wander_timer <= 0.0:
 			wander_timer = rng.randf_range(2.5, 6.0)

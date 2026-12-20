@@ -1,6 +1,7 @@
 extends StaticBody3D
 ## 2.16 밭 한 칸(1.8m 네모, 아홉 포기). 돌괭이로 일구고, 씨앗을 심으면 월드 시계를 따라 자란다.
 ## 바라보고 E: 심기 / 남은 시간 보기 / 거두기. 빈 밭에서 좌클릭: 심을 씨앗 바꾸기.
+## 2.17: 비가 오면 빨리 자라고(Farming.rain_between), 울타리가 없으면 토끼가 와서 갉아먹는다.
 ## 몸은 지나다닐 수 있고(충돌 층 4), 조준 광선만 닿는다.
 
 const SIZE := 1.8
@@ -19,6 +20,11 @@ var _tag_for := "-"
 var _timer := 0.0
 ## 2.17: 방장의 답을 기다리는 중(두 번 누르지 않게)
 var asking := false
+## 2.17 울타리를 둘렀으면 토끼가 작물을 먹지 못한다
+var fenced := false
+var _fence: MeshInstance3D
+## 토끼가 마지막으로 갉아먹은 시각(월드 시계, 한동안 다시 먹지 않는다)
+var nibbled_at := -1000.0
 
 
 func _ready() -> void:
@@ -44,7 +50,42 @@ func _ready() -> void:
 	_tag.material_override = Shapes.material(0.8)
 	_tag.visibility_range_end = 120.0
 	add_child(_tag)
+	_fence = MeshInstance3D.new()
+	_fence.material_override = Shapes.material(0.92)
+	_fence.visibility_range_end = 200.0
+	add_child(_fence)
+	refresh_fence()
 	_refresh()
+
+
+## 2.17 울타리: 말뚝과 가로대 두 줄, 촘촘한 살. 몸과 조준은 그대로 지나간다(밭은 넘어 들어가 돌본다).
+func refresh_fence() -> void:
+	if _fence == null:
+		return
+	if not fenced:
+		_fence.mesh = null
+		return
+	var st := Shapes.begin()
+	var wood := Color(0.52, 0.37, 0.22)
+	var terrain: TerrainField = world.terrain
+	var h := SIZE * 0.5 + 0.3
+	var corners := [Vector3(-h, 0, -h), Vector3(h, 0, -h), Vector3(h, 0, h), Vector3(-h, 0, h)]
+	for c in corners.size():
+		var p: Vector3 = global_transform * corners[c]
+		corners[c].y = terrain.height_at(p.x, p.z) - position.y
+	for i in 4:
+		var a: Vector3 = corners[i]
+		var b: Vector3 = corners[(i + 1) % 4]
+		var steps := 8
+		for k in steps + 1:
+			var q := a.lerp(b, float(k) / steps)
+			var pq := global_transform * q
+			q.y = terrain.height_at(pq.x, pq.z) - position.y
+			var post := k == 0 or k == steps or k == 4
+			Shapes.stick(st, q - Vector3(0, 0.1, 0), q + Vector3(0, 0.8 if post else 0.66, 0), 0.04 if post else 0.022, 0.03 if post else 0.016, wood.darkened(0.1 if post else 0.0), 5)
+		for y in [0.28, 0.56]:
+			Shapes.stick(st, a + Vector3(0, y, 0), b + Vector3(0, y, 0), 0.022, 0.022, wood.darkened(0.2), 5)
+	_fence.mesh = Shapes.finish(st)
 
 
 func _soil_mesh() -> Mesh:
@@ -75,8 +116,17 @@ func _soil_mesh() -> Mesh:
 	return Shapes.finish(st)
 
 
+## 심은 뒤 내린 비(2.17: 비가 오면 빨리 자란다)
+func wet() -> float:
+	return Farming.rain_between(world.world_seed, planted, world.state.clock) if crop != "" else 0.0
+
+
 func growth() -> float:
-	return Farming.growth(crop, planted, world.state.clock) if crop != "" else 0.0
+	return Farming.growth(crop, planted, world.state.clock, wet()) if crop != "" else 0.0
+
+
+func raining() -> bool:
+	return world.weather != null and world.weather.rain > 0.15
 
 
 func ripe() -> bool:
@@ -92,7 +142,7 @@ func describe() -> String:
 	var name: String = Farming.CROPS[crop]["name"]
 	if ripe():
 		return "%s · 다 익었어요!" % name
-	return "%s · 자라는 중 %d%%" % [name, int(growth() * 100.0)]
+	return "%s · 자라는 중 %d%%%s" % [name, int(growth() * 100.0), " · 비를 맞아 빨리 자라요" if raining() else ""]
 
 
 func actions() -> Array[String]:
@@ -107,10 +157,11 @@ func actions() -> Array[String]:
 		if owned.size() > 1:
 			lines.append(Controls.hint("attack", "다른 씨앗 고르기"))
 		return lines
+	var fence_line := "울타리를 둘렀어요 · 토끼가 못 들어와요" if fenced else Controls.fmt("울타리가 없으면 토끼가 갉아먹어요 · 짓기 창({build})에서 밭 울타리")
 	if ripe():
-		return [Controls.hint("use", "거두기")]
-	var left := Farming.seconds_left(crop, planted, s.clock)
-	return ["다 익기까지 약 %d분 %02d초" % [int(left) / 60, int(left) % 60]]
+		return [Controls.hint("use", "거두기"), fence_line]
+	var left := Farming.seconds_left(crop, planted, s.clock, wet())
+	return ["다 익기까지 약 %d분 %02d초 (비가 오면 더 빨리)" % [int(left) / 60, int(left) % 60], fence_line]
 
 
 func _pick(owned: Array[String]) -> String:
@@ -218,6 +269,21 @@ func clear(by_me: bool) -> void:
 	_refresh()
 	if by_me and world.net != null:
 		world.net.event("plot", {"at": _at(), "crop": "", "planted": 0.0})
+
+
+## 2.17 토끼가 갉아먹는다(방장이나 혼자일 때). 자람이 되돌아가고, 싹이 작으면 다 먹힌다. 다 먹혔으면 true.
+func nibble() -> bool:
+	if crop == "" or fenced:
+		return false
+	nibbled_at = world.state.clock
+	if growth() <= Farming.NIBBLE:
+		clear(true)
+		return true
+	planted = Farming.nibbled(crop, planted)
+	_refresh()
+	if world.net != null:
+		world.net.event("plot", {"at": _at(), "crop": crop, "planted": planted})
+	return false
 
 
 func _at() -> Array:

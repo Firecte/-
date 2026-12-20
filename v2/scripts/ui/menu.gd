@@ -17,6 +17,12 @@ var craft_bench := false
 ## 2.16 짓기 창
 var build_list: VBoxContainer
 var build_msg: Label
+## 2.17 보관 상자 창
+var chest_node: Node
+var chest_bag: GridContainer
+var chest_box: GridContainer
+var chest_head: Label
+var chest_msg: Label
 var death_reason: Label
 var death_stats: Label
 var ending_stats: Label
@@ -227,6 +233,7 @@ func _ready() -> void:
 	_build_bag()
 	_build_craft()
 	_build_build()
+	_build_chest()
 	_build_map()
 	_build_death()
 	_build_ending()
@@ -1021,10 +1028,16 @@ func _refresh_craft() -> void:
 func _build_build() -> void:
 	var box := _screen("build", 820)
 	_label(box, "짓기", 36, UiKit.TEXT, true)
-	_label(box, "나뭇가지·돌·통나무·풀줄기로 집을 짓고, 돌괭이로 밭을 일궈요. 고른 뒤 몸 앞에 보이는 터가 초록이면 놓을 수 있어요.", 15, UiKit.DIM)
+	_label(box, "나뭇가지·돌·통나무·풀줄기로 집을 짓고, 돌괭이로 밭을 일궈요. 다 지은 집에는 화덕과 침대를, 밭에는 울타리를 더해요. 고른 뒤 보이는 터가 초록이면 놓을 수 있어요.", 15, UiKit.DIM)
+	# 2.17: 짓는 것이 여섯 가지라 목록을 굴린다
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 430)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
 	build_list = VBoxContainer.new()
 	build_list.add_theme_constant_override("separation", 8)
-	box.add_child(build_list)
+	build_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(build_list)
 	build_msg = _label(box, "", 16, UiKit.WARM)
 	_button(box, "닫기", func(): resume())
 
@@ -1040,22 +1053,23 @@ func _refresh_build() -> void:
 	var s: SurvivalState = world.state
 	for c in build_list.get_children():
 		c.queue_free()
-	var counts := {"house": world.builds.houses().size(), "plot": world.builds.plots().size()}
+	var counts := {"house": world.builds.houses().size(), "plot": world.builds.plots().size(), "chest": world.builds.chests().size()}
+	var done_houses: int = world.builds.finished_houses().size()
 	for kind in Building.KINDS:
 		var info: Dictionary = Building.KINDS[kind]
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		build_list.add_child(row)
 		var ic := IconView.new()
-		ic.id = "log" if kind == "house" else "hoe"
+		ic.id = str(info.get("icon", "log"))
 		ic.custom_minimum_size = Vector2(40, 40)
 		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(ic)
 		var col := VBoxContainer.new()
 		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(col)
-		var cap := Building.MAX_HOUSES if kind == "house" else Building.MAX_PLOTS
-		_label(col, "%s  (%d / %d)" % [info["name"], counts[kind], cap], 18, UiKit.TEXT, false, false)
+		var cap := Building.cap(kind)
+		_label(col, "%s  (%d / %d)" % [info["name"], counts[kind], cap] if cap > 0 else str(info["name"]), 18, UiKit.TEXT, false, false)
 		var cost := Building.place_cost(kind)
 		var parts: Array[String] = []
 		for k in cost:
@@ -1067,7 +1081,9 @@ func _refresh_build() -> void:
 				rest.append("%s %s" % [Cabin.STAGE_NAMES[st], Items.describe(Building.stage_cost(st))])
 			line += "\n그다음 바라보고 {use}: " + " → ".join(rest)
 		_label(col, Controls.fmt(line + "\n" + str(info["desc"])), 14, UiKit.DIM)
-		var why := Building.why_not_kind(s, kind, counts["house"], counts["plot"])
+		var why := Building.why_not_kind(s, kind, counts["house"], counts["plot"], counts["chest"])
+		if why == "" and Building.attaches(kind) == "house" and done_houses == 0:
+			why = "먼저 집을 다 지어야 해요 (문까지 달기)"
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(150, 46)
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1083,6 +1099,95 @@ func _refresh_build() -> void:
 		if why != "":
 			var w := _label(build_list, Controls.fmt(why), 13, UiKit.WARM)
 			w.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+
+# ── 2.17 보관 상자 ───────────────────────────────────
+
+func _build_chest() -> void:
+	var box := _screen("chest", 860)
+	_label(box, "보관 상자", 32, UiKit.TEXT, true)
+	_label(box, "누르면 모두 옮기고, Shift를 누른 채 누르면 하나씩 옮겨요. 쓰러져 가방을 잃어도 상자 안 물건은 남아요. 함께할 때는 모두가 같은 상자를 써요.", 14, UiKit.DIM)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	box.add_child(row)
+	var sides: Array[GridContainer] = []
+	for side in 2:
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(col)
+		var head := _label(col, "가방 → 상자에 넣기" if side == 0 else "상자", 18, UiKit.WARM, false, false)
+		if side == 1:
+			chest_head = head
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size = Vector2(0, 360)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		col.add_child(scroll)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_theme_constant_override("h_separation", 6)
+		grid.add_theme_constant_override("v_separation", 6)
+		scroll.add_child(grid)
+		sides.append(grid)
+	chest_bag = sides[0]
+	chest_box = sides[1]
+	chest_msg = _label(box, "", 15, UiKit.WARM)
+	_button(box, "닫기 (%s)" % Controls.key_label("use"), func(): resume())
+
+
+func show_chest(c: Node) -> void:
+	chest_node = c
+	get_tree().paused = not world.net.is_online()
+	chest_msg.text = ""
+	_show("chest")
+	refresh_chest()
+
+
+## 상자 창이 열려 있으면 다시 그린다(함께하는 사람이 바꿨을 때도)
+func refresh_chest() -> void:
+	if current != "chest":
+		return
+	if chest_node == null or not is_instance_valid(chest_node):
+		resume()
+		return
+	var s: SurvivalState = world.state
+	for g in [chest_bag, chest_box]:
+		for c in g.get_children():
+			c.queue_free()
+	var bag_ids: Array[String] = []
+	for id in Items.DATA:
+		if s.count(id) > 0:
+			bag_ids.append(id)
+	for id in bag_ids:
+		_chest_button(chest_bag, id, s.count(id), true)
+	if bag_ids.is_empty():
+		_label(chest_bag, "가방이 비었어요", 14, UiKit.DIM)
+	var box_ids: Array = chest_node.items.keys()
+	box_ids.sort()
+	for id in box_ids:
+		_chest_button(chest_box, str(id), int(chest_node.items[id]), false)
+	if box_ids.is_empty():
+		_label(chest_box, "상자가 비었어요", 14, UiKit.DIM)
+	chest_head.text = "상자 → 가방으로 꺼내기  (%d / %d가지)" % [chest_node.kinds(), Building.CHEST_KINDS]
+
+
+func _chest_button(grid: GridContainer, id: String, n: int, put: bool) -> void:
+	var b := Button.new()
+	b.text = "%s ×%d" % [Items.label(id), n]
+	b.custom_minimum_size = Vector2(190, 40)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.tooltip_text = "누르면 모두, Shift를 누른 채 누르면 하나"
+	b.pressed.connect(func():
+		var one := Input.is_key_pressed(KEY_SHIFT)
+		var msg: String
+		if put:
+			msg = world.builds.chest_put(chest_node, id, 1 if one else mini(n, Building.CHEST_STACK))
+		else:
+			msg = world.builds.chest_take(chest_node, id, 1 if one else n)
+		chest_msg.text = msg
+		refresh_chest())
+	grid.add_child(b)
 
 
 # ── 지도 ─────────────────────────────────────────────
@@ -1532,6 +1637,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		"build":
 			if event.is_action_pressed("pause") or event.is_action_pressed("build"):
+				resume()
+				get_viewport().set_input_as_handled()
+		"chest":
+			if event.is_action_pressed("pause") or event.is_action_pressed("use") or event.is_action_pressed("inventory"):
 				resume()
 				get_viewport().set_input_as_handled()
 		"map":

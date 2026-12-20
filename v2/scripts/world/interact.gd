@@ -719,4 +719,13 @@ func _use_node(t: Node) -> void:
 		if t.use():
 			world.player.hands.grab()
 		return
+	# 2.17 침대, 보관 상자
+	if t.is_in_group("bed"):
+		world.lie_down(t)
+		return
+	if t.is_in_group("chest"):
+		world.player.hands.grab()
+		t.peek()
+		world.menu.show_chest(t)
+		return
 	s.note("이것으로는 할 수 있는 일이 없습니다")
