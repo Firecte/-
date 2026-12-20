@@ -49,6 +49,7 @@ func toast(rewards: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
+	_broke_flash = maxf(0.0, _broke_flash - delta * 1.5)
 	if world != null:
 		shown_ember = lerpf(shown_ember, world.state.ember, minf(1.0, delta * 6.0))
 	queue_redraw()
@@ -306,27 +307,26 @@ func _draw_hotbar(s: SurvivalState, view: Vector2) -> void:
 	var player: Node = world.player
 	if player.vehicle != null:
 		return
+	# 2.18: 칸은 고정이 아니다. 맨손 다음에 가진 도구가 얻은 차례대로 온다(휠로 돌려 꺼낸다).
+	var bar: Array = s.hotbar
 	var slot := 50.0
 	var gap := 6.0
-	var n: int = player.SLOTS.size()
+	var n: int = bar.size()
 	var w := n * slot + (n - 1) * gap
 	var x0 := (view.x - w) * 0.5
 	var y := view.y - slot - 16
 	for i in n:
-		var id: String = player.SLOTS[i]
-		var owned: bool = player.owns(id)
+		var id: String = str(bar[i])
 		var sel: bool = player.held == id
 		var r := Rect2(x0 + i * (slot + gap), y, slot, slot)
 		var fill := Color(0.06, 0.08, 0.1, 0.8 if sel else 0.55)
 		var edge := UiKit.EMBER if sel else Color(1, 1, 1, 0.12)
+		if _broke_flash > 0.0 and id == "hand":
+			edge = Color(1.0, 0.35, 0.25, _broke_flash)
 		UiKit.panel(self, r, fill, edge, 9)
-		var icon_id := "hand" if id == "hand" else id
-		if owned:
-			UiKit.icon(self, icon_id, r.get_center() + Vector2(0, -2), slot * 0.56)
-		else:
-			UiKit.icon(self, icon_id, r.get_center() + Vector2(0, -2), slot * 0.5)
-			draw_rect(r.grow(-3), Color(0.03, 0.04, 0.05, 0.62))
-		UiKit.text(self, str(i + 1), r.position + Vector2(5, 14), 11, UiKit.DIM)
+		UiKit.icon(self, id, r.get_center() + Vector2(0, -2), slot * 0.56)
+		if i < Hotbar.KEYS:
+			UiKit.text(self, str(i + 1), r.position + Vector2(5, 14), 11, UiKit.DIM)
 		var sub := ""
 		match id:
 			"spear":
@@ -341,13 +341,34 @@ func _draw_hotbar(s: SurvivalState, view: Vector2) -> void:
 					sub = "장전" if world.interact.gun_loaded else ("장전 중" if world.interact.reload_left > 0.0 else "%d발" % mini(s.count("powder"), s.count("bullet")))
 		if sub != "":
 			UiKit.text(self, sub, r.position + Vector2(slot - UiKit.text_width(sub, 11) - 5, slot - 5), 11, UiKit.WARM)
-	var label: String = player.SLOT_LABELS[player.SLOTS.find(player.held)]
+		# 2.18 내구도 막대(닳은 것만)
+		var left := Durability.ratio(s, id)
+		if Durability.tracked(id) and left < 0.999:
+			var br := Rect2(r.position.x + 6, r.end.y - 5, slot - 12, 3)
+			draw_rect(br, Color(0, 0, 0, 0.55))
+			var col := Color(0.45, 0.85, 0.4) if left > 0.5 else (Color(0.95, 0.75, 0.3) if left > Durability.WARN else Color(1.0, 0.35, 0.25))
+			draw_rect(Rect2(br.position, Vector2(br.size.x * left, br.size.y)), col)
+	var label: String = Hotbar.label(player.held)
 	if player.held == "hand":
 		label = "맨손 · 가진 도구를 알아서 꺼내 써요"
+	elif player.held in Hotbar.PASSIVE:
+		label += " · 맨손처럼 알아서 꺼내 써요"
+	if Durability.tracked(player.held):
+		label += " · 내구도 %d%%" % int(round(Durability.ratio(s, player.held) * 100.0))
+	if n > 1:
+		label += Controls.fmt(" · 휠로 바꾸기")
 	# 손에 든 총·풀숲 위에서도 읽히게 어두운 띠를 깐다
 	var lw := UiKit.text_width(label, 13)
 	UiKit.panel(self, Rect2(view.x * 0.5 - lw * 0.5 - 8, y - 25, lw + 16, 22), Color(0.03, 0.04, 0.05, 0.55), Color(0, 0, 0, 0), 8)
 	UiKit.text_center(self, label, view.x * 0.5, y - 8, 13, UiKit.TEXT)
+
+
+## 2.18: 도구가 부서지면 잠깐 맨손 칸을 붉게 비춘다
+var _broke_flash := 0.0
+
+
+func flash_tool(_id: String) -> void:
+	_broke_flash = 1.0
 
 
 # ── 조준 ─────────────────────────────────────────────

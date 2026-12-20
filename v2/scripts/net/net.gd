@@ -668,8 +668,9 @@ static func clean_items(raw: Variant, cap: int = 99) -> Dictionary:
 	var out := {}
 	if raw is Dictionary:
 		for id in raw:
-			if Items.DATA.has(str(id)):
-				var n := clampi(int(raw[id]), 0, cap)
+			# 2.18: 쓰러질 때 떨군 도구도 주고받는다(도구는 하나씩)
+			if Items.storable(str(id)):
+				var n := clampi(int(raw[id]), 0, 1 if Items.TOOLS.has(str(id)) else cap)
 				if n > 0:
 					out[str(id)] = n
 	return out
@@ -845,7 +846,7 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 
 func spawn_remote_pickup(d: Dictionary) -> void:
 	var id := str(d.get("id", ""))
-	if not Items.DATA.has(id):
+	if not Items.storable(id):
 		return
 	var at := Vector3(float(d.get("x", 0)), float(d.get("y", 0)), float(d.get("z", 0)))
 	var vel := Vector3(float(d.get("vx", 0)), float(d.get("vy", 0)), float(d.get("vz", 0)))

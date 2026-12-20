@@ -332,7 +332,7 @@ func _flat(a: Vector3, b: Vector3) -> float:
 
 ## 좌클릭: 지금 자리에 놓는다. 놓았으면 true.
 func confirm() -> bool:
-	if placing == "":
+	if placing == "" or world.player == null or not is_instance_valid(world.player):
 		return false
 	_update(0.0)
 	if why != "":
@@ -375,8 +375,13 @@ func confirm() -> bool:
 				world.state.note("%s · 재료를 돌려받았어요" % str(d.get("msg", "지을 수 없어요")))
 				world.sound.play("fail", -8.0))
 		return true
+	# 2.18: 튕김을 찾을 수 있게 기록(logs/godot.log)에 남긴다
+	print("[짓기] %s 놓는 중 %s" % [kind, str(spot.snappedf(0.1))])
 	place(kind, spot, yaw)
 	_built(kind, spot)
+	if kind == "plot" and Durability.use(world.state, "hoe", 2):
+		world.tool_broke("hoe")
+	print("[짓기] %s 놓음" % kind)
 	return true
 
 
@@ -581,8 +586,8 @@ func chest_changed(c: Node) -> void:
 ## 넣은 물건이 손에 든 것이면 손으로 바꾼다(창·횃불을 모두 넣었을 때)
 func _after_bag_change(id: String) -> void:
 	var pl: Node = world.player
-	if pl != null and pl.held == id and world.state.count(id) <= 0:
-		pl.select("hand")
+	if pl != null:
+		pl.sync_hotbar()
 
 
 # ── 2.17 토끼와 밭 ──────────────────────────────────

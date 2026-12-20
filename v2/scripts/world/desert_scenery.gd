@@ -110,4 +110,7 @@ static func _tree(st: SurfaceTool, base: Vector3, rng: RandomNumberGenerator, dr
 static func clear_area(world: Node, at: Vector3, radius: float) -> void:
 	for group in world.get_tree().get_nodes_in_group("desert_scenery"):
 		if Vector2(group.position.x - at.x, group.position.z - at.z).length() < radius + float(group.get_meta("radius")):
-			group.free()
+			# 2.18: 바로 지우지 않고 프레임 끝에 지운다(클릭을 처리하는 도중 충돌체가 사라지지 않게)
+			group.remove_from_group("desert_scenery")
+			group.visible = false
+			group.queue_free()

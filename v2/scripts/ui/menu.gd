@@ -944,6 +944,8 @@ func _bag_row(id: String, label: String, n: int) -> void:
 	ic.custom_minimum_size = Vector2(32, 32)
 	row.add_child(ic)
 	var text := "%s  × %d" % [label, n] if n >= 0 else "%s (도구)" % label
+	if Durability.tracked(id) and (n < 0 or id == "spear"):
+		text += "  · 내구도 %d%%" % int(round(Durability.ratio(world.state, id) * 100.0))
 	var l := _label(row, text, 16, UiKit.TEXT, false, false)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -968,6 +970,18 @@ func _bag_row(id: String, label: String, n: int) -> void:
 			world.drop_from_bag(id, 1 if Input.is_key_pressed(KEY_SHIFT) else 9999)
 			_refresh_bag())
 		row.add_child(drop)
+	else:
+		# 2.18: 도구도 떨궈 동료에게 건넬 수 있다
+		var give := Button.new()
+		give.text = "떨구기"
+		give.tooltip_text = "바닥에 떨궈 동료가 주울 수 있게 해요"
+		give.add_theme_font_size_override("font_size", 13)
+		give.custom_minimum_size = Vector2(58, 30)
+		give.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		give.pressed.connect(func() -> void:
+			world.drop_from_bag(id, 1)
+			_refresh_bag())
+		row.add_child(give)
 	bag_grid.add_child(row)
 
 

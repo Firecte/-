@@ -30,6 +30,11 @@ func _ready() -> void:
 		m.mesh = ItemMeshes.mesh(id)
 		var glow := ItemMeshes.glow_material(id)
 		m.material_override = glow if glow != null else ItemMeshes.material()
+		# 2.18: 떨군 도구는 손에 드는 모양 그대로 눕혀 놓는다
+		if Items.TOOLS.has(id) and ToolMeshes.HELD.has(id):
+			m.mesh = ToolMeshes.mesh(id)
+			m.material_override = Shapes.material(0.8)
+			m.rotation = Vector3(0, 0, PI * 0.5) if id != "gun" else Vector3.ZERO
 		if k > 0:
 			var a := float(k) / copies * TAU + 0.4
 			m.position = Vector3(cos(a), 0.0, sin(a)) * radius * 1.4

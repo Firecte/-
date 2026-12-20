@@ -103,6 +103,11 @@ const TOOLS := {
 }
 
 
+## 2.18: 가방에 넣거나 바닥에 떨굴 수 있는 것(물건과 도구)
+static func storable(id: String) -> bool:
+	return DATA.has(id) or TOOLS.has(id)
+
+
 static func label(id: String) -> String:
 	if DATA.has(id):
 		return DATA[id]["name"]

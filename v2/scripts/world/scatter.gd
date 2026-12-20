@@ -194,7 +194,10 @@ func clear_area(p: Vector3, r: float) -> void:
 		for x in range(lo.x, hi.x + 1):
 			var key := Vector2i(x, z)
 			if shown.has(key):
-				_refresh(key)
+				# 2.18: 다시 짓기는 프레임 끝에(한 번만)
+				if not _pending.has(key):
+					_pending[key] = true
+					_refresh_later.call_deferred(key)
 
 
 # ── 보이기 ───────────────────────────────────────────
@@ -294,6 +297,15 @@ func _show(key: Vector2i, focus: Vector3) -> void:
 	node.set_meta("grass", grass)
 	add_child(node)
 	shown[key] = node
+
+
+var _pending := {}
+
+
+func _refresh_later(key: Vector2i) -> void:
+	_pending.erase(key)
+	if shown.has(key) and is_inside_tree():
+		_refresh(key)
 
 
 func _refresh(key: Vector2i) -> void:

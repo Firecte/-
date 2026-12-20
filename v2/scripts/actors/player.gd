@@ -1,17 +1,24 @@
 extends CharacterBody3D
 ## 1인칭 이동, 양손(hands.gd), 왼쪽 허리에 찬 불씨 등불.
-## 도구 칸: 1 맨손(자동) 2 도끼 3 곡괭이 4 창 5 횃불 6 화승총. 맨손 칸에서는 1.6처럼 대상에 맞는 도구를 저절로 꺼내 쓴다.
+## 도구 칸(2.18): 맨손 다음에 가진 도구를 얻은 차례대로 채운다(Hotbar). 숫자 키와 휠로 고른다.
+## 맨손 칸(과 낚싯대·삽처럼 손에 보이기만 하는 도구)에서는 1.6처럼 대상에 맞는 도구를 저절로 꺼내 쓴다.
 
 const WALK := 4.3
-const RUN := 7.0
+## 2.18: 7.0은 너무 빨랐다(사용자 의견) → 6.1
+const RUN := 6.1
 const WADE := 2.6
 const SWIM := 2.3
 const JUMP := 5.2
 const GRAVITY := 16.0
 const REACH := 3.3
 const EYE := 1.62
-const SLOTS := ["hand", "axe", "pickaxe", "spear", "torch", "gun"]
-const SLOT_LABELS := ["맨손", "돌도끼", "돌곡괭이", "돌창", "횃불", "화승총"]
+## 2.18부터 칸은 고정이 아니다(Hotbar.ORDER가 들 수 있는 것 전부)
+const SLOTS := Hotbar.ORDER
+## 2.18 오르기: 이 높이까지의 턱(돌·뿌리)은 걸어서 바로 올라서고, 더 높은 돌은 잠깐 밀면 짚고 올라선다
+const STEP_UP := 0.55
+const MANTLE := 1.45
+## 이보다 덜 가파른 비탈(법선 y)은 기어오른다
+const SCRAMBLE_Y := 0.22
 const BELT := Vector3(-0.3, 0.95, -0.26)
 
 var world: Node
@@ -48,10 +55,17 @@ var pendulum_v := Vector2.ZERO
 var last_velocity := Vector3.ZERO
 var swimming := false
 var focus_target: Variant = null
+## 2.18 오르기: 벽을 민 시간, 올라선 뒤 카메라를 부드럽게 따라 올리는 높이
+var push_t := 0.0
+var lift_dip := 0.0
+var _hotbar_t := 0.0
 
 
 func _ready() -> void:
 	add_to_group("player")
+	# 2.18: 45°(기본)보다 가파른 언덕도 걸어 오른다. 더 가파른 곳은 _climb가 기어오른다.
+	floor_max_angle = deg_to_rad(52.0)
+	floor_snap_length = 0.35
 	collider = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35
@@ -183,21 +197,13 @@ func _build_lantern() -> void:
 # ── 도구 칸 ──────────────────────────────────────────
 
 func owns(slot: String) -> bool:
-	var s: SurvivalState = world.state
-	match slot:
-		"hand":
-			return true
-		"spear":
-			return s.count("spear") > 0
-		"torch":
-			return s.count("torch") > 0 or s.torch_time > 0.0
-	return s.has_tool(slot)
+	return Hotbar.owned(world.state, slot)
 
 
 func select(slot: String) -> void:
 	if not owns(slot) or vehicle != null:
-		if slot != "hand" and world.state != null:
-			world.state.note("%s 없습니다. 제작 창({craft})에서 만들어 보세요" % Korean.josa(SLOT_LABELS[SLOTS.find(slot)], "이"))
+		if slot != "hand" and world.state != null and Hotbar.ORDER.has(slot):
+			world.state.note("%s 없습니다. 제작 창({craft})에서 만들어 보세요" % Korean.josa(Hotbar.label(slot), "이"))
 		return
 	if held == slot:
 		return
@@ -210,22 +216,45 @@ func select(slot: String) -> void:
 	hands.torch_lit = world.state.torch_time > 0.0
 
 
+## 2.18: 아래 칸의 k번째(0부터). 비어 있으면 그대로.
+func select_index(k: int) -> void:
+	sync_hotbar()
+	var bar: Array = world.state.hotbar
+	if k >= 0 and k < bar.size():
+		select(str(bar[k]))
+
+
+## 휠: 칸을 돌려 다음(이전) 도구를 꺼낸다
 func cycle(dir: int) -> void:
-	var i := SLOTS.find(held)
-	for k in SLOTS.size():
-		i = posmod(i + dir, SLOTS.size())
-		if owns(SLOTS[i]):
-			select(SLOTS[i])
-			return
+	sync_hotbar()
+	var bar: Array = world.state.hotbar
+	if bar.size() <= 1:
+		return
+	var i := maxi(0, bar.find(held))
+	select(str(bar[posmod(i + dir, bar.size())]))
+
+
+## 가진 것이 바뀌면 칸을 고친다. 든 것을 잃었으면 맨손으로.
+func sync_hotbar() -> void:
+	var s: SurvivalState = world.state
+	s.hotbar = Hotbar.sync(s.hotbar, s)
+	if held != "hand" and not owns(held) and vehicle == null:
+		held = "hand"
+		hands.set_held("hand")
+
+
+## 맨손처럼 대상에 맞는 도구를 저절로 꺼내 쓰는가(맨손, 또는 손에 보이기만 하는 도구)
+func hand_like() -> bool:
+	return held == "hand" or held in Hotbar.PASSIVE
 
 
 ## 나무를 도끼로 벨 수 있는지(도끼를 들었거나, 맨손 칸에서 도끼를 가졌을 때)
 func held_auto_axe() -> bool:
-	return held == "axe" or (held == "hand" and world.state.has_tool("axe"))
+	return held == "axe" or (hand_like() and world.state.has_tool("axe"))
 
 
 func held_auto(tool: String) -> bool:
-	return held == tool or (held == "hand" and world.state.has_tool(tool))
+	return held == tool or (hand_like() and world.state.has_tool(tool))
 
 
 # ── 입력 ─────────────────────────────────────────────
@@ -302,6 +331,10 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	last_velocity = velocity
 	move_and_slide()
+	if can_move and not swimming and not wading and dir.length() > 0.1:
+		_climb(dir, delta)
+	else:
+		push_t = 0.0
 	var floor_y: float = world.terrain.height_at(global_position.x, global_position.z)
 	if global_position.y < floor_y - 0.5:
 		global_position.y = floor_y + 0.1
@@ -316,6 +349,55 @@ func _physics_process(delta: float) -> void:
 	_animate(delta, Vector2(velocity.x, velocity.z).length(), running, wading)
 	hands.look_down = clampf((-camera.rotation.x - 0.55) / 0.45, 0.0, 1.0)
 	_update_lantern(state, delta)
+
+
+## 2.18 오르기: 앞을 막은 것이 낮은 턱이면 올라서고, 비탈이면 기어오르고, 높은 돌이면 짚고 올라선다.
+## 집 벽·나무처럼 높은 것은 그대로 막힌다(짚을 곳이 MANTLE보다 높다).
+func _climb(dir: Vector3, delta: float) -> void:
+	var wall := Vector3.ZERO
+	var flat := Vector2(dir.x, dir.z).normalized()
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		var n := c.get_normal()
+		if not c.get_collider() is StaticBody3D:
+			continue
+		if n.y < 0.72 and n.y > -0.3 and Vector2(n.x, n.z).normalized().dot(flat) < -0.35:
+			wall = n
+			break
+	if wall == Vector3.ZERO:
+		push_t = 0.0
+		return
+	push_t += delta
+	var fwd := Vector3(flat.x, 0, flat.y) * 0.32
+	for h in [0.28, STEP_UP]:
+		if _lift(h, fwd):
+			return
+	if wall.y > SCRAMBLE_Y:
+		# 가파른 언덕·바위 비탈: 천천히 기어오른다
+		velocity.y = maxf(velocity.y, 2.4)
+		return
+	if push_t > 0.22:
+		for h in [0.95, MANTLE]:
+			if _lift(h, fwd):
+				push_t = 0.0
+				hands.grab()
+				if world.sound != null:
+					world.sound.play("step_stone", -6.0, 0.1)
+				return
+
+
+## h만큼 올라서 fwd만큼 나아갈 수 있으면 올라선다
+func _lift(h: float, fwd: Vector3) -> bool:
+	var from := global_transform
+	if test_move(from, Vector3(0, h, 0)):
+		return false
+	var up := from.translated(Vector3(0, h, 0))
+	if test_move(up, fwd):
+		return false
+	global_position += Vector3(0, h + 0.02, 0) + fwd * 0.4
+	velocity.y = minf(velocity.y, 0.0)
+	lift_dip += h
+	return true
 
 
 ## 발밑 바닥에 맞는 발소리
@@ -348,7 +430,9 @@ func _animate(delta: float, speed: float, running: bool, wading: bool) -> void:
 	var amp := 0.045 if running else 0.03
 	if swimming:
 		amp = 0.02
-	head.position = Vector3(cos(step_phase * 0.5) * amp * 0.6 * bob, EYE + absf(sin(step_phase)) * amp * bob - land_dip, 0)
+	lift_dip = move_toward(lift_dip, 0.0, delta * (2.5 + lift_dip * 6.0))
+	head.position = Vector3(cos(step_phase * 0.5) * amp * 0.6 * bob, EYE + absf(sin(step_phase)) * amp * bob - land_dip - lift_dip, 0)
+	hands.swimming = swimming
 	var zoom := 0.0
 	if hands.aiming and held == "gun":
 		zoom = -22.0
@@ -394,6 +478,10 @@ func _update_lantern(state: SurvivalState, delta: float) -> void:
 	lantern.omni_range = state.light_radius()
 	lantern_core.scale = Vector3.ONE * (0.6 + 0.8 * e)
 	hands.torch_lit = state.torch_time > 0.0
+	_hotbar_t -= delta
+	if _hotbar_t <= 0.0:
+		_hotbar_t = 0.25
+		sync_hotbar()
 	if held == "torch" and state.torch_time <= 0.0:
 		if state.count("torch") > 0:
 			world.light_torch()

@@ -36,6 +36,8 @@ var t := 0.0
 var torch_lit := false
 var driving := false
 var fishing := false
+## 2.18 수영: 들고 있던 것을 넣고 두 팔로 물을 젓는다
+var swimming := false
 ## 아래를 내려다보면 두 손을 비켜 허리 등불이 보이게 한다 (0~1).
 var look_down := 0.0
 var skin_mat: StandardMaterial3D
@@ -211,9 +213,9 @@ func set_held(id: String) -> void:
 
 
 ## 맨손(자동) 상태에서 도구를 잠깐 꺼내 쓴다.
-func use_tool_briefly(id: String) -> void:
+func use_tool_briefly(id: String, secs: float = 1.4) -> void:
 	temp_tool = id
-	temp_timer = 1.4
+	temp_timer = maxf(secs, 1.4)
 
 
 # ── 동작 ─────────────────────────────────────────────
@@ -250,8 +252,14 @@ func snap_branch() -> void:
 	_start("snap", 0.62, 1)
 
 
-func chop() -> void:
-	_start("chop", 0.42, 1)
+## long: 2.18 나무 베기처럼 크게 들어 올렸다 내려친다
+func chop(long: bool = false) -> void:
+	_start("chop_big" if long else "chop", 0.82 if long else 0.42, 1)
+
+
+## 2.18 돌칼 찌르기
+func stab() -> void:
+	_start("stab", 0.3, 1)
 
 
 func thrust() -> void:
@@ -288,6 +296,8 @@ func _right_busy() -> bool:
 
 
 func _tool_now() -> String:
+	if swimming and not driving:
+		return ""
 	if fishing:
 		return "rod"
 	if temp_timer > 0.0 and temp_tool != "":
@@ -312,18 +322,46 @@ func _process(delta: float) -> void:
 	var tool := _tool_now()
 	for id in items:
 		items[id].visible = id == tool
-	torch_node.visible = held == "torch"
-	torch_flame.emitting = held == "torch" and torch_lit
-	torch_light.visible = held == "torch" and torch_lit
+	var torch_out := held == "torch" and not (swimming and not driving)
+	torch_node.visible = torch_out
+	torch_flame.emitting = torch_out and torch_lit
+	torch_light.visible = torch_out and torch_lit
 	if torch_light.visible:
 		torch_light.light_energy = 1.5 + 0.25 * sin(t * 13.0) + 0.15 * sin(t * 31.0)
 	var r := _right_pose(tool)
 	var l := _left_pose(tool)
+	if swimming and not driving and anim == "":
+		r = _swim_pose(1)
+		l = _swim_pose(-1)
 	if look_down > 0.0 and not driving and aim < 0.5 and anim == "":
 		r[0] += Vector3(0.06, -0.14, 0.12) * look_down
 		l[0] += Vector3(-0.1, -0.2, 0.14) * look_down
 	_apply(right, r, delta)
 	_apply(left, l, delta)
+
+
+## 2.18 평영: 앞으로 뻗고 → 바깥으로 벌려 → 가슴으로 당긴다. 움직이지 않을 때는 작게 젓는다.
+func _swim_pose(side: int) -> Array:
+	var keys := [
+		[Vector3(0.09, -0.34, -0.36), Vector3(0.25, 0.0, -0.35)],
+		[Vector3(0.07, -0.27, -0.74), Vector3(-0.15, 0.0, -0.2)],
+		[Vector3(0.44, -0.31, -0.52), Vector3(0.0, 0.6, -0.95)],
+		[Vector3(0.21, -0.43, -0.3), Vector3(0.35, 0.3, -0.6)],
+	]
+	var strength := 0.35 + 0.65 * bob
+	var ph := fmod(t * (0.75 + 0.35 * bob), 1.0) * keys.size()
+	var i := int(ph)
+	var f := _ease(ph - i)
+	var a: Array = keys[i]
+	var b: Array = keys[(i + 1) % keys.size()]
+	var rest := Vector3(0.16, -0.36, -0.5)
+	var p: Vector3 = rest.lerp((a[0] as Vector3).lerp(b[0], f), strength)
+	var r: Vector3 = (a[1] as Vector3).lerp(b[1], f)
+	if side < 0:
+		p.x = -p.x
+		r.y = -r.y
+		r.z = -r.z
+	return [p + Vector3(0, sin(t * 1.7) * 0.01, 0), r, 0.25]
 
 
 func _sway() -> Vector3:
@@ -356,9 +394,19 @@ func _right_pose(tool: String) -> Array:
 		# 머리를 앞으로 기울여 든다. (x 회전이 +면 머리가 카메라 쪽으로 와서 화면을 가린다)
 		p = Vector3(0.28, -0.37, -0.45)
 		r = Vector3(-0.32, 0.22, -PI * 0.5)
-	elif tool == "rod":
+	elif tool == "rod" or tool == "net":
 		p = Vector3(0.2, -0.3, -0.42)
 		r = Vector3(-0.85, 0.12, -PI * 0.5)
+	elif tool == "knife":
+		# 2.18 돌칼: 날을 앞으로, 낮게
+		p = Vector3(0.25, -0.36, -0.46)
+		r = Vector3(-0.55, 0.18, -PI * 0.5)
+	elif tool == "shovel" or tool == "hoe":
+		p = Vector3(0.27, -0.38, -0.44)
+		r = Vector3(-0.5, 0.2, -PI * 0.5)
+	elif tool == "basket":
+		p = Vector3(0.24, -0.42, -0.46)
+		r = Vector3(0.1, 0.2, -0.2)
 	var k := _ease(anim_t)
 	match anim:
 		"raise":
@@ -387,6 +435,16 @@ func _right_pose(tool: String) -> Array:
 			var down := smoothstep(0.32, 0.55, anim_t) * (1.0 - smoothstep(0.7, 1.0, anim_t))
 			p += Vector3(0.04, 0.26, 0.12) * up + Vector3(-0.17, -0.1, -0.28) * down
 			r += Vector3(1.0, 0.0, 0.0) * up + Vector3(-1.9, 0.0, 0.25) * down
+		"chop_big":
+			# 2.18: 어깨 위로 크게 들어 올렸다가(0~0.44) 힘껏 내려친다(0.44~0.6). 잠깐 멈췄다 돌아온다.
+			var up2 := smoothstep(0.0, 0.42, anim_t) * (1.0 - smoothstep(0.44, 0.6, anim_t))
+			var down2 := smoothstep(0.44, 0.6, anim_t) * (1.0 - smoothstep(0.8, 1.0, anim_t))
+			p += Vector3(0.02, 0.34, 0.16) * up2 + Vector3(-0.2, -0.12, -0.3) * down2
+			r += Vector3(1.25, 0.1, 0.1) * up2 + Vector3(-2.0, 0.0, 0.3) * down2
+		"stab":
+			var hit3 := sin(anim_t * PI)
+			p += Vector3(-0.08, 0.06, -0.36) * hit3
+			r += Vector3(-0.3, 0.0, 0.0) * hit3
 		"thrust":
 			var hit2 := sin(anim_t * PI)
 			p += Vector3(-0.12, 0.08, -0.42) * hit2
@@ -461,6 +519,10 @@ func _left_pose(tool: String) -> Array:
 		"chop":
 			var down := smoothstep(0.32, 0.55, anim_t) * (1.0 - smoothstep(0.7, 1.0, anim_t))
 			p += Vector3(0.12, 0.02, -0.16) * down
+		"chop_big":
+			var up3 := smoothstep(0.0, 0.42, anim_t) * (1.0 - smoothstep(0.44, 0.6, anim_t))
+			var down3 := smoothstep(0.44, 0.6, anim_t) * (1.0 - smoothstep(0.8, 1.0, anim_t))
+			p += Vector3(0.08, 0.12, 0.08) * up3 + Vector3(0.14, 0.0, -0.2) * down3
 		"thrust":
 			p += Vector3(-0.05, 0.05, -0.36) * sin(anim_t * PI)
 		"torch":

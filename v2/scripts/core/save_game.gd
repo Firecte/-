@@ -143,7 +143,7 @@ static func apply(world: Node, d: Dictionary) -> bool:
 	for p in world.pickups.get_children():
 		p.free()
 	for pd in d.get("pickups", []):
-		if pd is Dictionary and Items.DATA.has(str(pd.get("id", ""))):
+		if pd is Dictionary and Items.storable(str(pd.get("id", ""))):
 			world.spawn_pickup(str(pd.id), clampi(int(pd.get("n", 1)), 1, 99), Vector3(float(pd.get("x", 0)), float(pd.get("y", 0)), float(pd.get("z", 0))), Vector3.ZERO)
 	world.load_fog(str(d.get("fog", "")))
 	world.tutorial.load_dict(d.get("tutorial", {}))
@@ -159,7 +159,8 @@ static func apply(world: Node, d: Dictionary) -> bool:
 	world.spawner.refresh_dig_sites(world.last_day)
 	var held := str(pd2.get("held", "hand"))
 	world.player.held = "hand"
-	if held in world.player.SLOTS:
+	world.player.sync_hotbar()
+	if held in Hotbar.ORDER:
 		world.player.select(held)
 	return true
 

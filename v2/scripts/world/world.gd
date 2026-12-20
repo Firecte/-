@@ -794,7 +794,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	# 2.16 짓기: 자리를 고르는 동안에는 좌클릭이 놓기, 휠이 돌리기, 우클릭·Esc·짓기 키가 그만두기다.
 	if builds.placing != "":
 		if event.is_action_pressed("attack"):
-			builds.confirm()
+			# 2.18: 입력을 처리하는 도중이 아니라 프레임 끝에서 놓는다(밭 놓다 튕김 막기)
+			builds.confirm.call_deferred()
 			return
 		if event.is_action_pressed("aim") or event.is_action_pressed("pause") or event.is_action_pressed("build"):
 			builds.cancel()
@@ -844,9 +845,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("tool_prev"):
 		player.cycle(-1)
 	else:
-		for k in 6:
+		# 2.18: 숫자 키는 아래 칸의 차례(얻은 차례로 채워진다)
+		for k in Hotbar.KEYS:
 			if event.is_action_pressed("slot_%d" % (k + 1)):
-				player.select(player.SLOTS[k])
+				player.select_index(k)
 
 
 # ── 행동 ─────────────────────────────────────────────
@@ -1060,17 +1062,25 @@ func drop_items(items: Dictionary, at: Vector3, toss: Vector3 = Vector3.ZERO, de
 
 ## 2.18 가방 창에서 골라 떨구기: 앞으로 살짝 던져 놓는다(동료와 물건을 주고받을 때)
 func drop_from_bag(id: String, amount: int) -> int:
-	var n := mini(amount, state.count(id))
+	var tool := Items.TOOLS.has(id)
+	var n := (1 if state.has_tool(id) else 0) if tool else mini(amount, state.count(id))
 	if n <= 0 or state.dead:
 		return 0
-	state.spend(id, n)
+	if tool:
+		state.tools[id] = false
+		player.sync_hotbar()
+	else:
+		state.spend(id, n)
 	var fwd: Vector3 = -player.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
 	drop_items({id: n}, player.global_position + fwd * 0.8 + Vector3(0, 1.1, 0), fwd * 2.0)
 	builds._after_bag_change(id)
 	sound.play("pickup", -10.0, 0.1)
-	state.note("%s %d개를 떨궜어요 · 바라보고 {use}로 다시 주워요" % [Items.label(id), n])
+	if tool:
+		state.note("%s 떨궜어요 · 바라보고 {use}로 다시 주워요" % Korean.josa(Items.label(id), "을"))
+	else:
+		state.note("%s %d개를 떨궜어요 · 바라보고 {use}로 다시 주워요" % [Items.label(id), n])
 	return n
 
 
@@ -1306,12 +1316,31 @@ func tutorial_event(id: String) -> void:
 
 # ── 미니게임 ─────────────────────────────────────────
 
+## 2.18 내구도: 도구가 부서졌다. 소리를 내고, 들고 있었으면 맨손으로.
+func tool_broke(id: String) -> void:
+	state.broke.erase(id)
+	sound.play("rock_break", -4.0, 0.1)
+	if player != null:
+		player.shake = maxf(player.shake, 0.2)
+		player.sync_hotbar()
+		player.hands.temp_timer = 0.0
+	hud.flash_tool(id)
+
+
+## 2.18 미니게임마다 닳는 도구(한 번 할 때)
+const MINIGAME_TOOLS := {"fishing": ["rod", 2], "rhythm": ["knife", 2], "catch": ["basket", 2], "dig": ["shovel", 3]}
+
+
 func open_minigame(kind: String, target: Node) -> void:
 	if active_minigame != null or state.dead:
 		return
 	if state.ember_out():
 		state.note("잿불 상태에서는 다른 일을 할 수 없습니다. 먼저 불씨를 살리세요")
 		return
+	if MINIGAME_TOOLS.has(kind):
+		var wt: Array = MINIGAME_TOOLS[kind]
+		if Durability.use(state, wt[0], wt[1]):
+			tool_broke(wt[0])
 	var panel := Control.new()
 	panel.set_script(load(MINIGAMES[kind]))
 	panel.world = self

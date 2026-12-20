@@ -8,6 +8,7 @@ extends RefCounted
 ## 무기별 데미지(생명 100 기준)
 const DAMAGE := {
 	"hand": 4,
+	"knife": 8,
 	"torch": 6,
 	"pickaxe": 9,
 	"axe": 10,
@@ -18,6 +19,7 @@ const DAMAGE := {
 ## 손에 든 것으로 닿는 거리(m). 던진 창과 총은 맞힌 곳에서 판정한다.
 const REACH := {
 	"hand": 2.4,
+	"knife": 2.4,
 	"torch": 2.8,
 	"pickaxe": 2.6,
 	"axe": 2.6,
@@ -28,6 +30,7 @@ const REACH := {
 ## 같은 사람이 다음에 때릴 수 있기까지(초). 손에 든 것의 휘두르기 간격보다 조금 짧게 잡는다.
 const GAP := {
 	"hand": 0.3,
+	"knife": 0.34,
 	"torch": 0.35,
 	"pickaxe": 0.42,
 	"axe": 0.42,
@@ -62,10 +65,13 @@ static func melee_weapon(held: String, has_spear: bool) -> String:
 	match held:
 		"spear":
 			return "spear"
-		"axe", "pickaxe", "torch":
+		"axe", "pickaxe", "torch", "knife":
 			return held
 		"hand":
 			return "spear" if has_spear else "hand"
+	# 2.18: 낚싯대·삽처럼 손에 보이기만 하는 도구는 맨손과 같다
+	if held in Hotbar.PASSIVE:
+		return "spear" if has_spear else "hand"
 	return "hand"
 
 

@@ -59,6 +59,12 @@ var frost_pressure := 0.0
 var beacons_lit := 0
 var inventory := {}
 var tools := {}
+## 2.18 도구 닳음(Durability): 도구 id → 남은 횟수. 없으면 새것.
+var wear := {}
+## 2.18 방금 부서진 도구(월드가 소리를 내고 손을 비운 뒤 비운다)
+var broke: Array[String] = []
+## 2.18 아래 도구 칸의 차례(Hotbar). 맨손이 늘 첫 칸.
+var hotbar: Array = ["hand"]
 ## 2.17: 누워 본 침대 자리. 쓰러지면 야영지 대신 이 집에서 다시 시작한다(없으면 INF).
 var home := Vector3.INF
 var upgrades := {"wick": 0, "glass": 0, "cloak": 0, "rod": 0, "net": 0, "bellows": 0, "scarf": 0}
@@ -422,11 +428,17 @@ func die(reason: String) -> void:
 	torch_time = 0.0
 	vehicle = ""
 	stats["deaths"] += 1
-	# 2.18: 가방 물건은 쓰러진 자리에 모두 떨군다(월드가 death_drop을 보고 바닥에 놓는다)
+	# 2.18: 가방 물건과 도구는 쓰러진 자리에 모두 떨군다(월드가 death_drop을 보고 바닥에 놓는다).
+	# 도구의 닳음(wear)은 남겨 두어 다시 주우면 그대로 이어 쓴다.
 	death_drop = {}
 	for id in inventory:
 		if int(inventory[id]) > 0:
 			death_drop[id] = int(inventory[id])
+	for id in tools:
+		if tools[id]:
+			death_drop[id] = 1
+			tools[id] = false
+	hotbar = ["hand"]
 	_reset_inventory()
 	inventory["branch"] = 0
 	inventory["berry"] = 0
@@ -460,6 +472,7 @@ func to_dict() -> Dictionary:
 		"upgrades": upgrades.duplicate(), "stats": stats.duplicate(), "torch_time": torch_time,
 		"character": character, "missions": missions.duplicate(),
 		"home": [home.x, home.y, home.z] if has_home() else [],
+		"wear": wear.duplicate(), "hotbar": hotbar.duplicate(),
 	}
 
 
@@ -486,6 +499,8 @@ func load_dict(d: Dictionary) -> void:
 	var tl: Dictionary = d.get("tools", {})
 	for id in Items.TOOLS:
 		tools[id] = bool(tl.get(id, false))
+	wear = Durability.clean(d.get("wear", {}))
+	hotbar = Hotbar.sync(Hotbar.clean(d.get("hotbar", [])), self)
 	var st: Dictionary = d.get("stats", {})
 	for k in stats:
 		stats[k] = maxi(0, int(st.get(k, 0)))

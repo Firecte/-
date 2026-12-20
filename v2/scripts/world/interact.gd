@@ -12,6 +12,10 @@ var aim := {}
 var gun_loaded := false
 var reload_left := 0.0
 var aim_timer := 0.0
+## 2.18 나무 베기: 도끼를 들어 올렸다 내려치는 순간(초)에 맞는다. 검사는 0으로 둔다.
+var chop_delay := 0.42
+## 2.18 나무 한 번 베는 데 걸리는 시간(초, 캐릭터마다 조금 다르다). 전에는 0.5초라 너무 빨랐다.
+const CHOP_TIME := 0.92
 
 
 func _process(delta: float) -> void:
@@ -163,6 +167,12 @@ func primary() -> void:
 			_swing_empty()
 
 
+## 2.18 내구도: 도구를 한 번 쓴다. 부서지면 월드가 소리를 내고 손을 비운다.
+func wear(id: String, amount: int = 1) -> void:
+	if Durability.use(world.state, id, amount):
+		world.tool_broke(id)
+
+
 func _swing_empty() -> void:
 	var player: Node = world.player
 	player.cooldown = 0.35
@@ -170,6 +180,8 @@ func _swing_empty() -> void:
 		player.hands.chop()
 	elif player.held == "spear":
 		player.hands.thrust()
+	elif player.held == "knife":
+		player.hands.stab()
 	else:
 		player.hands.punch()
 	world.sound.play("swish", -14.0, 0.1)
@@ -179,17 +191,27 @@ func _tree(i: int) -> void:
 	var player: Node = world.player
 	var forest: Node = world.forest
 	if player.held_auto_axe():
-		player.cooldown = 0.5 * Characters.tool_cooldown(world.state.character)
-		if player.held == "hand":
-			player.hands.use_tool_briefly("axe")
-		player.hands.chop()
+		# 2.18: 크게 들어 올렸다 내려친다. 도끼가 닿는 순간에 소리·나무 조각·베기가 일어난다.
+		player.cooldown = CHOP_TIME * Characters.tool_cooldown(world.state.character)
+		if player.hand_like():
+			player.hands.use_tool_briefly("axe", player.cooldown + 0.2)
+		player.hands.chop(true)
 		var hit_at: Vector3 = player.ray.get_collision_point() if player.ray.is_colliding() else forest.positions[i] + Vector3(0, 1.0, 0)
-		world.sound.play_at(world, hit_at, "chop_wood", 0.0, 40.0)
-		Fx.burst(world, hit_at, "wood")
-		forest.chop(i, player.global_position)
-		var at: Vector3 = player.global_position
-		world.net.event("chop", {"i": i, "from": [at.x, at.y, at.z]})
-		world.tutorial_event("chop")
+		var land := func() -> void:
+			if not forest.standing(i) and not forest.cutting.has(i):
+				return
+			world.sound.play_at(world, hit_at, "chop_wood", 0.0, 40.0)
+			Fx.burst(world, hit_at, "wood")
+			player.shake = maxf(player.shake, 0.12)
+			forest.chop(i, player.global_position)
+			var at: Vector3 = player.global_position
+			world.net.event("chop", {"i": i, "from": [at.x, at.y, at.z]})
+			world.tutorial_event("chop")
+			wear("axe")
+		if chop_delay <= 0.0:
+			land.call()
+		else:
+			get_tree().create_timer(chop_delay, false).timeout.connect(land)
 		return
 	# 2.14: 줄기에 실제로 달린 곁가지를 두 손으로 잡아 아래로 꺾는다. 꺾여야 가방에 들어온다.
 	var cam: Camera3D = player.camera
@@ -220,10 +242,11 @@ func _split(log_body: Node) -> void:
 		player.hands.punch()
 		world.state.note("쓰러진 나무는 도끼로 잘라야 통나무가 됩니다")
 		return
-	player.cooldown = 0.55 * Characters.tool_cooldown(world.state.character)
-	if player.held == "hand":
+	player.cooldown = 0.7 * Characters.tool_cooldown(world.state.character)
+	if player.hand_like():
 		player.hands.use_tool_briefly("axe")
 	player.hands.chop()
+	wear("axe")
 	var at: Vector3 = player.ray.get_collision_point() if player.ray.is_colliding() else log_body.global_position
 	world.sound.play_at(world, at, "chop_log", 0.0, 40.0)
 	Fx.burst(world, at, "wood")
@@ -245,16 +268,19 @@ func _work_scatter() -> void:
 			world.state.note("%s 있어야 캘 수 있어요. 제작 창({craft})에서 만드세요" % Korean.josa(Items.label(tool), "이"))
 			return
 		player.cooldown = 0.55 * Characters.tool_cooldown(world.state.character)
-		if player.held == "hand":
+		if player.hand_like():
 			player.hands.use_tool_briefly(tool)
 		player.hands.chop()
+		wear(tool)
 		world.sound.play_at(world, aim.pos, "pick_stone", 0.0, 35.0)
 		Fx.burst(world, aim.pos + Vector3(0, 0.3, 0), "rock")
 	else:
 		player.cooldown = 0.38
 		if e.type == "cactus" and s.has_tool("knife"):
-			player.hands.use_tool_briefly("knife")
+			if player.held != "knife":
+				player.hands.use_tool_briefly("knife")
 			player.hands.chop()
+			wear("knife")
 		else:
 			player.hands.grab()
 	var r: Dictionary = world.scatter.work(aim.gid, s)
@@ -293,18 +319,27 @@ func _strike(animal: Node) -> void:
 	var player: Node = world.player
 	var s: SurvivalState = world.state
 	var dmg := 1
-	if player.held == "spear" or (player.held == "hand" and s.count("spear") > 0):
-		if player.held == "hand":
+	if player.held == "spear" or (player.hand_like() and s.count("spear") > 0):
+		if player.held != "spear":
 			player.hands.use_tool_briefly("spear")
 		player.hands.thrust()
 		dmg = 2
 		player.cooldown = 0.55
 		world.sound.play("spear_hit", -2.0, 0.1)
+		wear("spear")
 	elif player.held in ["axe", "pickaxe"]:
 		player.hands.chop()
 		dmg = 2
 		player.cooldown = 0.55
 		world.sound.play("hit", -3.0, 0.1)
+		wear(player.held)
+	elif player.held == "knife":
+		# 2.18 돌칼: 빠르게 찌른다
+		player.hands.stab()
+		dmg = 2
+		player.cooldown = 0.42
+		world.sound.play("hit", -4.0, 0.1)
+		wear("knife")
 	else:
 		player.hands.punch()
 		player.cooldown = 0.4
@@ -321,7 +356,7 @@ func _melee_mate() -> bool:
 		return false
 	match w:
 		"spear":
-			if player.held == "hand":
+			if player.held != "spear":
 				player.hands.use_tool_briefly("spear")
 			player.hands.thrust()
 			player.cooldown = 0.55
@@ -330,11 +365,16 @@ func _melee_mate() -> bool:
 			player.hands.chop()
 			player.cooldown = 0.55 * Characters.tool_cooldown(world.state.character)
 			world.sound.play("hit", -3.0, 0.1)
+		"knife":
+			player.hands.stab()
+			player.cooldown = 0.42
+			world.sound.play("hit", -4.0, 0.1)
 		_:
 			player.hands.punch()
 			player.cooldown = 0.4
 			world.sound.play("punch", -3.0, 0.1)
 	_struck_mate(id, w)
+	wear(w)
 	return true
 
 
@@ -371,7 +411,7 @@ func _struck_mate(id: int, w: String) -> void:
 
 func _melee_wraith() -> bool:
 	var player: Node = world.player
-	if not player.held in ["spear", "axe", "pickaxe"] and not (player.held == "hand" and world.state.count("spear") > 0):
+	if not player.held in ["spear", "axe", "pickaxe", "knife"] and not (player.hand_like() and world.state.count("spear") > 0):
 		return false
 	var origin: Vector3 = player.global_position
 	var fwd: Vector3 = player.aim_dir()
@@ -395,10 +435,15 @@ func _melee_bird() -> bool:
 		var i: int = f.melee_target(origin, dir)
 		if i < 0:
 			continue
-		if player.held == "spear" or (player.held == "hand" and world.state.count("spear") > 0):
+		if player.held == "spear" or (player.hand_like() and world.state.count("spear") > 0):
 			player.hands.thrust()
+			wear("spear")
 		elif player.held in ["axe", "pickaxe"]:
 			player.hands.chop()
+			wear(player.held)
+		elif player.held == "knife":
+			player.hands.stab()
+			wear("knife")
 		else:
 			player.hands.punch()
 		player.cooldown = 0.45
@@ -445,6 +490,7 @@ func _net(moth: Node3D) -> void:
 		s.note("불티나비는 잠자리채로 잡아요. 제작 창({craft})에서 만드세요")
 		return
 	world.sound.play("swish", -6.0, 0.1)
+	wear("net")
 	var cam: Camera3D = player.camera
 	var to: Vector3 = moth.global_position - cam.global_position
 	var ang := rad_to_deg((-cam.global_transform.basis.z).angle_to(to.normalized()))
@@ -508,6 +554,7 @@ func _fire() -> void:
 	gun_loaded = false
 	player.cooldown = 0.6
 	s.stats["shots"] = int(s.stats.get("shots", 0)) + 1
+	wear("gun")
 	player.hands.fire()
 	player.shake = maxf(player.shake, 0.55)
 	var muzzle: Vector3 = player.hands.muzzle()
@@ -602,6 +649,8 @@ func _throw() -> void:
 		player.hands.winding = false
 		return
 	var power: float = clampf(player.hands.windup, 0.35, 1.0)
+	# 2.18: 던진 창은 닳음을 지니고 날아간다(주우면 새 자루로 센다). 손에 남은 창은 새것부터.
+	s.wear.erase("spear")
 	s.spend("spear")
 	player.hands.throw_spear()
 	player.cooldown = 0.6

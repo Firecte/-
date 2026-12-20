@@ -45,6 +45,7 @@ func _initialize() -> void:
 	rules_2_16()
 	nickname_rules()
 	rules_2_17()
+	rules_2_18()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -472,9 +473,14 @@ func start_rules() -> void:
 	check(s.count("rock") == 0 and s.count("branch") == 2, "death drops the bag and gives a fresh start kit")
 	var t := fresh()
 	t.tools["axe"] = true
+	t.add("rock", 3)
+	t.wear["axe"] = 40
 	t.die("test")
+	# 2.18: 가방 물건과 도구는 쓰러진 자리에 모두 떨군다(닳음은 남아 다시 주우면 이어 쓴다)
+	check(not t.has_tool("axe") and int(t.death_drop.get("axe", 0)) == 1 and int(t.death_drop.get("rock", 0)) == 3, "death drops the bag and the tools where you fell")
 	t.respawn()
-	check(t.has_tool("axe"), "crafted tools survive death")
+	t.grant({"axe": 1})
+	check(t.has_tool("axe") and Durability.left(t, "axe") == 40, "a dropped tool picked up again keeps its wear")
 
 
 func crafting_rules() -> void:
@@ -592,6 +598,8 @@ func make_world(mode: String, seed_value: int) -> Node:
 	while not world.built and guard < 2000:
 		guard += 1
 		await process_frame
+	# 2.18: 나무 베기는 도끼가 닿는 순간(0.42초 뒤)에 맞는다. 검사는 바로 맞게 한다.
+	world.interact.chop_delay = 0.0
 	return world
 
 
@@ -1656,6 +1664,53 @@ func scene_2_16() -> void:
 
 
 # ── 2.17 ─────────────────────────────────────────────
+
+## 2.18 규칙(노드 없이): 내구도, 아래 칸 차례, 돌칼, 떨군 도구 주고받기
+func rules_2_18() -> void:
+	var s := fresh()
+	s.tools["axe"] = true
+	check(Durability.left(s, "axe") == Durability.max_of("axe"), "a new axe is at full durability")
+	for k in Durability.max_of("axe") - 1:
+		Durability.use(s, "axe")
+	check(s.has_tool("axe") and Durability.left(s, "axe") == 1, "an axe wears down with use")
+	check(Durability.use(s, "axe") and not s.has_tool("axe") and s.broke.has("axe"), "a worn-out axe breaks")
+	check(not Durability.use(s, "axe"), "a broken axe cannot wear further")
+	s.add("branch", 2)
+	s.add("rock", 2)
+	s.add("fiber", 2)
+	s.wear["axe"] = 3
+	check(Crafting.make(s, "axe", false) == "" and Durability.left(s, "axe") == Durability.max_of("axe"), "a newly made axe is brand new")
+	s.add("spear", 2)
+	s.wear["spear"] = 1
+	check(Durability.use(s, "spear") and s.count("spear") == 1 and Durability.left(s, "spear") == Durability.max_of("spear"), "a worn spear breaks and the next one is new")
+	check(Durability.left(s, "torch") == 0 and Durability.ratio(s, "torch") == 1.0, "torches burn instead of wearing")
+	check(Durability.clean({"axe": 999, "nope": 3, "knife": 5}) == {"knife": 5}, "saved wear is cleaned")
+	# 아래 칸: 맨손이 먼저, 그 뒤로 얻은 차례
+	var h := fresh()
+	check(Hotbar.sync([], h) == ["hand"], "the hotbar starts with bare hands")
+	h.tools["knife"] = true
+	var bar := Hotbar.sync(["hand"], h)
+	h.tools["axe"] = true
+	bar = Hotbar.sync(bar, h)
+	h.add("spear", 1)
+	bar = Hotbar.sync(bar, h)
+	check(bar == ["hand", "knife", "axe", "spear"], "tools fill the hotbar in the order they were made")
+	h.tools["knife"] = false
+	bar = Hotbar.sync(bar, h)
+	check(bar == ["hand", "axe", "spear"], "a lost tool leaves the hotbar and the rest move up")
+	check(Hotbar.clean(["axe", "hand", "x", "axe"]) == ["hand", "axe"], "a saved hotbar is cleaned")
+	h.hotbar = bar
+	var d := h.to_dict()
+	var h2 := fresh()
+	h2.load_dict(d)
+	check(h2.hotbar == ["hand", "axe", "spear"], "the hotbar order is saved")
+	# 돌칼과 손에 보이기만 하는 도구
+	check(Pvp.melee_weapon("knife", true) == "knife" and Pvp.damage("knife") > Pvp.damage("hand"), "a stone knife is a melee weapon")
+	check(Pvp.melee_weapon("rod", true) == "spear" and Pvp.melee_weapon("hoe", false) == "hand", "carried tools fight like bare hands")
+	# 떨군 도구도 주고받는다(하나씩)
+	check(Net.clean_items({"axe": 5, "rock": 3, "x": 1}) == {"axe": 1, "rock": 3}, "dropped tools travel one at a time")
+	check(Items.storable("axe") and Items.storable("rock") and not Items.storable("house"), "tools and items can lie on the ground")
+
 
 func rules_2_17() -> void:
 	var s := SurvivalState.new()

@@ -85,6 +85,7 @@ static func make(state: SurvivalState, id: String, near_bench: bool) -> String:
 		state.spend(item, int(r["needs"][item]))
 	if r.has("tool"):
 		state.tools[r["tool"]] = true
+		Durability.fresh(state, r["tool"])
 	if r.has("gives"):
 		state.grant(r["gives"])
 	if r.has("upgrade"):
