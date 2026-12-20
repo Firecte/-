@@ -313,6 +313,32 @@ func _desert_body(st: SurfaceTool) -> void:
 	_add(roof_col)
 	# 길찾기 표식은 작은 청록 현판으로 남긴다.
 	Shapes.box(st, Vector3(0.28, 0.3, 0.04), Shapes.xf(Vector3(0.96, floor_y + 1.65, -2.65)), Color("287e79"))
+	# 2.17: 지붕보다 높은 청록 깃발을 되살렸다(둥근 오두막이 된 뒤 폭풍 속 멀리서 찾기 어려웠다).
+	var pole_base := Vector3(-(HALF + 0.3) * 0.72, base_y, -(HALF + 0.3) * 0.72)
+	var pole_top := Vector3(pole_base.x, top + roof_h + 1.3, pole_base.z)
+	Shapes.stick(st, pole_base, pole_top, 0.08, 0.06, timber)
+	_solid(Vector3(pole_base.x, (base_y + pole_top.y) * 0.5, pole_base.z), Vector3(0.16, pole_top.y - base_y, 0.16))
+	_add_flag(pole_top)
+
+
+## 사막 오두막 깃발: 모래폭풍 속에서도 보이게 살짝 스스로 빛나는 청록 천
+func _add_flag(pole_top: Vector3) -> void:
+	var fst := Shapes.begin()
+	var teal := Color("2fc9b5")
+	Shapes.box(fst, Vector3(1.9, 1.0, 0.05), Shapes.xf(pole_top + Vector3(0.95, -0.55, 0)), teal)
+	Shapes.box(fst, Vector3(0.3, 1.0, 0.06), Shapes.xf(pole_top + Vector3(0.45, -0.55, 0)), Color("f2e6cc"))
+	var flag := MeshInstance3D.new()
+	flag.mesh = Shapes.finish(fst)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.emission_enabled = true
+	mat.emission = Color("2fc9b5")
+	mat.emission_energy_multiplier = 0.55
+	flag.material_override = mat
+	flag.visibility_range_end = 700.0
+	flag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add(flag)
 
 
 # ── 지은 집 ──────────────────────────────────────────

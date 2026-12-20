@@ -333,7 +333,7 @@ func _build_title() -> void:
 	col.custom_minimum_size = Vector2(560, 0)
 	col.add_theme_constant_override("separation", 10)
 	root.add_child(col)
-	_label(col, "E M B E R   G R O V E   2 . 1 6", 18, UiKit.EMBER)
+	_label(col, "E M B E R   G R O V E   2 . 1 7", 18, UiKit.EMBER)
 	_label(col, "불씨의 숲", 88, UiKit.TEXT, true)
 	_label(col, "숲의 마지막 불씨를 허리 등불에 담았습니다.\n맨손으로 시작해 도구를 만들고, 세 봉화대에 불을 옮기세요.", 20, UiKit.TEXT)
 	var spacer := Control.new()
@@ -1150,7 +1150,7 @@ func _build_credits() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 6)
 	scroll.add_child(list)
-	_section(list, "불씨의 숲 2.16 (Ember Grove)")
+	_section(list, "불씨의 숲 2.17 (Ember Grove)")
 	_label(list, "만든 곳: 불씨의 숲 팀", 15, UiKit.TEXT)
 	_label(list, "효과음과 음악은 모두 이 게임을 위해 코드로 합성했습니다. 그림과 모양은 게임 안에서 코드로 만듭니다.", 14, UiKit.DIM)
 	_section(list, "온라인 방")

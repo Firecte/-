@@ -384,24 +384,37 @@ func build_shape() -> HeightMapShape3D:
 ## 지도 그림: 지형 격자를 보간하고 높이에 따라 언덕 그늘을 넣는다.
 ## HUD는 1536px 원본을 캐시해 미니맵 확대에서도 해안선이 깨지지 않는다.
 func map_image(px: int = 512) -> Image:
-	var img := Image.create(px, px, false, Image.FORMAT_RGB8)
-	var scale := float(SIZE) / px
-	for y in px:
-		for x in px:
-			var wx := -HALF + (x + 0.5) * scale
-			var wz := -HALF + (y + 0.5) * scale
-			var h := height_at(wx, wz)
+	# 2.17: 1536px 지도를 픽셀마다 GDScript로 그리면 10초 가까이 걸려 로딩이 길어졌다(2.16 동료판).
+	# 지형은 어차피 2m 격자(N×N)를 보간한 것이므로, 격자 점마다 색을 한 번 구한 뒤 엔진(C++)의
+	# 3차 보간으로 키운다. 해안선은 계단 없이 부드럽고, 시간은 1초 안쪽이다.
+	if not grid_ready:
+		build_grid()
+	var data := PackedByteArray()
+	data.resize(N * N * 3)
+	for zi in N:
+		var z := float(zi * STEP - HALF)
+		var up := maxi(0, zi - 1) * N
+		var down := mini(N - 1, zi + 1) * N
+		for xi in N:
+			var i := zi * N + xi
+			var h := heights[i]
 			var col: Color
 			if h < WATER_Y:
 				var deep := clampf((WATER_Y - h) / 6.0, 0.0, 1.0)
 				col = Color(0.36, 0.6, 0.66).lerp(Color(0.12, 0.3, 0.42), deep)
 			else:
-				var hx := height_at(wx + 2.0, wz) - height_at(wx - 2.0, wz)
-				var hz := height_at(wx, wz + 2.0) - height_at(wx, wz - 2.0)
+				var hx := heights[zi * N + mini(N - 1, xi + 1)] - heights[zi * N + maxi(0, xi - 1)]
+				var hz := heights[down + xi] - heights[up + xi]
 				var shade := clampf(1.0 - (hx + hz) * 0.12, 0.6, 1.25)
-				col = ground_color(h, 1.0, desert_at(wx, wz), high_at(wx, wz), forest_at(wx, wz), wx * 0.37 + wz * 0.71)
+				var x := float(xi * STEP - HALF)
+				col = ground_color(h, 1.0, desert_map[i], high_map[i], wood_map[i], x * 0.37 + z * 0.71)
 				col = Color(col.r * shade, col.g * shade, col.b * shade)
-			img.set_pixel(x, y, col)
+			data[i * 3] = clampi(int(col.r * 255.0 + 0.5), 0, 255)
+			data[i * 3 + 1] = clampi(int(col.g * 255.0 + 0.5), 0, 255)
+			data[i * 3 + 2] = clampi(int(col.b * 255.0 + 0.5), 0, 255)
+	var img := Image.create_from_data(N, N, false, Image.FORMAT_RGB8, data)
+	if px != N:
+		img.resize(px, px, Image.INTERPOLATE_CUBIC)
 	return img
 
 
