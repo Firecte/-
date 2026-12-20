@@ -48,7 +48,7 @@ var pending := {}
 
 ## 2.17: 방장만 보내는 사건. 참가자가 보내면 방장은 버리고 다시 보내지도 않는다.
 const HOST_ONLY := ["clock", "fires", "pickup_add", "pickup_take", "build", "house", "plot", "reply", "pvp", "hurt",
-	"struck", "animal_dead", "furnish", "chest", "nibble"]
+	"struck", "animal_dead", "furnish", "chest", "nibble", "torch_take"]
 ## 2.17 짐승 동기화: 방장이 참가자 곁 짐승 상태를 보내는 간격(초)과 거리, 한 번에 보낼 수
 const ANIMAL := preload("res://scripts/actors/animal.gd")
 const HERD_RATE := 0.1
@@ -563,6 +563,17 @@ func _near_peer(to: int, at: Vector3, within: float) -> bool:
 func _answer(kind: String, d: Dictionary, from: int) -> void:
 	var r := int(d.get("r", 0))
 	match kind:
+		"torch_req":
+			# 2.18 꽂아 둔 횃불 뽑기: 먼저 뽑은 사람만
+			var at_t := _v3(d.get("at", [0, 0, 0]))
+			var st: Node = world.torch_at(at_t)
+			if st != null and st.lit() and _near_peer(from, at_t, 10.0):
+				var left: float = st.time_left
+				st.queue_free()
+				tell_others("torch_take", {"at": [at_t.x, at_t.y, at_t.z]}, -1)
+				_reply(from, r, true, {"left": left})
+			else:
+				_reply(from, r, false, {"msg": "동료가 먼저 뽑았어요"})
 		"pickup_req":
 			var u := int(d.get("u", 0))
 			for p in world.pickups.get_children():
@@ -813,6 +824,14 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 			var h: Node = world.builds.near(_v3(d.get("at", [0, 0, 0])), "house", 1.0)
 			if h != null:
 				world.builds.set_stage(h, clampi(int(d.get("stage", 1)), 1, Cabin.STAGES))
+		"torch_plant":
+			var tp := _v3(d.get("at", [0, 0, 0]))
+			if tp.is_finite() and absf(tp.x) < TerrainField.HALF and absf(tp.z) < TerrainField.HALF and world.torch_at(tp) == null:
+				world.add_torch(tp, clampf(float(d.get("time", 0.0)), 1.0, SurvivalState.TORCH_SECONDS))
+		"torch_take":
+			var st2: Node = world.torch_at(_v3(d.get("at", [0, 0, 0])))
+			if st2 != null:
+				st2.queue_free()
 		"door":
 			var dp := _v3(d.get("at", [0, 0, 0]))
 			for door in get_tree().get_nodes_in_group("door"):

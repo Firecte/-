@@ -12,8 +12,9 @@ const FIXED_BASE := 900000
 const TYPES := {
 	"stick": {"name": "마른 나뭇가지", "give": {"branch": 1}, "regrow": 1, "hits": 1, "r": 0.45, "y": 0.06},
 	"pebble": {"name": "돌멩이", "give": {"rock": 1}, "regrow": 2, "hits": 1, "r": 0.34, "y": 0.08},
-	"reed": {"name": "갈대", "give": {"fiber": 2}, "regrow": 2, "hits": 1, "r": 0.5, "y": 0.6},
-	"tuft": {"name": "억센 풀", "give": {"fiber": 1}, "regrow": 1, "hits": 1, "r": 0.45, "y": 0.3},
+	"reed": {"name": "갈대", "give": {"fiber": 3}, "regrow": 2, "hits": 1, "r": 0.5, "y": 0.6},
+	## 2.18: 풀줄기가 너무 귀했다 → 한 번에 2개, 들판에 더 많이(아래 _generate), 야영지 둘레에 무더기(landmarks)
+	"tuft": {"name": "억센 풀", "give": {"fiber": 2}, "regrow": 1, "hits": 1, "r": 0.45, "y": 0.3},
 	"bush": {"name": "산딸기 덤불", "give": {"berry": 3}, "regrow": 2, "hits": 1, "r": 0.85, "y": 0.5},
 	"boulder": {"name": "바위", "give": {"rock": 4}, "regrow": 8, "hits": 4, "tool": "pickaxe", "r": 1.15, "y": 0.55, "solid": true},
 	"sulfur": {"name": "유황 바위", "give": {"sulfur": 2, "rock": 1}, "regrow": 5, "hits": 3, "tool": "pickaxe", "r": 1.0, "y": 0.45, "solid": true},
@@ -124,7 +125,7 @@ func _generate(key: Vector2i) -> Array:
 				type = "sulfur"
 			elif roll < 0.42:
 				type = "pebble"
-			elif roll < 0.48:
+			elif roll < 0.54:
 				type = "tuft"
 		else:
 			var stick_p := 0.06 + forest * 0.36
@@ -135,9 +136,9 @@ func _generate(key: Vector2i) -> Array:
 				type = "bush"
 			elif roll < stick_p + bush_p + 0.14:
 				type = "pebble"
-			elif roll < stick_p + bush_p + 0.14 + (0.26 - forest * 0.18):
+			elif roll < stick_p + bush_p + 0.14 + (0.36 - forest * 0.14):
 				type = "tuft"
-			elif roll < stick_p + bush_p + 0.14 + (0.26 - forest * 0.18) + 0.035:
+			elif roll < stick_p + bush_p + 0.14 + (0.36 - forest * 0.14) + 0.035:
 				type = "boulder"
 		if type == "":
 			continue
@@ -206,7 +207,7 @@ func _process(delta: float) -> void:
 	timer -= delta
 	if timer > 0.0 or world == null:
 		return
-	timer = 0.3
+	timer = 0.15
 	var focus: Vector3 = world.player_position()
 	var want := {}
 	var reach := int(ceil(SHOW / CHUNK))
@@ -218,20 +219,27 @@ func _process(delta: float) -> void:
 				continue
 			if _chunk_dist(key, focus) < SHOW:
 				want[key] = true
-	var built := 0
-	for key in want:
-		if not shown.has(key) and built < 3:
+	# 2.18: 달릴 때 한 번에 여러 칸(풀 포함)을 다시 지어 화면과 음성이 끊겼다 →
+	# 0.15초마다 가까운 칸부터 두 칸씩만 짓는다(풀을 바꾸는 칸도 같이 센다).
+	var budget := 2
+	var order := want.keys()
+	order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _chunk_dist(a, focus) < _chunk_dist(b, focus))
+	for key in order:
+		if budget <= 0:
+			break
+		if not shown.has(key):
 			_show(key, focus)
-			built += 1
+			budget -= 1
 	for key in shown.keys():
 		if _chunk_dist(key, focus) > DROP:
 			shown[key].queue_free()
 			shown.erase(key)
-		else:
+		elif budget > 0:
 			var has_grass: bool = shown[key].get_meta("grass", false)
 			var wants_grass := _chunk_dist(key, focus) < GRASS
 			if has_grass != wants_grass:
 				_refresh(key)
+				budget -= 1
 
 
 func show_now(focus: Vector3) -> void:
@@ -571,11 +579,14 @@ func _type_mesh(t: String) -> Mesh:
 				if k % 3 == 0:
 					Shapes.cyl(st, 0.03, 0.03, 0.2, Shapes.xf(tip + Vector3(0, -0.12, 0)), Color(0.42, 0.26, 0.14), 6)
 		"tuft":
-			for k in 10:
+			# 2.18: 키를 키우고 이삭을 달아 풀밭에서도 눈에 띄게
+			for k in 12:
 				var a := float(k) * 2.1
 				var base := Vector3(cos(a) * 0.08, 0, sin(a) * 0.08)
-				var tip := base + Vector3(cos(a) * 0.25, 0.55 + (k % 3) * 0.12, sin(a) * 0.25)
-				Shapes.stick(st, base, tip, 0.016, 0.004, Color(0.56, 0.62, 0.32).lerp(Color(0.74, 0.7, 0.42), (k % 4) / 4.0), 3)
+				var tip := base + Vector3(cos(a) * 0.27, 0.68 + (k % 3) * 0.14, sin(a) * 0.27)
+				Shapes.stick(st, base, tip, 0.017, 0.004, Color(0.6, 0.64, 0.3).lerp(Color(0.8, 0.74, 0.42), (k % 4) / 4.0), 3)
+				if k % 3 == 0:
+					Shapes.cyl(st, 0.016, 0.01, 0.14, Shapes.xf(tip + Vector3(0, -0.04, 0)), Color(0.88, 0.8, 0.52), 4)
 		"bush":
 			var leaf := Color(0.2, 0.38, 0.2)
 			Shapes.ball(st, 0.62, Shapes.xf(Vector3(0, 0.42, 0), Vector3.ZERO, Vector3(1.1, 0.8, 1.0)), leaf, 8, 5)

@@ -176,6 +176,26 @@ static func build(world: Node, p: Dictionary) -> void:
 		world.scatter.add_fixed("scrap", c + Vector3(1.8, 0, 0.6), r.randf() * TAU, 0.9)
 		world.scatter.add_fixed("scrap", c + Vector3(-1.2, 0, -1.9), r.randf() * TAU, 0.8)
 		world.scatter.add_fixed("stick", c + Vector3(0.6, 0, -1.4), r.randf() * TAU)
+	# 2.18: 풀줄기를 쉽게 구하게 야영지 둘레(8~26m)와 옛 야영지 곁에 억센 풀 무더기를 둔다.
+	# (고정 채집물 번호는 뒤에 붙여 예전 저장의 번호가 바뀌지 않게 한다)
+	var g := RandomNumberGenerator.new()
+	g.seed = world.world_seed * 29 + 11
+	var spots: Array[Vector3] = []
+	for k in 7:
+		var a3 := float(k) / 7.0 * TAU + g.randf_range(-0.35, 0.35)
+		var d3 := g.randf_range(8.0, 26.0)
+		spots.append(Vector3(cos(a3) * d3, 0, sin(a3) * d3))
+	for c in p.old_camps:
+		spots.append(c + Vector3(3.2, 0, 2.4))
+	for c2 in spots:
+		for j in 3:
+			var at4: Vector3 = c2 + Vector3(g.randf_range(-1.6, 1.6), 0, g.randf_range(-1.6, 1.6))
+			if not terrain.inside(at4.x, at4.z, 20.0) or terrain.is_water(at4.x, at4.z):
+				continue
+			at4.y = terrain.height_at(at4.x, at4.z)
+			if at4.y < TerrainField.WATER_Y + 0.15 or terrain.desert_at(at4.x, at4.z) > 0.5:
+				continue
+			world.scatter.add_fixed("tuft", at4, g.randf() * TAU, g.randf_range(0.95, 1.2))
 
 
 static func _mesh_node(mesh: Mesh, pos: Vector3, yaw: float = 0.0) -> MeshInstance3D:

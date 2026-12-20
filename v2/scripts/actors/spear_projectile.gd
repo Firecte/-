@@ -64,7 +64,7 @@ func _physics_process(delta: float) -> void:
 	for w in get_tree().get_nodes_in_group("wraith"):
 		var wc: Vector3 = w.global_position + Vector3(0, 1.4, 0)
 		if Vector2(wc.x - to.x, wc.z - to.z).length() < 0.6 and absf(wc.y - to.y) < 1.3:
-			w.banish(world.player_position())
+			w.hurt(world.player_position(), 2.0)
 			_land(to, false)
 			return
 	if not hit.is_empty():

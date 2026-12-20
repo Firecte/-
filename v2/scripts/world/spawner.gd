@@ -334,11 +334,18 @@ func _wraiths(p: Vector3) -> void:
 		return
 	var frost := 0
 	var ash := 0
+	var wolves := 0
+	var wisps := 0
 	for w in world.wraiths.get_children():
-		if w.kind == "ash":
-			ash += 1
-		else:
-			frost += 1
+		match w.kind:
+			"ash":
+				ash += 1
+			"wolf":
+				wolves += 1
+			"wisp":
+				wisps += 1
+			_:
+				frost += 1
 	var cap := mini(2 + s.day_number(), 7)
 	if frost < cap:
 		var ang := rng.randf() * TAU
@@ -351,11 +358,21 @@ func _wraiths(p: Vector3) -> void:
 				var a2 := rng.randf() * TAU
 				spawn_wraith("ash", f.global_position + Vector3(cos(a2), 0, sin(a2)) * 26.0)
 				break
+	# 2.18 새 밤 짐승: 어스름이리 떼(첫 밤 둘, 셋째 밤부터 셋)와 홀림불(첫 밤 하나, 나중에 둘)
+	if wolves == 0 and rng.randf() < 0.45:
+		var pack := 2 if s.day_number() < 3 else 3
+		var a3 := rng.randf() * TAU
+		var c3 := p + Vector3(cos(a3), 0, sin(a3)) * 34.0
+		for k in pack:
+			spawn_wraith("wolf", c3 + Vector3(rng.randf_range(-3, 3), 0, rng.randf_range(-3, 3)))
+	if wisps < (1 if s.day_number() < 2 else 2) and rng.randf() < 0.35:
+		var a4 := rng.randf() * TAU
+		spawn_wraith("wisp", p + Vector3(cos(a4), 0, sin(a4)) * 30.0)
 
 
 func spawn_wraith(kind: String, at: Vector3) -> Node:
 	var w := Node3D.new()
-	w.set_script(load("res://scripts/actors/frost_wraith.gd"))
+	w.set_script(load("res://scripts/actors/night_beast.gd" if kind in ["wolf", "wisp"] else "res://scripts/actors/frost_wraith.gd"))
 	w.world = world
 	w.kind = kind
 	at.x = clampf(at.x, -TerrainField.HALF + 30, TerrainField.HALF - 30)

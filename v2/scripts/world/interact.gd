@@ -419,9 +419,22 @@ func _melee_wraith() -> bool:
 		var to: Vector3 = w.global_position - origin
 		to.y = 0
 		if to.length() < 3.0 and Vector3(fwd.x, 0, fwd.z).normalized().dot(to.normalized()) > 0.5 and not w.banished:
-			player.hands.thrust()
+			# 2.18: 서리귀는 여러 번 맞아야 흩어진다(창 1.5, 도끼·곡괭이 1.2, 돌칼 1)
+			var power := 1.5
+			var used := "spear"
+			if player.held in ["axe", "pickaxe"]:
+				player.hands.chop()
+				power = 1.2
+				used = player.held
+			elif player.held == "knife":
+				player.hands.stab()
+				power = 1.0
+				used = "knife"
+			else:
+				player.hands.thrust()
 			player.cooldown = 0.5
-			w.banish(origin)
+			w.hurt(origin, power)
+			wear(used)
 			return true
 	return false
 
@@ -466,7 +479,7 @@ func _torch_swing() -> void:
 		var to: Vector3 = w.global_position - origin
 		to.y = 0
 		if to.length() < 4.2 and fwd.dot(to.normalized()) > 0.2:
-			w.banish(origin)
+			w.hurt(origin, 1.0)
 	world.scare_animals(origin, 4.0)
 	for f in get_tree().get_nodes_in_group("flock"):
 		var i: int = f.melee_target(player.aim_origin(), player.aim_dir())
@@ -605,7 +618,7 @@ func _fire() -> void:
 		elif bd.has("flock"):
 			bd.flock.kill(bd.index)
 		elif bd.has("wraith"):
-			bd.wraith.banish(origin)
+			bd.wraith.hurt(origin, 3.0)
 		elif bd.has("collider"):
 			var col: Object = bd.collider
 			var n: Node = col as Node
@@ -640,6 +653,11 @@ func secondary(pressed: bool) -> void:
 					player.hands.winding = true
 			elif player.hands.winding:
 				_throw()
+		"torch":
+			# 2.18: 횃불을 들고 우클릭하면 발 앞 땅에 꽂는다
+			if pressed and player.cooldown <= 0.0:
+				player.cooldown = 0.4
+				world.plant_torch()
 
 
 func _throw() -> void:
@@ -752,6 +770,9 @@ func _use_node(t: Node) -> void:
 		return
 	if t.is_in_group("animal"):
 		s.note("때리기 ({attack}) · 창은 눌렀다 떼면 던져요 ({aim})")
+		return
+	if t.is_in_group("standing_torch"):
+		world.take_torch(t)
 		return
 	# 2.16: 문, 짓는 집, 밭
 	if t.is_in_group("door"):

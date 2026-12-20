@@ -170,7 +170,7 @@ func _speaker(id: int) -> Dictionary:
 	var p := AudioStreamPlayer.new()
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = VoiceRules.RATE
-	gen.buffer_length = 0.5
+	gen.buffer_length = VoiceRules.BUFFER
 	p.stream = gen
 	p.bus = "Master"
 	add_child(p)
@@ -196,13 +196,19 @@ func receive(id: int, pkt: PackedByteArray) -> void:
 	var pb: AudioStreamGeneratorPlayback = sp.pb
 	if pb == null:
 		return
-	var cap := int(0.5 * VoiceRules.RATE)
+	var cap := int(VoiceRules.BUFFER * VoiceRules.RATE)
 	var queued := cap - pb.get_frames_available()
 	if queued > int(VoiceRules.MAX_QUEUE * VoiceRules.RATE):
 		return
+	var pad := 0.0
 	if restart:
+		pad = VoiceRules.PREBUFFER
+	elif queued < int(VoiceRules.LOW_WATER * VoiceRules.RATE):
+		# 말하는 도중 대기열이 바닥났다(묶음이 늦게 왔다): 짧게 쉬어 여유를 다시 만든다
+		pad = VoiceRules.REFILL
+	if pad > 0.0:
 		var hush := PackedVector2Array()
-		hush.resize(int(VoiceRules.PREBUFFER * VoiceRules.RATE))
+		hush.resize(int(pad * VoiceRules.RATE))
 		pb.push_buffer(hush)
 	if pb.can_push_buffer(samples.size()):
 		pb.push_buffer(VoiceRules.to_frames(samples))

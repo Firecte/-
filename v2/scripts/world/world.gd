@@ -58,6 +58,8 @@ var wraiths: Node3D
 var moth_patches: Node3D
 var dig_sites: Node3D
 var pickups: Node3D
+## 2.18 바닥에 꽂은 횃불(standing_torch.gd)
+var torches: Node3D
 var vehicles: Node3D
 var props: Node3D
 ## 2.16: 지은 집과 밭(builder.gd)
@@ -173,6 +175,7 @@ func _build_world() -> void:
 	moth_patches = _group_node("MothPatches")
 	dig_sites = _group_node("DigSites")
 	pickups = _group_node("Pickups")
+	torches = _group_node("Torches")
 	vehicles = _group_node("Vehicles")
 	props = _group_node("Props")
 	builds = Node3D.new()
@@ -482,6 +485,11 @@ func fire_sources() -> Array:
 	if state.torch_time > 0.0 and player != null and player.held == "torch":
 		var tp: Vector3 = player.global_position
 		out.append(Vector4(tp.x, tp.y, tp.z, 2.5))
+	if torches != null:
+		for st in torches.get_children():
+			if st.lit():
+				var sp: Vector3 = st.global_position
+				out.append(Vector4(sp.x, sp.y, sp.z, StandingTorch.RADIUS))
 	return out
 
 
@@ -859,6 +867,91 @@ func feed_lantern() -> void:
 		sound.play("feed", -4.0, 0.08)
 		Fx.burst(self, player.lantern_rig.global_position, "ember")
 		tutorial_event("feed")
+
+
+## 2.18 횃불 꽂기(횃불을 들고 우클릭): 타고 있던 횃불을 발 앞 땅에 꽂는다. 꺼져 있으면 새 횃불에 불을 붙여 꽂는다.
+func plant_torch() -> bool:
+	if state.dead or player.vehicle != null:
+		return false
+	var time := state.torch_time
+	if time <= 0.0:
+		if not state.light_torch():
+			return false
+		time = state.torch_time
+	var fwd: Vector3 = -player.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var at: Vector3 = player.global_position + fwd * 1.1
+	if terrain.is_water(at.x, at.z) and terrain.height_at(at.x, at.z) < TerrainField.WATER_Y:
+		state.note("물에는 횃불을 꽂을 수 없어요")
+		return false
+	at.y = ground_at(at)
+	state.torch_time = 0.0
+	add_torch(at, time)
+	if net != null:
+		net.event("torch_plant", {"at": [at.x, at.y, at.z], "time": time})
+	player.hands.grab()
+	player.select("hand")
+	sound.play_at(self, at, "thud", -6.0, 20.0)
+	state.note("횃불을 꽂았어요 · 둘레를 밝히고 밤 짐승이 못 다가와요. 바라보고 {use}로 뽑아요")
+	tutorial_event("plant_torch")
+	return true
+
+
+func add_torch(at: Vector3, time: float) -> Node:
+	var st := StaticBody3D.new()
+	st.set_script(load("res://scripts/world/standing_torch.gd"))
+	st.world = self
+	st.time_left = clampf(time, 1.0, SurvivalState.TORCH_SECONDS)
+	st.position = at
+	torches.add_child(st)
+	return st
+
+
+## 꽂아 둔 횃불 at 곁(0.6m 안)의 것
+func torch_at(at: Vector3) -> Node:
+	for st in torches.get_children():
+		if st.global_position.distance_to(at) < 0.6 and not st.is_queued_for_deletion():
+			return st
+	return null
+
+
+## 뽑아 든다. 손의 횃불이 꺼져 있으면 그대로 이어 타고, 이미 타는 횃불을 들었으면 반 넘게 남은 것만 가방에 넣는다.
+func take_torch(st: Node) -> void:
+	if st == null or not is_instance_valid(st) or not st.lit():
+		return
+	var at: Vector3 = st.global_position
+	player.hands.grab()
+	# 함께하기 참가자는 방장에게 묻는다(둘이 같이 뽑아 두 개가 되지 않게)
+	if net != null and net.is_client():
+		net.request("torch_req", {"at": [at.x, at.y, at.z]}, func(ok: bool, d: Dictionary) -> void:
+			if ok:
+				_took_torch(float(d.get("left", 0.0)))
+			else:
+				state.note(str(d.get("msg", "뽑지 못했어요"))))
+		return
+	var left: float = st.time_left
+	st.queue_free()
+	if net != null:
+		net.event("torch_take", {"at": [at.x, at.y, at.z]})
+	_took_torch(left)
+
+
+func _took_torch(left: float) -> void:
+	left = clampf(left, 0.0, SurvivalState.TORCH_SECONDS)
+	if left <= 0.0:
+		return
+	if state.torch_time <= 0.0:
+		state.torch_time = left
+		player.select("torch")
+		player.hands.torch_lit = true
+		state.note("꽂아 둔 횃불을 뽑아 들었어요 (%d초 남음)" % int(left))
+	elif left > SurvivalState.TORCH_SECONDS * 0.5:
+		state.add("torch", 1)
+		state.note("횃불을 끄고 가방에 넣었어요")
+	else:
+		state.note("반 넘게 탄 횃불이라 꺼서 버렸어요")
+	sound.play("equip", -6.0, 0.1)
 
 
 func light_torch() -> bool:

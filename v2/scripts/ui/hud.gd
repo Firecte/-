@@ -353,6 +353,8 @@ func _draw_hotbar(s: SurvivalState, view: Vector2) -> void:
 		label = "맨손 · 가진 도구를 알아서 꺼내 써요"
 	elif player.held in Hotbar.PASSIVE:
 		label += " · 맨손처럼 알아서 꺼내 써요"
+	elif player.held == "torch":
+		label += Controls.fmt(" · {aim} 바닥에 꽂기")
 	if Durability.tracked(player.held):
 		label += " · 내구도 %d%%" % int(round(Durability.ratio(s, player.held) * 100.0))
 	if n > 1:

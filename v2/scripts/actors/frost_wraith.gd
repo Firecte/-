@@ -4,14 +4,18 @@ extends Node3D
 ##   불씨가 약해지면(25 아래) 빛을 뚫고 달려들어 생명을 깎는다.
 ## 재귀(ash): 모닥불을 노린다. 불가에 붙어 재를 덮어 불을 꺼뜨리고, 불이 없으면 등불의 불씨를 빨아 간다.
 ## 둘 다 횃불을 휘두르거나 창·총에 맞으면 흩어져 사라진다. 맨손은 통과한다.
+## 2.18: 너무 약했다(사용자 의견) → 더 빠르고, 더 가까이 오고, 여러 번 맞아야 흩어진다(HP).
+##   맞으면 뒤로 튕겨 나갔다가 다시 온다. 불씨가 45 아래면 달려들어 할퀸다.
 
-const SPEED := 2.4
+const SPEED := 3.5
 const TOUCH := 1.8
-const LIGHT_RESPECT := 0.55
-const CHILL_RADIUS := 4.0
-const CHILL_MAX := 9.0
-const LUNGE_EMBER := 25.0
-const LUNGE_DAMAGE := 6.0
+const LIGHT_RESPECT := 0.45
+const CHILL_RADIUS := 5.0
+const CHILL_MAX := 12.0
+const LUNGE_EMBER := 45.0
+const LUNGE_DAMAGE := 9.0
+## 흩어지기까지 맞아야 하는 힘(횃불 1, 찌르기 1.5, 던진 창 2, 총 3)
+const HP := {"frost": 3.0, "ash": 2.0}
 const SMOTHER_RATE := 5.0
 const LEECH_RATE := 2.0
 
@@ -33,11 +37,17 @@ var lunge_dir := Vector3.ZERO
 var target_fire: Node = null
 var smothering := false
 var leeching := false
+var hp := 3.0
+## 맞고 뒤로 튕겨 나가는 중(초)
+var recoil_t := 0.0
+var recoil_dir := Vector3.ZERO
+var flash := 0.0
 
 
 func _ready() -> void:
 	add_to_group("frost")
 	add_to_group("wraith")
+	hp = float(HP.get(kind, 3.0))
 	var ash := kind == "ash"
 	var tint := Color(1.0, 0.36, 0.12) if ash else Color(0.55, 0.82, 1.0)
 	mat = ShaderMaterial.new()
@@ -204,6 +214,25 @@ static func chill_at(dist: float) -> float:
 	return CHILL_MAX * (1.0 - dist / CHILL_RADIUS)
 
 
+## 2.18: power만큼 맞는다. 다 맞으면 흩어지고, 아니면 뒤로 튕겨 나간다.
+func hurt(from: Vector3, power: float) -> void:
+	if banished:
+		return
+	hp -= power
+	if hp <= 0.0:
+		banish(from)
+		return
+	var away := global_position - from
+	away.y = 0
+	recoil_dir = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	recoil_t = 0.4
+	lunge_t = 0.0
+	lunge_cd = maxf(lunge_cd, 2.0)
+	flash = 1.0
+	world.sound.play_at(world, global_position + Vector3(0, 1.5, 0), "wraith_lunge", -4.0, 30.0)
+	Fx.burst(world, global_position + Vector3(0, 1.4, 0), "frost" if kind == "frost" else "ash")
+
+
 ## 쫓겨나 흩어진다.
 func banish(from: Vector3) -> void:
 	if banished:
@@ -223,7 +252,8 @@ func _process(delta: float) -> void:
 	var night: bool = world.state.is_night()
 	var want_fade := 1.0 if night and not banished else 0.0
 	fade = move_toward(fade, want_fade, delta * (1.5 if banished else 0.5))
-	mat.set_shader_parameter("fade", fade)
+	flash = maxf(0.0, flash - delta * 3.0)
+	mat.set_shader_parameter("fade", minf(1.0, fade * (1.0 - flash * 0.6)))
 	for pm in parts:
 		pm.set_shader_parameter("fade", fade)
 	core_mat.albedo_color.a = 0.75 * fade if kind == "ash" else 0.35 * fade
@@ -240,6 +270,12 @@ func _process(delta: float) -> void:
 	if banished:
 		global_position += banish_dir * 7.0 * delta + Vector3(0, delta * 1.5, 0)
 		return
+	if recoil_t > 0.0:
+		recoil_t -= delta
+		var rp := global_position + recoil_dir * 7.0 * delta
+		rp.y = world.terrain.height_at(rp.x, rp.z) + 0.3
+		global_position = rp
+		return
 	smothering = false
 	leeching = false
 	var player: Vector3 = world.player_position()
@@ -252,13 +288,13 @@ func _process(delta: float) -> void:
 		var dist := Vector2(player.x - p.x, player.z - p.z).length()
 		if lunge_t > 0.0:
 			lunge_t -= delta
-			p += lunge_dir * 9.0 * delta
+			p += lunge_dir * 11.0 * delta
 			if dist < 1.3 and lunge_t > 0.0:
 				lunge_t = 0.0
 				world.player_struck(global_position, LUNGE_DAMAGE, "서리귀의 손톱에 할퀴였습니다")
-		elif lunge_cd <= 0.0 and world.state.ember < LUNGE_EMBER and dist < 6.0 and fade > 0.8:
+		elif lunge_cd <= 0.0 and world.state.ember < LUNGE_EMBER and dist < 7.0 and fade > 0.8:
 			lunge_t = 0.6
-			lunge_cd = 7.0
+			lunge_cd = 5.5
 			lunge_dir = Vector3(player.x - p.x, 0, player.z - p.z).normalized()
 			world.sound.play_at(world, p + Vector3(0, 1.6, 0), "wraith_lunge", 4.0, 30.0)
 	p.y = world.terrain.height_at(p.x, p.z) + sin(t * 1.7) * 0.12

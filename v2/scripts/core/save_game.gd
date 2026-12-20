@@ -51,6 +51,12 @@ static func snapshot(world: Node) -> Dictionary:
 		if p.taken or pickups.size() >= MAX_PICKUPS:
 			continue
 		pickups.append({"id": p.id, "n": p.amount, "x": p.global_position.x, "y": p.global_position.y, "z": p.global_position.z})
+	# 2.18 꽂아 둔 횃불
+	var torches := []
+	if world.torches != null:
+		for st in world.torches.get_children():
+			if st.lit() and not st.is_queued_for_deletion():
+				torches.append([snappedf(st.global_position.x, 0.01), snappedf(st.global_position.y, 0.01), snappedf(st.global_position.z, 0.01), snappedf(st.time_left, 0.1)])
 	var vehicles := []
 	for v in world.vehicles.get_children():
 		vehicles.append(v.to_dict())
@@ -61,6 +67,7 @@ static func snapshot(world: Node) -> Dictionary:
 		"state": world.state.to_dict(),
 		"player": {"x": p.x, "y": p.y, "z": p.z, "yaw": world.player.rotation.y, "held": world.player.held},
 		"fires": fires,
+		"torches": torches,
 		"beacons": beacons,
 		"felled": world.forest.saved_felled(),
 		"cutting": world.forest.saved_cutting(),
@@ -169,6 +176,16 @@ static func apply(world: Node, d: Dictionary) -> bool:
 static func apply_world(world: Node, d: Dictionary) -> void:
 	for f in world.fires.get_children():
 		f.free()
+	if world.torches != null:
+		for st in world.torches.get_children():
+			st.free()
+		var tl: Variant = d.get("torches", [])
+		if tl is Array:
+			for td in tl:
+				if td is Array and td.size() >= 4:
+					var tp := Vector3(float(td[0]), float(td[1]), float(td[2]))
+					if tp.is_finite() and absf(tp.x) < TerrainField.HALF and absf(tp.z) < TerrainField.HALF:
+						world.add_torch(tp, clampf(float(td[3]), 1.0, SurvivalState.TORCH_SECONDS))
 	for fd in d.get("fires", []):
 		if fd is Dictionary:
 			world.add_campfire(Vector3(float(fd.get("x", 0)), float(fd.get("y", 0)), float(fd.get("z", 0))), clampf(float(fd.get("fuel", 0)), 0.0, CampfireState.FUEL_MAX))
