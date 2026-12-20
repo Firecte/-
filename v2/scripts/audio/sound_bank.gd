@@ -39,11 +39,14 @@ func _ready() -> void:
 		p.bus = "SFX"
 		add_child(p)
 		players.append(p)
+	# 2.18: 가방·지도·제작 창을 열어 게임이 멈춰도 배경음악은 계속 흐른다
 	music_a = AudioStreamPlayer.new()
 	music_a.bus = "Music"
+	music_a.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(music_a)
 	music_b = AudioStreamPlayer.new()
 	music_b.bus = "Music"
+	music_b.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(music_b)
 
 

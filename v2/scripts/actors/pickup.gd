@@ -17,6 +17,8 @@ var age := 0.0
 var radius := 0.1
 var bob_t := 0.0
 var taken := false
+## 2.18: 남아 있는 시간(초). 쓰러질 때 떨군 가방 물건은 더 오래 남는다.
+var lifetime := LIFETIME
 
 
 func _ready() -> void:
@@ -54,7 +56,7 @@ func _process(delta: float) -> void:
 	age += delta
 	if world == null:
 		return
-	if age > LIFETIME and world.player_position().distance_to(global_position) > 40.0:
+	if age > lifetime and world.player_position().distance_to(global_position) > 40.0:
 		queue_free()
 		return
 	var terrain: TerrainField = world.terrain
@@ -67,7 +69,8 @@ func _process(delta: float) -> void:
 	vel.y -= GRAVITY * delta
 	position += vel * delta
 	rotation += spin * delta
-	var ground := terrain.height_at(position.x, position.z)
+	# 2.18: 집 바닥 위에 떨군 물건은 바닥에 놓인다
+	var ground: float = world.ground_at(position)
 	var water := terrain.is_water(position.x, position.z)
 	if water and position.y < TerrainField.WATER_Y and ground < TerrainField.WATER_Y - 0.1:
 		if id in ItemMeshes.FLOATS:

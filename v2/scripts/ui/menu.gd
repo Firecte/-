@@ -904,7 +904,7 @@ func _build_bag() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
 	bag_grid = GridContainer.new()
-	bag_grid.columns = 3
+	bag_grid.columns = 2
 	bag_grid.add_theme_constant_override("h_separation", 16)
 	bag_grid.add_theme_constant_override("v_separation", 4)
 	scroll.add_child(bag_grid)
@@ -937,7 +937,7 @@ func _refresh_bag() -> void:
 
 func _bag_row(id: String, label: String, n: int) -> void:
 	var row := HBoxContainer.new()
-	row.custom_minimum_size = Vector2(260, 38)
+	row.custom_minimum_size = Vector2(400, 38)
 	row.add_theme_constant_override("separation", 8)
 	var ic := IconView.new()
 	ic.id = id
@@ -946,6 +946,7 @@ func _bag_row(id: String, label: String, n: int) -> void:
 	var text := "%s  × %d" % [label, n] if n >= 0 else "%s (도구)" % label
 	var l := _label(row, text, 16, UiKit.TEXT, false, false)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if n >= 0:
 		var d: Dictionary = Items.DATA[id]
 		var extra := ""
@@ -956,6 +957,17 @@ func _bag_row(id: String, label: String, n: int) -> void:
 		if extra != "":
 			var x := _label(row, extra, 13, UiKit.EMBER if d["kind"] != "food" else UiKit.GOOD, false, false)
 			x.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		# 2.18: 골라서 바닥에 떨구기(누르면 모두, Shift를 누른 채 누르면 하나)
+		var drop := Button.new()
+		drop.text = "떨구기"
+		drop.tooltip_text = "누르면 모두, Shift를 누른 채 누르면 하나씩 바닥에 떨궈요"
+		drop.add_theme_font_size_override("font_size", 13)
+		drop.custom_minimum_size = Vector2(58, 30)
+		drop.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		drop.pressed.connect(func() -> void:
+			world.drop_from_bag(id, 1 if Input.is_key_pressed(KEY_SHIFT) else 9999)
+			_refresh_bag())
+		row.add_child(drop)
 	bag_grid.add_child(row)
 
 

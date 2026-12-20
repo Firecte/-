@@ -38,6 +38,8 @@ var life := 100.0
 var warmth := 100.0
 var ash_timer := 0.0
 var dead := false
+## 2.18: 쓰러질 때 가방에 있던 물건(월드가 그 자리에 떨군 뒤 비운다)
+var death_drop := {}
 var death_reason := ""
 var near_fire := false
 var running := false
@@ -420,6 +422,11 @@ func die(reason: String) -> void:
 	torch_time = 0.0
 	vehicle = ""
 	stats["deaths"] += 1
+	# 2.18: 가방 물건은 쓰러진 자리에 모두 떨군다(월드가 death_drop을 보고 바닥에 놓는다)
+	death_drop = {}
+	for id in inventory:
+		if int(inventory[id]) > 0:
+			death_drop[id] = int(inventory[id])
 	_reset_inventory()
 	inventory["branch"] = 0
 	inventory["berry"] = 0

@@ -141,42 +141,10 @@ func _make_hand(side: int) -> Dictionary:
 # ── 손에 드는 물건 ───────────────────────────────────
 
 func _build_items() -> void:
-	for id in ["axe", "pickaxe", "spear", "gun", "knife", "rod"]:
-		var st := Shapes.begin()
-		var wood := Color(0.47, 0.33, 0.2)
-		var stone := Color(0.46, 0.46, 0.47)
-		var cord := Color(0.62, 0.56, 0.36)
-		match id:
-			"axe":
-				Shapes.stick(st, Vector3(0, -0.1, 0), Vector3(0, 0.42, 0), 0.017, 0.015, wood)
-				Shapes.rock(st, 0.07, Transform3D(Basis.from_euler(Vector3(0, 0, PI * 0.5)).scaled(Vector3(0.55, 1.5, 0.45)), Vector3(0, 0.37, -0.07)), stone, 1.4, 0.12, 1.0, 6, 3)
-				Shapes.cyl(st, 0.024, 0.024, 0.06, Shapes.xf(Vector3(0, 0.37, 0)), cord, 6)
-			"pickaxe":
-				Shapes.stick(st, Vector3(0, -0.1, 0), Vector3(0, 0.46, 0), 0.017, 0.015, wood)
-				Shapes.stick(st, Vector3(0, 0.42, 0.02), Vector3(0, 0.36, -0.2), 0.03, 0.008, stone)
-				Shapes.stick(st, Vector3(0, 0.42, -0.02), Vector3(0, 0.38, 0.16), 0.028, 0.01, stone)
-				Shapes.cyl(st, 0.024, 0.024, 0.06, Shapes.xf(Vector3(0, 0.42, 0)), cord, 6)
-			"spear":
-				Shapes.stick(st, Vector3(0, -0.55, 0), Vector3(0, 0.75, 0), 0.016, 0.014, wood)
-				Shapes.rock(st, 0.05, Transform3D(Basis().scaled(Vector3(0.6, 2.2, 0.3)), Vector3(0, 0.86, 0)), stone, 2.0, 0.08, 1.0, 6, 3)
-				Shapes.cyl(st, 0.02, 0.02, 0.06, Shapes.xf(Vector3(0, 0.76, 0)), cord, 6)
-			"gun":
-				# 화승총: 나무 개머리, 쇠 총열, 불씨 심지 집게
-				Shapes.box(st, Vector3(0.05, 0.08, 0.32), Shapes.xf(Vector3(0, -0.02, 0.18)), wood.darkened(0.1))
-				Shapes.box(st, Vector3(0.045, 0.05, 0.42), Shapes.xf(Vector3(0, 0.01, -0.18)), wood)
-				Shapes.cyl(st, 0.016, 0.018, 0.72, Shapes.xf(Vector3(0, 0.045, -0.3), Vector3(PI * 0.5, 0, 0)), Color(0.22, 0.22, 0.24), 8)
-				Shapes.box(st, Vector3(0.012, 0.05, 0.012), Shapes.xf(Vector3(0.03, 0.04, 0.02), Vector3(-0.6, 0, 0)), Color(0.4, 0.34, 0.2))
-				Shapes.ball(st, 0.012, Shapes.xf(Vector3(0.03, 0.07, 0.0)), Color(1.0, 0.45, 0.15), 5, 3)
-			"rod":
-				# 낚싯대: 가늘어지는 대, 손잡이 감은 줄, 작은 나무 얼레
-				Shapes.stick(st, Vector3(0, -0.12, 0), Vector3(0, 1.5, 0), 0.016, 0.005, wood.lightened(0.1))
-				Shapes.cyl(st, 0.021, 0.021, 0.16, Shapes.xf(Vector3(0, 0.0, 0)), cord, 6)
-				Shapes.cyl(st, 0.035, 0.035, 0.03, Shapes.xf(Vector3(0.035, 0.12, 0), Vector3(0, 0, PI * 0.5)), wood.darkened(0.2), 8)
-			"knife":
-				Shapes.stick(st, Vector3(0, -0.06, 0), Vector3(0, 0.05, 0), 0.016, 0.014, wood)
-				Shapes.rock(st, 0.04, Transform3D(Basis().scaled(Vector3(0.35, 2.4, 0.2)), Vector3(0, 0.13, 0)), stone, 3.0, 0.08, 1.0, 6, 3)
+	# 2.18: 도구 모양은 ToolMeshes에서(동료 아바타와 같이 쓴다). 잠자리채·삽·괭이·바구니도 손에 든다.
+	for id in ["axe", "pickaxe", "spear", "gun", "knife", "rod", "net", "shovel", "hoe", "basket"]:
 		var mi := MeshInstance3D.new()
-		mi.mesh = Shapes.finish(st)
+		mi.mesh = ToolMeshes.mesh(id)
 		mi.material_override = Shapes.material(0.7, 0.1 if id == "gun" else 0.0)
 		mi.visible = false
 		right.grip.add_child(mi)
@@ -199,16 +167,14 @@ func _build_items() -> void:
 
 func _build_torch() -> void:
 	torch_node = Node3D.new()
-	var st := Shapes.begin()
-	Shapes.stick(st, Vector3(0, -0.2, 0), Vector3(0, 0.3, 0), 0.02, 0.024, Color(0.45, 0.32, 0.2))
-	Shapes.cyl(st, 0.045, 0.036, 0.12, Shapes.xf(Vector3(0, 0.33, 0)), Color(0.3, 0.2, 0.12), 7)
 	var mi := MeshInstance3D.new()
-	mi.mesh = Shapes.finish(st)
+	mi.mesh = ToolMeshes.mesh("torch")
 	mi.material_override = Shapes.material(0.9)
 	torch_node.add_child(mi)
-	torch_flame = Fx.flame(0.16)
-	torch_flame.amount = 22
-	torch_flame.position = Vector3(0, 0.4, 0)
+	# 2.18: 불꽃을 작고 촘촘하게(눈앞을 덜 가리게)
+	torch_flame = Fx.flame(0.1)
+	torch_flame.amount = 18
+	torch_flame.position = Vector3(0, 0.38, 0)
 	torch_flame.local_coords = false
 	torch_node.add_child(torch_flame)
 	torch_light = OmniLight3D.new()
@@ -326,7 +292,7 @@ func _tool_now() -> String:
 		return "rod"
 	if temp_timer > 0.0 and temp_tool != "":
 		return temp_tool
-	if held in ["axe", "pickaxe", "spear", "gun"]:
+	if held in ["axe", "pickaxe", "spear", "gun", "knife", "rod", "net", "shovel", "hoe", "basket"]:
 		return held
 	return ""
 
@@ -450,8 +416,9 @@ func _left_pose(tool: String) -> Array:
 	if driving:
 		return [Vector3(-0.17, -0.36, -0.5), Vector3(0.6, -0.2, PI * 0.5), 1.0]
 	if held == "torch":
-		p = Vector3(-0.27, -0.27, -0.5)
-		r = Vector3(0.2, -0.1, PI * 0.5)
+		# 2.18: 왼쪽 아래로 내리고 바깥으로 살짝 기울여 들어 눈앞을 가리지 않게
+		p = Vector3(-0.38, -0.4, -0.52)
+		r = Vector3(0.32, -0.1, PI * 0.5 + 0.38)
 	elif tool == "gun":
 		p = Vector3(0.12, -0.25, -0.62).lerp(Vector3(-0.02, -0.15, -0.6), aim)
 		r = Vector3(0.0, 0.0, 0.5)

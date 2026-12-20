@@ -102,6 +102,13 @@ func _ready() -> void:
 	call_deferred("_build_world")
 
 
+## 로딩 화면에 단계를 알리고 한 프레임 쉰다(불씨가 움직이게)
+func _load_step(p: float, text: String) -> void:
+	if loading != null:
+		loading.set_step(p, text)
+	await get_tree().process_frame
+
+
 func _group_node(n: String) -> Node3D:
 	var node := Node3D.new()
 	node.name = n
@@ -128,8 +135,11 @@ func _pick_seed() -> int:
 
 
 func _build_world() -> void:
+	# 2.18: 만드는 동안은 월드 처리를 멈추고, 단계 사이에 한 프레임씩 쉬어 로딩 화면의 불씨가 움직이게 한다
+	process_mode = Node.PROCESS_MODE_DISABLED
 	await get_tree().process_frame
 	await get_tree().process_frame
+	await _load_step(0.04, "땅을 고르는 중")
 	world_seed = _pick_seed()
 	rng.seed = world_seed
 	terrain = TerrainField.new(world_seed)
@@ -137,6 +147,7 @@ func _build_world() -> void:
 	terrain.build_grid()
 	var map_job := Thread.new()
 	var map_started := map_job.start(terrain.map_image.bind(1536)) == OK
+	await _load_step(0.22, "산과 호수를 빚는 중")
 	chunks = Node3D.new()
 	chunks.name = "Terrain"
 	chunks.set_script(load("res://scripts/world/terrain_chunks.gd"))
@@ -153,6 +164,7 @@ func _build_world() -> void:
 	ground.add_child(col)
 	add_child(ground)
 	_build_water()
+	await _load_step(0.42, "숲에 나무를 심는 중")
 	fires = _group_node("Fires")
 	beacons = _group_node("Beacons")
 	animals = _group_node("Animals")
@@ -176,12 +188,14 @@ func _build_world() -> void:
 	ex.assign(plan.exclusions)
 	forest.setup(self, terrain, world_seed, ex)
 	add_child(forest)
+	await _load_step(0.58, "돌과 풀, 덤불을 놓는 중")
 	scatter = Node3D.new()
 	scatter.name = "Scatter"
 	scatter.set_script(load("res://scripts/world/scatter.gd"))
 	scatter.setup(self, terrain, world_seed)
 	add_child(scatter)
 	Landmarks.build(self, plan)
+	await _load_step(0.7, "야영지와 봉화대를 세우는 중")
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.set_script(load("res://scripts/actors/player.gd"))
@@ -224,13 +238,18 @@ func _build_world() -> void:
 	last_day = state.day_number()
 	forest.new_day(last_day)
 	spawner.refresh_dig_sites(last_day)
+	await _load_step(0.86, "짐승과 새가 자리를 잡는 중")
 	if map_started:
+		while map_job.is_alive():
+			await _load_step(0.94, "지도를 그리는 중")
 		map_texture = ImageTexture.create_from_image(map_job.wait_to_finish())
 	else:
 		map_image()
+	process_mode = Node.PROCESS_MODE_INHERIT
 	built = true
 	hud.world_ready()
-	loading.visible = false
+	loading.set_step(1.0, "다 됐어요")
+	loading.fade_out()
 	var mode := next_mode
 	next_mode = ""
 	match mode:
@@ -538,6 +557,10 @@ func _on_death() -> void:
 		close_minigame({})
 	if player.vehicle != null:
 		exit_vehicle(true)
+	# 2.18: 가방 물건을 쓰러진 자리에 모두 떨군다
+	if not state.death_drop.is_empty():
+		drop_items(state.death_drop, player.global_position + Vector3(0, 0.8, 0), Vector3.ZERO, true)
+		state.death_drop = {}
 	sound.play("death", -2.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu.show_death()
@@ -1018,6 +1041,54 @@ func spawn_drops(at: Vector3, items: Dictionary, spread: float, mode: String = "
 			var a := rng.randf() * TAU
 			var v := Vector3(cos(a) * spread * rng.randf_range(0.4, 1.0), rng.randf_range(2.5, 4.5), sin(a) * spread * rng.randf_range(0.4, 1.0))
 			spawn_pickup(id, take, at + Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2)), v, mode != "local")
+
+
+## 2.18: 가방 물건을 바닥에 떨군다(쓰러질 때 모두, 가방 창에서 골라서). 종류마다 한 무더기(99개까지)로 놓는다.
+## 함께할 때 참가자는 방장에게 만들어 달라고 해 모두가 같은 물건을 보고 주울 수 있다.
+const DROP_MAX := 999
+
+
+func drop_items(items: Dictionary, at: Vector3, toss: Vector3 = Vector3.ZERO, death := false) -> void:
+	var clean := Net.clean_items(items, DROP_MAX)
+	if clean.is_empty():
+		return
+	if net != null and net.is_client():
+		net.event("bag_drop", {"at": [at.x, at.y, at.z], "items": clean, "toss": [toss.x, toss.y, toss.z], "death": death})
+		return
+	spawn_stacks(clean, at, toss, death)
+
+
+## 2.18 가방 창에서 골라 떨구기: 앞으로 살짝 던져 놓는다(동료와 물건을 주고받을 때)
+func drop_from_bag(id: String, amount: int) -> int:
+	var n := mini(amount, state.count(id))
+	if n <= 0 or state.dead:
+		return 0
+	state.spend(id, n)
+	var fwd: Vector3 = -player.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	drop_items({id: n}, player.global_position + fwd * 0.8 + Vector3(0, 1.1, 0), fwd * 2.0)
+	builds._after_bag_change(id)
+	sound.play("pickup", -10.0, 0.1)
+	state.note("%s %d개를 떨궜어요 · 바라보고 {use}로 다시 주워요" % [Items.label(id), n])
+	return n
+
+
+## 방장·혼자: 무더기로 놓는다. toss가 없으면 둘레로 흩어진다.
+func spawn_stacks(items: Dictionary, at: Vector3, toss: Vector3, death: bool) -> void:
+	var i := 0
+	var n_kinds := maxi(1, items.size())
+	for id in items:
+		var n: int = items[id]
+		while n > 0:
+			var take := mini(n, 99)
+			n -= take
+			var a := float(i) / float(n_kinds) * TAU + 0.3
+			var v := toss + Vector3(cos(a), 0, sin(a)) * (1.6 if toss == Vector3.ZERO else 0.4) + Vector3(0, 2.6, 0)
+			var p := spawn_pickup(id, take, at, v, true)
+			if death:
+				p.lifetime = 3600.0
+			i += 1
 
 
 func collect_pickup(p: Node) -> void:

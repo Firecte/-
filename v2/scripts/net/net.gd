@@ -486,7 +486,7 @@ func snapshot(d: Dictionary) -> void:
 	my_protect_until = Time.get_ticks_msec() + int(Pvp.PROTECT * 1000.0)
 	var hp: Array = d.get("host_pos", [0.0, 3.0])
 	var at := Vector3(float(hp[0]) + 2.0, 0, float(hp[1]) + 2.0)
-	world.loading.visible = false
+	world.loading.fade_out()
 	world.start_game(false)
 	world.player.global_position = Vector3(at.x, world.terrain.height_at(at.x, at.z) + 0.5, at.z)
 	world.state.note("동료의 숲에 들어왔습니다 · 불씨와 가방은 각자 따로예요")
@@ -664,12 +664,12 @@ func _on_reply(d: Dictionary) -> void:
 
 
 ## 방장이 준 물건 목록을 믿을 만한 값으로 다듬는다
-static func clean_items(raw: Variant) -> Dictionary:
+static func clean_items(raw: Variant, cap: int = 99) -> Dictionary:
 	var out := {}
 	if raw is Dictionary:
 		for id in raw:
 			if Items.DATA.has(str(id)):
-				var n := clampi(int(raw[id]), 0, 99)
+				var n := clampi(int(raw[id]), 0, cap)
 				if n > 0:
 					out[str(id)] = n
 	return out
@@ -696,6 +696,15 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 				forest.cutting[i3].split_hit(false)
 		"take":
 			world.scatter.take(int(d.get("gid", -1)))
+		"bag_drop":
+			# 2.18: 참가자가 가방 물건을 떨궜다(골라서, 또는 쓰러져서). 방장이 무더기로 놓아 모두에게 알린다.
+			if is_host() and from != 0:
+				var t: Array = d.get("toss", [0, 0, 0])
+				var toss := Vector3(clampf(float(t[0]), -6, 6), clampf(float(t[1]), -2, 6), clampf(float(t[2]), -6, 6)) if t is Array and t.size() >= 3 else Vector3.ZERO
+				var at_b := _v3(d.get("at", [0, 0, 0]))
+				if mates.has(from) and is_instance_valid(mates[from]) and at_b.distance_to(mates[from].global_position) > 12.0:
+					at_b = mates[from].global_position + Vector3(0, 0.8, 0)
+				world.spawn_stacks(clean_items(d.get("items", {}), World.DROP_MAX), at_b, toss, bool(d.get("death", false)))
 		"drops":
 			if is_host():
 				var items := {}
