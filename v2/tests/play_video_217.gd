@@ -125,6 +125,11 @@ func frames(n: int) -> void:
 	for i in n:
 		if not talk.is_empty():
 			_speak()
+		if end_on:
+			for id in world.net.mates:
+				var m: Node3D = world.net.mates[id]
+				if is_instance_valid(m) and m.tag.visible:
+					m.tag.visible = false
 		await super.frames(1)
 
 
@@ -141,8 +146,8 @@ func _together(s: SurvivalState) -> void:
 	dir.y = 0.0
 	dir = dir.normalized()
 	var side := Vector3(-dir.z, 0, dir.x)
-	_put(OTTER, stand + dir * 3.2 - side * 1.3, atan2(-dir.x, -dir.z))
-	_put(OWL, stand + dir * 4.4 + side * 1.5, atan2(-dir.x, -dir.z))
+	_put(OTTER, stand + dir * 2.4 - side * 1.2, atan2(-dir.x, -dir.z))
+	_put(OWL, stand + dir * 3.1 + side * 1.4, atan2(-dir.x, -dir.z))
 	look_at_point(stand + dir * 8.0 + Vector3(0, 1.2, 0))
 	world.chat.clear()
 	await frames(12)
@@ -162,9 +167,9 @@ func _together(s: SurvivalState) -> void:
 		elif i == 54:
 			c.add("불씨지기", "좋아요, 저는 돌 캘게요", "me", n.color_of(1))
 		# 앞서 걷다가 돌아서서 나를 본다
-		if i < 44:
-			_walk(OTTER, dir.rotated(Vector3.UP, 0.12), 2.4)
-			_walk(OWL, dir.rotated(Vector3.UP, -0.08), 2.2)
+		if i < 40:
+			_walk(OTTER, dir.rotated(Vector3.UP, 0.25), 1.5)
+			_walk(OWL, dir.rotated(Vector3.UP, -0.2), 1.4)
 		else:
 			_face(OTTER, world.player.global_position)
 			_face(OWL, world.player.global_position)
@@ -260,12 +265,13 @@ func _home(s: SurvivalState) -> void:
 	var eye: Vector3 = home.slot(Vector3(0.2, 0, -1.9))
 	place(eye, SurvivalState.DAY_SECONDS + 80.0, 84.0)
 	world.player.global_position = eye + Vector3(0, 0.1, 0)
-	_put(OWL, home.slot(Vector3(-1.3, 0, 0.9)), 0.0)
-	_face(OWL, home.slot(Vector3(0, 0, 2.0)))
+	# 졸린부엉이는 안쪽 벽 가운데서 화덕 불을 쬔다(화덕을 가리지 않게)
+	_put(OWL, home.slot(Vector3(0.5, 0, 2.0)), 0.0)
+	_face(OWL, home.slot(Building.HEARTH_SLOT))
 	_put(OTTER, home.to_global(Vector3(-Cabin.HALF - 3.0, 0, -6.0)), 0.0)
 	await frames(3)
-	var a: Vector3 = home.slot(Vector3(-0.4, 0.75, 1.6))
-	var z: Vector3 = home.slot(Vector3(1.6, 0.5, 0.6))
+	var a: Vector3 = home.slot(Building.HEARTH_SLOT + Vector3(0.3, 0.6, -0.2))
+	var z: Vector3 = home.slot(Building.BED_SLOT + Vector3(-0.5, 0.4, 0.0))
 	var to: Vector3 = a - world.player.camera.global_position
 	world.player.rotation.y = atan2(-to.x, -to.z)
 	world.player.camera.rotation.x = atan2(to.y, Vector2(to.x, to.z).length())
@@ -273,6 +279,10 @@ func _home(s: SurvivalState) -> void:
 	var step := func(i: int) -> void:
 		if i == 2:
 			say("화덕 · 침대 · 보관 상자로 집을 꾸미고")
+		elif i == 36:
+			unsay()
+		elif i == 44:
+			say("화덕 · 침대 · 보관 상자로 집을 꾸미고", true)
 		elif i == 4 * BEAT - 6:
 			unsay()
 		if i < 42:
@@ -381,7 +391,7 @@ func _badger(s: SurvivalState) -> void:
 	_face(OTTER, field + dir * 6.0)
 	_put(OWL, field - side * 2.4 - dir * 1.6, 0.0)
 	_face(OWL, field + dir * 6.0)
-	var at := field + dir * 7.5 + side * 0.4
+	var at := field + dir * 5.8 + side * 0.4
 	at.y = world.terrain.height_at(at.x, at.z)
 	var bad: Node = world.spawner.spawn_animal("badger", at)
 	bad.rotation.y = atan2(-dir.x, -dir.z) + PI
@@ -418,11 +428,11 @@ func _pvp(s: SurvivalState) -> void:
 	var fwd: Vector3 = -world.player.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
-	var spot: Vector3 = p + fwd * 1.7
+	var spot: Vector3 = p + fwd * 2.3
 	_put(OTTER, spot, _yaw_to(spot, p))
 	_put(OWL, p + fwd * 5.5 + Vector3(-fwd.z, 0, fwd.x) * 2.6, 0.0)
 	_face(OWL, spot)
-	look_at_point(spot + Vector3(0, 1.2, 0))
+	look_at_point(spot + Vector3(0, 1.4, 0))
 	await frames(6)
 	keep_notes = true
 	var a := _mate(OTTER)
@@ -431,7 +441,7 @@ func _pvp(s: SurvivalState) -> void:
 			say("원하면 서로 겨루고 · 서로 공격 켜기")
 		elif i == 3 * BEAT - 6:
 			unsay()
-		_ease_look(a.global_position + Vector3(0, 1.1 if not a.dead else 0.4, 0), 0.2)
+		_ease_look(a.global_position + Vector3(0, 1.4 if not a.dead else 0.5, 0), 0.2)
 		if i == 6 or i == 36:
 			world.player.cooldown = 0.0
 			world.player.hands.chop()
@@ -462,17 +472,20 @@ func _night_home(s: SurvivalState) -> void:
 		w.queue_free()
 	world.player.select("axe")
 	home.door.set_open(true, false)
-	var stand: Vector3 = home.to_global(Vector3(1.6, 0, -Cabin.HALF - 4.6))
+	for an in world.animals.get_children():
+		if an.global_position.distance_to(home.global_position) < 30.0:
+			an.queue_free()
+	var stand: Vector3 = home.to_global(Vector3(2.6, 0, -Cabin.HALF - 8.0))
 	place(stand, SurvivalState.DAY_SECONDS + 200.0, 66.0)
-	_put(OTTER, home.to_global(Vector3(-1.4, 0, -Cabin.HALF - 1.0)), 0.0)
-	_face(OTTER, stand)
-	_put(OWL, home.to_global(Vector3(-3.4, 0, -Cabin.HALF - 3.0)), 0.0)
-	_face(OWL, stand)
-	var out: Vector3 = (stand - home.global_position)
-	out.y = 0.0
-	out = out.normalized()
-	var side := Vector3(-out.z, 0, out.x)
-	var fw_at := stand + out * 3.6 + side * 1.6
+	_put(OTTER, home.to_global(Vector3(-1.0, 0, -Cabin.HALF - 1.6)), 0.0)
+	_put(OWL, home.to_global(Vector3(1.3, 0, -Cabin.HALF - 2.4)), 0.0)
+	var to_home: Vector3 = home.global_position - stand
+	to_home.y = 0.0
+	to_home = to_home.normalized()
+	var side := Vector3(-to_home.z, 0, to_home.x)
+	var fw_at := stand + to_home * 4.2 - side * 2.4
+	_face(OTTER, fw_at)
+	_face(OWL, fw_at)
 	fw_at.y = world.terrain.height_at(fw_at.x, fw_at.z)
 	var fw: Node = world.spawner.spawn_wraith("frost", fw_at)
 	fw.fade = 1.0
@@ -495,9 +508,6 @@ func _night_home(s: SurvivalState) -> void:
 				world.player.hands.chop()
 				world.sound.play("hit", -3.0, 0.1)
 				w.banish(world.player.global_position)
-		if i > 18:
-			_face(OTTER, fw_at)
-			_face(OWL, fw_at)
 	await shoot(4 * BEAT, step)
 	print("밤: 서리귀 쫓아냄 %s" % str(not is_instance_valid(fw) or fw.banished))
 
@@ -509,8 +519,8 @@ func _beacon_together(s: SurvivalState) -> void:
 	var bp: Vector3 = b.global_position
 	var out := Vector3(-bp.x, 0, -bp.z).normalized()
 	var side := Vector3(-out.z, 0, out.x)
-	_put(OTTER, bp + out * 3.2 - side * 1.9, 0.0)
+	_put(OTTER, bp + out * 0.6 + side * 3.0, 0.0)
 	_face(OTTER, bp)
-	_put(OWL, bp + out * 4.0 + side * 0.4, 0.0)
+	_put(OWL, bp + out * 1.4 - side * 2.8, 0.0)
 	_face(OWL, bp)
 	await _beacon(s)
