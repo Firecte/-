@@ -15,7 +15,7 @@ func _ready() -> void:
 	var st := Shapes.begin()
 	var w: float = cabin.DOOR_W - 0.06
 	var h: float = cabin.DOOR_H - 0.04
-	var wood := Color(0.5, 0.33, 0.2) if cabin.style == "wood" else Color("137582")
+	var wood := Color(0.5, 0.33, 0.2) if cabin.style == "wood" else Color("855536")
 	var strap := Color(0.22, 0.17, 0.13)
 	Shapes.box(st, Vector3(w, h, 0.08), Shapes.xf(Vector3(w * 0.5, h * 0.5, 0)), wood)
 	for k in 4:

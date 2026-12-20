@@ -16,6 +16,7 @@ var _compass_tags: Array = []
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 
 
 func world_ready() -> void:
@@ -159,10 +160,10 @@ func _draw_clock(s: SurvivalState, view: Vector2) -> void:
 # ── 나침반: 야영지, 봉화대, 가까운 모닥불, 고친 탈것 ──
 
 func _draw_compass(view: Vector2) -> void:
-	var w := 420.0
-	var c := Vector2(view.x * 0.5, 30)
-	var r := Rect2(c.x - w * 0.5, 14, w, 30)
-	UiKit.panel(self, r, Color(0.04, 0.06, 0.08, 0.55), Color(1, 1, 1, 0.08), 10)
+	var w := 460.0
+	var c := Vector2(view.x * 0.5, 28)
+	var r := Rect2(c.x - w * 0.5, 10, w, 56)
+	UiKit.panel(self, r, Color(0.025, 0.04, 0.055, 0.92), Color(0.8, 0.87, 0.92, 0.35), 10)
 	var player: Node3D = world.player
 	var yaw := player.rotation.y
 	var heading := fposmod(-yaw, TAU)
@@ -171,13 +172,14 @@ func _draw_compass(view: Vector2) -> void:
 		var dx := wrapf(dirs[k] - heading, -PI, PI)
 		if absf(dx) < PI * 0.5:
 			var x := c.x + dx / (PI * 0.5) * w * 0.5
-			UiKit.text_center(self, k, x, c.y + 5, 13, UiKit.TEXT if k == "북" else UiKit.DIM)
+			UiKit.text_center(self, k, x, c.y - 2, 16, UiKit.WARM if k == "북" else UiKit.TEXT)
 	for k in 24:
 		var a := float(k) / 24.0 * TAU
 		var dx2 := wrapf(a - heading, -PI, PI)
 		if absf(dx2) < PI * 0.5 and k % 6 != 0:
 			var x2 := c.x + dx2 / (PI * 0.5) * w * 0.5
-			draw_line(Vector2(x2, c.y + 8), Vector2(x2, c.y + 12), Color(1, 1, 1, 0.25), 1.0)
+			draw_line(Vector2(x2, c.y + 1), Vector2(x2, c.y + 5), Color(1, 1, 1, 0.55), 1.0, true)
+	draw_line(Vector2(c.x, 10), Vector2(c.x, 16), UiKit.WARM, 2.0, true)
 	var pos: Vector3 = player.global_position
 	_marker(c, w, heading, pos, Vector3.ZERO, Color(1.0, 0.7, 0.35), "camp")
 	for b in world.beacons.get_children():
@@ -195,15 +197,26 @@ func _draw_compass(view: Vector2) -> void:
 	# 거리 글자: 가까운 것부터, 이미 쓴 글자와 겹치면 건너뛴다 (예전에는 "1940m"과 "2042m"가 포개졌다)
 	_compass_tags.sort_custom(func(p, q): return p.dist < q.dist)
 	var used: Array[float] = []
+	var icons: Array[float] = []
 	for tag in _compass_tags:
+		var crowded := false
+		for ix in icons:
+			if absf(ix - tag.x) < 20.0:
+				crowded = true
+		if crowded:
+			continue
+		icons.append(tag.x)
+		_compass_icon(tag.x, c.y + 14, tag.col, tag.kind)
+		if not tag.label:
+			continue
 		var free := true
 		for ux in used:
-			if absf(ux - tag.x) < 44.0:
+			if absf(ux - tag.x) < 62.0:
 				free = false
 				break
 		if free:
 			used.append(tag.x)
-			UiKit.text_center(self, "%dm" % int(tag.dist), tag.x, c.y + 28, 11, tag.col)
+			UiKit.text_center(self, "%dm" % int(tag.dist), tag.x, c.y + 34, 13, tag.col)
 	_compass_tags.clear()
 
 
@@ -245,7 +258,10 @@ func _marker(c: Vector2, w: float, heading: float, from: Vector3, to: Vector3, c
 	var dx := wrapf(a - heading, -PI, PI)
 	var clamped := clampf(dx, -PI * 0.5, PI * 0.5)
 	var x := c.x + clamped / (PI * 0.5) * w * 0.5
-	var y := c.y - 2
+	_compass_tags.append({"x": x, "dist": dist, "col": col, "kind": kind, "label": absf(dx) < PI * 0.5})
+
+
+func _compass_icon(x: float, y: float, col: Color, kind: String) -> void:
 	match kind:
 		"camp":
 			UiKit.flame(self, Vector2(x, y), 9.0, col, t)
@@ -258,8 +274,6 @@ func _marker(c: Vector2, w: float, heading: float, from: Vector3, to: Vector3, c
 			draw_colored_polygon(PackedVector2Array([Vector2(x - 6, y + 7), Vector2(x + 6, y + 7), Vector2(x, y)]), col)
 		_:
 			draw_rect(Rect2(x - 5, y - 4, 10, 8), col)
-	if absf(dx) < PI * 0.5:
-		_compass_tags.append({"x": x, "dist": dist, "col": Color(col, 0.85)})
 
 
 # ── 도구 칸 ──────────────────────────────────────────
@@ -388,7 +402,7 @@ func _draw_missions(y: float) -> void:
 
 # ── 미니맵 (2.13): 오른쪽 아래, 북쪽이 위, 내 위치와 방향 ─────
 
-const MINI_SIZE := 190.0
+const MINI_SIZE := 224.0
 const MINI_RANGE := 110.0   # 가운데에서 가장자리까지(m)
 
 
@@ -396,7 +410,7 @@ func _draw_minimap(view: Vector2) -> void:
 	if not Settings.show_minimap or not world.built:
 		return
 	var r := Rect2(view.x - MINI_SIZE - 18.0, view.y - MINI_SIZE - 18.0, MINI_SIZE, MINI_SIZE)
-	UiKit.panel(self, r.grow(4), Color(0.03, 0.05, 0.06, 0.8), Color(1.0, 0.62, 0.28, 0.5), 10)
+	UiKit.panel(self, r.grow(5), Color(0.025, 0.04, 0.055, 0.96), Color(1.0, 0.62, 0.28, 0.5), 10)
 	var me: Vector3 = world.player_position()
 	var half := MINI_RANGE
 	# 지도 끝에서는 창을 멈추고 내 표시가 가장자리로 간다
@@ -417,11 +431,13 @@ func _draw_minimap(view: Vector2) -> void:
 	for site: Vector3 in world.plan.shelters:
 		var sp: Vector2 = to_mini.call(site)
 		if inner.has_point(sp):
-			UiKit.shelter(self, sp, 0.42)
+			draw_circle(sp, 8.0, Color(0.02, 0.04, 0.05, 0.9))
+			UiKit.shelter(self, sp, 0.56)
 	for h in world.builds.houses():
 		var hp: Vector2 = to_mini.call(h.global_position)
 		if inner.has_point(hp):
-			UiKit.house(self, hp, 0.45, h.stage >= Cabin.STAGES)
+			draw_circle(hp, 8.0, Color(0.02, 0.04, 0.05, 0.9))
+			UiKit.house(self, hp, 0.56, h.stage >= Cabin.STAGES)
 	var camp: Vector2 = to_mini.call(Vector3.ZERO)
 	if inner.has_point(camp):
 		UiKit.flame(self, camp, 7.0, UiKit.EMBER, t)
@@ -455,9 +471,19 @@ func _draw_minimap(view: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([pp + fwd * 9, pp - fwd * 5 + right * 5.5, pp - fwd * 2.5, pp - fwd * 5 - right * 5.5]), Color(0, 0, 0, 0.5))
 	draw_colored_polygon(PackedVector2Array([pp + fwd * 8, pp - fwd * 4 + right * 4.5, pp - fwd * 2, pp - fwd * 4 - right * 4.5]), Color(1, 1, 1))
 	# 북쪽 표시와 전체 지도 키
-	UiKit.text_center(self, "북", r.position.x + MINI_SIZE * 0.5, r.position.y + 15, 11, Color(1, 1, 1, 0.8))
+	UiKit.panel(self, Rect2(r.position.x + MINI_SIZE * 0.5 - 14, r.position.y + 3, 28, 24), Color(0.02, 0.04, 0.05, 0.92), Color.TRANSPARENT, 4)
+	UiKit.text_center(self, "북", r.position.x + MINI_SIZE * 0.5, r.position.y + 21, 14, UiKit.TEXT)
+	# 지형과 겹쳐도 읽히는 실제 거리 눈금
+	var scale_box := Rect2(r.position + Vector2(6, MINI_SIZE - 34), Vector2(67, 28))
+	UiKit.panel(self, scale_box, Color(0.02, 0.04, 0.05, 0.9), Color.TRANSPARENT, 4)
+	var a := scale_box.position + Vector2(8, 21)
+	var b := a + Vector2(50.0 / (MINI_RANGE * 2.0) * MINI_SIZE, 0)
+	draw_line(a, b, UiKit.TEXT, 2.0, true)
+	for end in [a, b]:
+		draw_line(end - Vector2(0, 3), end + Vector2(0, 3), UiKit.TEXT, 1.0, true)
+	UiKit.text(self, "50 m", scale_box.position + Vector2(8, 14), 12, UiKit.TEXT)
 	var hint := Controls.fmt("전체 지도 {map}")
-	UiKit.text(self, hint, Vector2(r.end.x - UiKit.text_width(hint, 11) - 4, r.position.y - 10), 11, UiKit.DIM)
+	UiKit.text(self, hint, Vector2(r.end.x - UiKit.text_width(hint, 13) - 4, r.position.y - 10), 13, UiKit.TEXT)
 
 
 func _draw_warning(s: SurvivalState, view: Vector2, mini: bool) -> void:

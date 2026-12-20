@@ -381,7 +381,8 @@ func build_shape() -> HeightMapShape3D:
 	return shape
 
 
-## 지도 그림: 1칸 = 2m. 높이에 따라 언덕 그늘을 넣는다.
+## 지도 그림: 지형 격자를 보간하고 높이에 따라 언덕 그늘을 넣는다.
+## HUD는 1536px 원본을 캐시해 미니맵 확대에서도 해안선이 깨지지 않는다.
 func map_image(px: int = 512) -> Image:
 	var img := Image.create(px, px, false, Image.FORMAT_RGB8)
 	var scale := float(SIZE) / px

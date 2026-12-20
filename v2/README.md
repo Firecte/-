@@ -8,9 +8,10 @@
 
 ## 2.16에서 바뀐 점
 
+- **지도·사막 가독성 개선**: 지도 원본 1536px, 224px 미니맵과 50m 눈금, 더 큰 방향·거리 글자와 겹침을 줄인 상단 맵바. 사막에는 서로 떨어진 풍화 암석·마른 나무·관목 군락이 있고, 오아시스 야자수도 늘었습니다. 군락 사이 모래 언덕과 오두막 접근로는 비워 둡니다.
 - **사람에게 덤비는 짐승·새**: 벌꿀오소리는 가까이 가면 으르렁거리다 달려들어 세 번까지 물고 물러납니다. 까치 떼는 둘레를 돌며 번갈아 쪼고, 독수리는 높이 맴돌다 내리꽂혀 발톱으로 할큅니다. 집·오두막 안에서는 덤비지 않습니다.
 - **온순한 짐승**: 거북이(물가), 말(무리), 코끼리(새끼와 함께), 아르마딜로. 토끼처럼 사람을 공격하지 않고, 거북이와 아르마딜로는 맞으면 몸을 웅크립니다.
-- **사막 대피 오두막**: 천막 대신 문을 열고 들어가는 오두막(청록 깃발). 안에 들어가 문을 닫으면 모래가 들어오지 않습니다(문을 열어 두면 조금 들어옴).
+- **사막 대피 오두막**: 문을 열고 들어가는 원형 흙벽 오두막(회벽 원뿔 지붕·초가지붕, 문 옆 청록 표식). 안에 들어가 문을 닫으면 모래가 들어오지 않습니다(문을 열어 두면 조금 들어옴).
 - **집 짓기(B)**: 짓기 창에서 집을 고르고 자리를 정해 좌클릭(휠로 돌리기, 우클릭 그만두기). 돌 8개로 기초를 놓고, 바라보고 E로 통나무 벽(통나무 6·가지 10) → 풀 지붕(가지 12·풀줄기 8) → 문(통나무 2·풀줄기 2)을 올립니다. 다 지으면 비·모래폭풍·짐승·새를 피하는 실내가 됩니다. 지도와 미니맵에 보이고 저장됩니다.
 - **농사**: 돌괭이(가지 2·돌 2·풀줄기 1)를 만들고 짓기 창에서 밭(가지 3)을 일굽니다. 밭을 보고 좌클릭으로 씨앗을 고르고 E로 심고, 익으면 E로 거둡니다. 당근·감자·옥수수·호박이 있고 거둘 때 씨앗도 다시 나옵니다. 씨앗은 처음에 당근 씨앗 2개, 그 뒤로는 풀·갈대·덤불을 뜯을 때 가끔 나옵니다. 감자·옥수수·호박은 모닥불에서 구워 먹습니다.
 - **새 어종 6개**: 붕어·메기·뱀장어, 대형 어종 강꼬치고기·철갑상어·피라루쿠. 대형 어종은 큰 호수에서만 걸리고 오래 버티지만 지칠수록 덜 버둥거립니다. 잡으면 길이(cm)가 나옵니다.
@@ -135,6 +136,9 @@ godot --headless --path v2 --script res://tests/check_scripts.gd
 # 자동 검사 (규칙 + 실제 장면 연기 시험 + 버그 재현 검사). 규칙만: 끝에 -- core
 godot --headless --path v2 --script res://tests/run_tests.gd
 
+# 지도·원형 오두막·사막 배치 회귀 검사
+godot --headless --path v2 --script res://tests/desert_visuals.gd
+
 # LAN 검사: 한 PC에서 호스트와 참가자 두 프로세스를 띄워 연결·숲 공유 확인
 GODOT=godot v2/tests/lan_test.sh
 
@@ -144,7 +148,7 @@ GODOT=godot v2/tests/online_test.sh
 # 장면 캡처 (실제 렌더링). 이름을 주면 그 장면만:
 # title together camp lantern chop forest meadow lake sunlit oasis dunes shelter refuge thorns desert hills car boat plane animals birds night rain sand
 # fishing rhythm kiln catch dig gun pause_online craft bag map settings death ending
-# 2.16: animals216 birds216 hut216 house216 build_menu nick chat216
+# 2.16: animals216 birds216 hut216 desert_detail thatch_detail house216 build_menu nick chat216
 godot --path v2 --fixed-fps 60 --resolution 1280x720 --script res://tests/capture.gd -- /tmp/shots
 
 # 손·도구 자세만 빠르게 확인
