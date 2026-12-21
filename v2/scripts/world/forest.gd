@@ -78,6 +78,8 @@ func _ready() -> void:
 	knot_mat.roughness = 0.2
 	stump_mat = StandardMaterial3D.new()
 	stump_mat.vertex_color_use_as_albedo = true
+	# 2.19: 서 있는 줄기(나무껍질 셰이더)와 같은 짙기로 보이게 색을 sRGB로 읽는다
+	stump_mat.vertex_color_is_srgb = true
 	stump_mat.roughness = 0.92
 
 
@@ -697,9 +699,11 @@ func _make_stump(i: int) -> void:
 	var cut_y: float = 0.55
 	var r0 := tr.x
 	var r1 := lerpf(tr.x, tr.y, cut_y / tr.z)
-	var bark := Color(0.2, 0.16, 0.14) if kind == Kind.DEAD else Color(0.36, 0.25, 0.18)
+	var bark := Color(0.16, 0.13, 0.11) if kind == Kind.DEAD else Color(0.26, 0.18, 0.13)
 	bark = bark * tints[i]
 	var wood := Color(0.86, 0.71, 0.5)
+	# 2.19: 벤 면 가장자리는 짙게(나이테처럼 가운데가 밝다)
+	var rim := Color(0.6, 0.43, 0.27)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k in 6:
@@ -714,7 +718,7 @@ func _make_stump(i: int) -> void:
 			st.set_color(bark)
 			st.add_vertex(v)
 		for v in [Vector3(0, cut_y + 0.02, 0), t1, t0]:
-			st.set_color(wood)
+			st.set_color(wood if v.x == 0.0 and v.z == 0.0 else rim)
 			st.add_vertex(v)
 	st.generate_normals()
 	var mi := MeshInstance3D.new()

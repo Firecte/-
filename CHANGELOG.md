@@ -1,5 +1,23 @@
 # 불씨의 숲 개발 이력
 
+## 2.19 미리보기 (Godot 4, `feature/2.19-godot`)
+
+2.18(f82ea81) 위에 이어 만들었다. PC판만 해당한다. 2.18 점검에서 찾은 버그 11개와 사용자·동료 추가 요청 4개(도끼를 만든 뒤 맨손 곁가지 꺾기, 떨어진 물건 테두리 반짝임, 속이 빈 그루터기, 새가 밭을 쪼아 먹고 막는 설치물)를 넣었다.
+
+- **밤 짐승과 집**: `cabin.push_out`·`world.keep_out_of_cabins`로 벽(2단계)을 세운 집 안에 들지 못하게 하고, `world.indoors()`이면 어스름이리 돌진·물기, 홀림불·재귀 불씨 빨기, 서리귀 덤비기·냉기를 막는다(`night_beast.gd`, `frost_wraith.gd`).
+- **맨손 곁가지**: `forest.will_chop(i)`: 도끼를 들었으면 베고, 맨손처럼(`hand_like`)이면 곁가지가 남은 동안은 꺾고 다 꺾었거나 베는 중이면 벤다. 곡괭이처럼 다른 도구를 들면 전처럼 꺾는다.
+- **그루터기**: `forest._make_stump`의 삼각형이 반시계로 감겨 앞면이 안쪽을 봐 속이 빈 통처럼 보였다. 감는 방향을 바꾸고 색을 sRGB로 읽어 줄기와 맞추고, 윗면 가장자리를 짙게.
+- **떨어진 물건 테두리**: `shaders/pickup_outline.gdshader`(겉껍질을 가운데에서 밀어 뒷면만 그림, 거리만큼 굵게, 숨 쉬는 금빛과 지나가는 반짝임)를 `pickup.gd` 메시의 `material_overlay`로.
+- **까마귀·허수아비**: `builder._bird_raids`(방장·혼자, 낮, 사람 9m 밖, 밭마다 150초 간격, 1초 2.5% 확률, 한꺼번에 2떼까지)가 120m 안 쉬는 까마귀 떼를 부르거나 70~100m 밖에서 작은 떼를 불러 `flock.start_raid`. 내려앉아 6초 쪼면 `farm_plot.peck`(토끼와 같은 되돌림). 짓기 `scarecrow`(밭에 붙음, 저장 `scarecrow`, 둘레 6m `Building.SCARECROW_RANGE`). LAN `nibble`에 `by: crow`.
+- **떨군 물건**: `spawn_pickup(…, life, wear)`. 저장·`pickup_add`·처음 받는 장면에 남은 시간 `l`과 닳음 `w`. 떨굴 때(`drop_from_bag`, `_on_death`) `state.wear`를 바닥 물건으로 옮기고, 주울 때 `_take_with_wear`로 받는다. 이미 가진 도구는 `Durability.better`일 때만 바꿔 쥐고 쓰던 것을 그 자리에. LAN `bag_drop`에 `wear`, `pickup_req` 답에 `w`.
+- **깊은 물**: `world.is_deep_water`(수면 2.4m 아래), `shore_near`(고리 탐색, 물가에서 1~3.5m 뭍). 쓰러지면 물가에 떨구고, 가라앉은 물건은 한 번 물가로(`pickup.washed`).
+- **집 안 떨구기**: 집 안이면 발 앞 0.35m에 살짝, 집 안에서 생긴 물건은 `cabin.keep_inside`로 벽 안에 머묾(`pickup.room`).
+- **횃불**: `player.select(slot, light)`, 휠(`cycle`)은 불을 붙이지 않고 `torch_wanted`일 때만 다 탄 횃불을 다음 것으로 옮겨 붙임. 꺼진 횃불을 들고 좌클릭하면 붙임. `standing_torch._roofed`(집 안이면 비 무시).
+- **도구 칸**: `hud.hotbar_layout`가 미니맵 앞에서 멈추고 넘치면 칸을 줄임.
+- **음성**: `VoiceRules.PTT_WARM` 90초, 누르고 말하기는 처음 누를 때 열고 뗀 뒤에도 열어 둠(읽은 소리는 보내지 않음).
+- **2.17 저장**: `scatter._generate(key, layout)`(1 = 2.17까지, 2 = 2.18부터, 항목에 뽑기 번호 `n`), `remap_saved`로 같은 n·같은 종류의 지금 번호로 옮김. 저장에 `scatter_layout`, 없으면 상태에 `hotbar`가 있으면 2, 아니면 1.
+- 버전 2.19.0. 검사: 스크립트 92, 자동 720(`run_tests.gd -- 219`로 2.19 장면만), 사막 375, LAN 39+60, 온라인 42+66. 화면 `capture.gd -- <폴더> s219`. 검증 기록 [2.19 검증](docs/2.19-QA.ko.md).
+
 ## 2.18 미리보기 (Godot 4, `feature/2.18-godot`)
 
 2.17(c4f4c80) 위에 이어 만들었다. PC판만 해당한다. 2.17 점검에서 찾은 버그 8개, 사용자가 남긴 개선 필요사항 15개(`docs/2.17버전 개선필요사항`, main a5c54bd), 추가 요청 '쓰러지면 물건을 그 자리에 모두 떨구기'를 넣었다.

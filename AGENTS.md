@@ -91,3 +91,14 @@
 - 손·팔 모양은 `hands.HAND_LAYER`(층 20)에만 그린다. 손에 든 횃불 빛은 그 층을 비추지 않는다. 작은 불꽃은 `local_coords = true`로 써야 크기가 노드를 따른다.
 - 쓰러지면 `state.death_drop`(가방과 도구)을 `world._on_death`가 그 자리에 떨군다. 바닥 물건·LAN·저장의 물건 이름 확인은 `Items.storable`(물건과 도구).
 - 2.18 장면만 빨리 돌리려면 `run_tests.gd -- 218`, 화면은 `capture.gd -- <폴더> s218`. 검증 기록은 [2.18 검증](docs/2.18-QA.ko.md).
+
+## 2.19 (feature/2.19-godot)
+
+- 2.18(f82ea81) 위에 2.18 점검 버그 11개와 추가 요청 4개(맨손 곁가지, 떨어진 물건 반짝임, 그루터기, 까마귀·허수아비)를 더한 PC판이다.
+- 밤 짐승은 벽을 세운 집 안에 들지 못한다(`world.keep_out_of_cabins` → `cabin.push_out`). 새 밤 짐승이나 사람을 치는 것을 더하면 `world.indoors()`일 때 막는다.
+- 나무를 누르면 베는지 꺾는지는 `forest.will_chop(i)` 하나로 정한다(안내 `forest.actions`와 `interact._tree`가 같이 쓴다). 맨손이면 곁가지부터 꺾는다(사용자 요청).
+- 떨어진 물건은 남은 시간(`life_left`)과 도구 닳음(`wear`, -1 = 새것)을 함께 다닌다: `spawn_pickup(…, life, wear)`, 저장 `l`·`w`, LAN `pickup_add`·`bag_drop`·`pickup_req` 답. 도구를 떨구는 곳은 `state.wear`를 바닥 물건으로 옮기고, 줍는 곳은 `world._take_with_wear`를 거친다. 이미 가진 도구를 지우지 않는다.
+- 떨어진 물건 테두리는 `shaders/pickup_outline.gdshader`(메시의 `material_overlay`, 인스턴스 값 `center`·`phase`).
+- 까마귀가 밭을 쪼는 것은 방장·혼자만 판단한다(`builder._bird_raids`, `flock.start_raid`/`end_raid`/`_raid`). 까마귀 떼는 여전히 PC마다 따로라 참가자에게는 작물 변화와 알림만 간다. 허수아비는 밭 붙이기 `scarecrow`(`Building.SCARECROW_RANGE`).
+- 채집물 배치판은 `scatter.LAYOUT`(지금 2). 풀·채집물 비율을 바꾸면 LAYOUT을 올리고 `_generate`에 예전 값을 남겨 `remap_saved`가 옛 저장을 옮기게 한다. 저장 키 `scatter_layout`.
+- 2.19 장면만 빨리 돌리려면 `run_tests.gd -- 219`, 화면은 `capture.gd -- <폴더> s219`. 검증 기록은 [2.19 검증](docs/2.19-QA.ko.md).

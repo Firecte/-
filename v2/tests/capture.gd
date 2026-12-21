@@ -474,6 +474,8 @@ func _initialize() -> void:
 			a.queue_free()
 	if wants("s218"):
 		await scene_218(s, fire)
+	if wants("s219"):
+		await scene_219(s)
 	if wants("pause_online"):
 		var r: OnlineRoom = world.net.room()
 		r.mode = "host"
@@ -941,6 +943,87 @@ func scene_218(s: SurvivalState, fire: Vector3) -> void:
 
 func wants(name: String) -> bool:
 	return only.is_empty() or only.has(name)
+
+
+## 2.19: 반짝이는 떨어진 물건, 그루터기, 까마귀와 허수아비, 글자 125%·도구 12개, 휠로 꺼낸 꺼진 횃불
+func scene_219(s: SurvivalState) -> void:
+	var pl: Node = world.player
+	for w in world.wraiths.get_children():
+		w.queue_free()
+	var field := find_spot(func(v: Vector3) -> bool: return world.terrain.forest_at(v.x, v.z) < 0.2 and world.terrain.desert_at(v.x, v.z) < 0.1 and world.terrain.normal_at(v.x, v.z).y > 0.97, 40.0, 160.0)
+	# 떨어진 물건 테두리 반짝임(낮, 해 질 녘)
+	var drop_at := field + Vector3(0, 0, -3.2)
+	drop_at.y = world.terrain.height_at(drop_at.x, drop_at.z)
+	var things := {"rock": 3, "branch": 4, "axe": 1, "berry": 5, "meat": 1, "knife": 1}
+	var k := 0
+	for id in things:
+		var a := float(k) / things.size() * TAU
+		var p: Node = world.spawn_pickup(id, things[id], drop_at + Vector3(cos(a) * 1.1, 0.02, sin(a) * 0.9), Vector3.ZERO, false)
+		p.rotation.y = a * 2.0
+		k += 1
+	await look(field + Vector3(0.0, 0, 0.6), drop_at + Vector3(0, 0.1, 0), 260.0, 80.0, 30)
+	await shot("80_pickups_glow_day")
+	await look(field + Vector3(0.0, 0, 0.6), drop_at + Vector3(0, 0.1, 0), SurvivalState.DAY_SECONDS - 40.0, 80.0, 30)
+	await shot("81_pickups_glow_dusk")
+	for p in world.pickups.get_children():
+		p.queue_free()
+	# 그루터기: 벤 자리 윗면
+	var best := -1
+	var bd := 1e9
+	for i in world.forest.positions.size():
+		var d: float = world.forest.positions[i].distance_to(field)
+		if world.forest.standing(i) and world.forest.kinds[i] != 2 and d < bd:
+			bd = d
+			best = i
+	world.forest.apply_saved({str(best): 1}, {})
+	var tp: Vector3 = world.forest.positions[best]
+	await look(tp + Vector3(1.4, 0, 1.0), tp + Vector3(0, 0.45, 0), 300.0)
+	await shot("82_stump")
+	# 까마귀가 내려앉은 밭과 허수아비를 세운 밭
+	var b: Node = world.builds
+	var pa := field + Vector3(8, 0, 2)
+	var pb := pa + Vector3(7.5, 0, -2.5)
+	var plot_a: Node = b.add_plot(pa, 0.0, "carrot", s.clock - Farming.grow_seconds("carrot") * 0.6)
+	var plot_b: Node = b.add_plot(pb, 0.0, "corn", s.clock - Farming.grow_seconds("corn") * 0.6)
+	b.furnish("fence", plot_b)
+	b.furnish("scarecrow", plot_b)
+	await look(pa + Vector3(-3.2, 0, 4.2), pa + (pb - pa) * 0.45 + Vector3(0, 0.3, 0), 320.0, 80.0, 10)
+	var f := Node3D.new()
+	f.set_script(load("res://scripts/actors/flock.gd"))
+	f.setup(world, "crow", pa + Vector3(0, 0, 0), 5, 4242)
+	world.birds.add_child(f)
+	f.raid_plot = plot_a
+	f.raid_t = -999.0
+	# 찍는 동안 가까이 선 사람 때문에 날아가지 않게(밭 지키기 판정도 잠시 멈춘다)
+	f.calm = 1.0e6
+	b.set_process(false)
+	for bird in f.birds:
+		bird.pos = pa + Vector3(randf_range(-0.6, 0.6), 0, randf_range(-0.6, 0.6))
+	await frames(40)
+	await shot("83_crows_and_scarecrow")
+	b.set_process(true)
+	f.queue_free()
+	plot_a.queue_free()
+	plot_b.queue_free()
+	# 글자 125%, 도구 12개: 도구 칸이 미니맵 앞에서 멈춘다
+	for id in ["axe", "pickaxe", "knife", "gun", "hoe", "rod", "net", "shovel", "basket"]:
+		s.tools[id] = true
+	s.add("spear", 2)
+	s.add("torch", 2)
+	s.torch_time = 0.0
+	pl.sync_hotbar()
+	Settings.show_minimap = true
+	Settings.ui_scale = 1.25
+	Settings.apply_display(world.get_viewport())
+	pl.select("hand")
+	while pl.held != "torch":
+		pl.cycle(1)
+	await look(field, field + Vector3(10, 0.5, 24), 140.0, 80.0, 20)
+	await shot("84_hotbar_125_unlit_torch")
+	Settings.ui_scale = 1.0
+	Settings.apply_display(world.get_viewport())
+	pl.select("hand")
+	await frames(3)
 
 
 func frames(n: int) -> void:

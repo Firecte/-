@@ -18,7 +18,7 @@ extends Node
 const PORT := 31431
 const MAX_PEERS := 7
 const MAX_PLAYERS := MAX_PEERS + 1   # 방장 포함 최대 8명
-const VERSION := "2.18.0"
+const VERSION := "2.19.0"
 const POSE_RATE := 0.1
 const CLOCK_RATE := 5.0
 const FIRE_RATE := 10.0

@@ -1385,7 +1385,7 @@ func _build_credits() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 6)
 	scroll.add_child(list)
-	_section(list, "불씨의 숲 2.18 (Ember Grove)")
+	_section(list, "불씨의 숲 2.19 (Ember Grove)")
 	_label(list, "만든 곳: 불씨의 숲 팀", 15, UiKit.TEXT)
 	_label(list, "효과음과 음악은 모두 이 게임을 위해 코드로 합성했습니다. 그림과 모양은 게임 안에서 코드로 만듭니다.", 14, UiKit.DIM)
 	_section(list, "온라인 방")
