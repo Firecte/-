@@ -89,18 +89,21 @@ partial class Grove {
  }
  }
  static void Models(){
- Array.Clear(actorPixels,0,actorPixels.Length);painting=0;
+ Array.Clear(actorPixels,0,W*B);painting=0;
  if(external){drawingSelf=true;Explorer(Me("SOL"),true);drawingSelf=false;}
  foreach(Peer p in peers){
+ if(p.health==0)continue;
  P3 at=ScreenAt(p.x,p.y+.96,p.z);if(at.d>.42&&at.d<60&&at.x>-W*.3&&at.x<1.3*W)Explorer(p,false);}
  foreach(var c in fauna){painting=c.id;Animal(c);}painting=0;
  }
  static void People(Graphics g){
  foreach(var p in peers){
+ if(p.health==0)continue;
  P3 a=ScreenAt(p.x,p.y+2.01,p.z);if(a.d<.7||a.d>55||a.x<0||a.x>=W||a.y<0||a.y>=B)continue;
  if(depth[(int)a.y*W+(int)a.x]<a.d-.55)continue;
  int tw=p.id.Length*18+20,top=(int)(a.y*720/B)-30,u=(int)(a.x*1280/W);
- Box(g,panel,u-tw/2,top,tw,30);
+ Box(g,panel,u-tw/2,top,tw,35);
+ HealthBar(g,u-tw/2+4,top+28,tw-8,4,p.health,100);
  using(var ft=new Font("Malgun Gothic",17,FontStyle.Bold,GraphicsUnit.Pixel))
  using(var sf=new StringFormat()){sf.Alignment=StringAlignment.Center;g.DrawString(p.id,ft,Brushes.White,new PointF(u,top+3),sf);}
  }}

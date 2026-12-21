@@ -28,7 +28,7 @@ partial class Grove {
 
  static void ClearMotion(){
  jog=pace=leftReach=rightReach=sway=compression=backL=backR=0;
- walk=settle=idleStep=0;stepDist=.73;foot=0;burst[0]=burst[1]=-1;oldHit=-1;
+ walk=settle=idleStep=swing=0;stepDist=.73;foot=0;burst[0]=burst[1]=-1;oldHit=-1;
  snapshot=true;outbound.Clear();Stage.Clear();
  }
  static void Emit(int k,int m,float gain,float pan){
@@ -59,6 +59,7 @@ partial class Grove {
  }
  static Peer Me(string id){
  Peer p=new Peer(id,X,Y,Z);
+ p.health=HealthPoints;
  p.tool=(byte)ToolFor(hit);p.run=jog;p.energy=pace;p.jumping=!ground;p.left=leftReach;p.right=rightReach;p.stride=sway;p.facing=(float)Math.IEEERemainder(angle,Math.PI*2);
  return p;
  }
@@ -109,6 +110,11 @@ partial class Grove {
  backL=leftReach;backR=rightReach;settle=.23;
  }
  static void Motion(double dt){
+ if(swing>0){
+ swing=Math.Max(0,swing-dt);
+ if(!dig){rightReach=(float)Math.Sin(Math.PI*swing/SwingDuration);return;}
+ swing=0;
+ }
  if(settle>0){
  settle=Math.Max(0,settle-dt);
  leftReach=backL*Curve(settle/.23);

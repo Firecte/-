@@ -18,22 +18,35 @@ partial class Grove {
  static double measured;
  static bool stats;
  int slow,fast;
+ static readonly int[] renderWidths={320,384,480,640,768,960,1280};
+ static int StartWidth { get { return Preferences.resolution==0?768:Preferences.resolution; } }
  static void SetPixels(int width){
  if(W==width)return;
- W=width;B=W*9/16;
- bmp.Dispose();bmp=new Bitmap(W,B,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+ if(Array.IndexOf(renderWidths,width)<0)throw new ArgumentOutOfRangeException("width");
+ int height=width*9/16;
+ var nextImage=new Bitmap(width,height,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+ bmp.Dispose();bmp=nextImage;W=width;B=height;
  }
  void Adapt(int measuredFPS){
+ if(Preferences.resolution!=0)return;
  if(measuredFPS<Preferences.cap*.85){slow++;fast=0;}else{slow=0;if(measuredFPS>=Preferences.cap*.96)fast++;else fast=0;}
- if(slow>=2){SetPixels(W>384?384:320);slow=fast=0;}
- if(fast>=9&&W<480){SetPixels(W<384?384:480);slow=fast=0;}
+ int index=Array.IndexOf(renderWidths,W);
+ if(slow>=2&&index>0){SetPixels(renderWidths[index-1]);slow=fast=0;}
+ if(fast>=9&&W<960){SetPixels(renderWidths[index+1]);slow=fast=0;}
+ }
+ void SelectResolution(int width){
+ Preferences.resolution=width;
+ slow=fast=0;
+ SetPixels(StartWidth);
+ Render();Preferences.Save();Invalidate();
  }
  void BeginLoop(){
  animate=true;measured=watch.Elapsed.TotalSeconds;fps=frameCount=0;
  var t=new Thread(FrameLoop);t.IsBackground=true;t.Name="Ember Grove pacing";t.Start();
  }
  void FrameLoop(){
- IntPtr h=CreateWaitableTimerEx(IntPtr.Zero,null,2,0x1F0003);
+ IntPtr h=Environment.OSVersion.Platform==PlatformID.Win32NT
+     ? CreateWaitableTimerEx(IntPtr.Zero,null,2,0x1F0003) : IntPtr.Zero;
  try{
  double due=watch.Elapsed.TotalSeconds;
  MethodInvoker paint=delegate{

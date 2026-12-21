@@ -27,7 +27,9 @@ git push -u origin feature/hunt-feedback
 
 | 작업 | 관련 파일 |
 | --- | --- |
-| 게임 루프, 입력, 렌더링, 개인 진행도 | [Grove.cs](work/Grove.cs), [Smooth.cs](work/Smooth.cs) |
+| 게임 루프, 입력, 렌더링, 프레임과 해상도 | [Grove.cs](work/Grove.cs), [Smooth.cs](work/Smooth.cs) |
+| 안개, 조명, 숲 배경, 주변 지도 | [Forest.cs](work/Forest.cs), [Map.cs](work/Map.cs) |
+| 체력, 사망, 부활, 개인 기록과 복구 | [Survival.cs](work/Survival.cs), [Progress.cs](work/Progress.cs) |
 | 지형과 이동 경로 | [TerrainGen.cs](work/TerrainGen.cs), [Routes.cs](work/Routes.cs) |
 | 동물, 서리귀, 사냥 판정 | [Wildlife.cs](work/Wildlife.cs), [Hunt.cs](work/Hunt.cs) |
 | 전리품과 요리, 제작, 설정 | [Loot.cs](work/Loot.cs), [Inventory.cs](work/Inventory.cs), [Choices.cs](work/Choices.cs) |
@@ -43,9 +45,15 @@ git push -u origin feature/hunt-feedback
 
 | 명령 | 확인 범위 |
 | --- | --- |
-| `./Test.exe features` | 제작, 사냥과 요리, 세이브 복원, 몬스터 이동, 카메라와 설정 |
+| `./Test.exe features` | 제작, 사냥과 요리, 사망·부활, 이전 기록과 백업 복구, 몬스터 이동, 카메라, 해상도와 지도 |
 | `./Test.exe pace` | 화면 밖 창에서 짧은 시간 동안 프레임이 정상 갱신되는지 검사 |
-| `./Test.exe` | 같은 PC에서 TCP 41331–41333을 사용해 아이디, 월드 분리, 동작·소리 동기화, 중복 사냥과 재접속 검사 |
+| `./Test.exe` | 같은 PC에서 TCP 41331–41333을 사용해 아이디, 월드 분리, 동작·소리와 체력 동기화, 중복 사냥, 블록 승인, 보상 저장과 재접속 검사 |
+
+[Windows 자동 검사](.github/workflows/windows.yml)는 `main`을 대상으로 하는 PR에서 위 검사를 실행하고 MSI를 관리 추출해 게임 EXE의 SHA-256을 빌드본과 대조합니다. GitHub의 임시 Windows 환경에서 MSI 신규 설치, 입장 창 실행, 제거를 확인합니다. 성공한 작업의 `EmberGrove-Windows-x64`에는 EXE와 MSI, SHA-256 목록을, `EmberGrove-screenshots`에는 싱글 테스트 화면 8장을 각각 7일 동안 보관합니다.
+
+1.5 개발판의 공개 배포는 원본 저장소의 `v1.5.0-preview.1` 태그를 푸시했을 때만 진행합니다. 해당 태그의 Windows 검사를 통과한 파일만 GitHub 사전 릴리스에 게시하고, 공개 링크에서 다시 받은 파일의 SHA-256을 대조합니다. PR 검사는 읽기 권한으로 실행됩니다.
+
+`Test.exe tour`, `Test.exe watch`, `Test.exe audio`는 사냥과 제작 시연, 동료 시점, 음향과 양손 채집을 확인하는 추가 검사입니다. 원본 영상과 오디오 파일이 생성되므로 여러 GB의 여유 공간을 확보하세요.
 
 네트워크 테스트가 실패하면 다른 테스트가 같은 포트를 사용 중인지, 로컬 루프백 연결이 가능한지 확인합니다. 화면 밖 프레임 수만으로 실제 플레이 성능을 판단하기는 어렵습니다. 여러 PC에 영향을 주는 변경은 신뢰하는 LAN에서도 확인하고 결과를 기록합니다.
 
