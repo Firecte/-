@@ -406,7 +406,8 @@ func _world_snapshot() -> Dictionary:
 	for p in world.pickups.get_children():
 		if p.taken or p.uid <= 0:
 			continue
-		ps.append({"u": p.uid, "id": p.id, "n": p.amount, "x": p.global_position.x, "y": p.global_position.y, "z": p.global_position.z})
+		ps.append({"u": p.uid, "id": p.id, "n": p.amount, "x": p.global_position.x, "y": p.global_position.y, "z": p.global_position.z,
+			"l": snappedf(p.life_left(), 1.0), "w": p.wear})
 	d["pickups"] = ps
 	return d
 
@@ -584,7 +585,8 @@ func _answer(kind: String, d: Dictionary, from: int) -> void:
 					var got := {str(p.id): int(p.amount)}
 					p.queue_free()
 					tell_others("pickup_take", {"u": u}, -1)
-					_reply(from, r, true, {"got": got})
+					# 2.19: 도구의 닳음도 함께 건넨다
+					_reply(from, r, true, {"got": got, "w": p.wear})
 					return
 			_reply(from, r, false, {"msg": "동료가 먼저 주웠어요"})
 		"harvest_req":
@@ -716,7 +718,8 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 				var at_b := _v3(d.get("at", [0, 0, 0]))
 				if mates.has(from) and is_instance_valid(mates[from]) and at_b.distance_to(mates[from].global_position) > 12.0:
 					at_b = mates[from].global_position + Vector3(0, 0.8, 0)
-				world.spawn_stacks(clean_items(d.get("items", {}), World.DROP_MAX), at_b, toss, bool(d.get("death", false)))
+				var wear: Dictionary = d.get("wear", {}) if d.get("wear", {}) is Dictionary else {}
+				world.spawn_stacks(clean_items(d.get("items", {}), World.DROP_MAX), at_b, toss, bool(d.get("death", false)), wear)
 		"drops":
 			if is_host():
 				var items := {}
@@ -819,7 +822,7 @@ func _apply(kind: String, d: Dictionary, from: int) -> void:
 				ch.set_items(d.get("items", {}))
 				world.menu.refresh_chest()
 		"nibble":
-			world.builds.nibble_note(_v3(d.get("at", [0, 0, 0])), str(d.get("crop", "작물")), bool(d.get("gone", false)))
+			world.builds.nibble_note(_v3(d.get("at", [0, 0, 0])), str(d.get("crop", "작물")), bool(d.get("gone", false)), "crow" if str(d.get("by", "")) == "crow" else "rabbit")
 		"house":
 			var h: Node = world.builds.near(_v3(d.get("at", [0, 0, 0])), "house", 1.0)
 			if h != null:
@@ -869,7 +872,9 @@ func spawn_remote_pickup(d: Dictionary) -> void:
 		return
 	var at := Vector3(float(d.get("x", 0)), float(d.get("y", 0)), float(d.get("z", 0)))
 	var vel := Vector3(float(d.get("vx", 0)), float(d.get("vy", 0)), float(d.get("vz", 0)))
-	var p: Node3D = world.spawn_pickup(id, clampi(int(d.get("n", 1)), 1, 99), at, vel, false)
+	# 2.19: 남은 시간과 도구 닳음도 방장 것과 같게(전에는 참가자 화면에서 늘 20분·새것)
+	var life := clampf(float(d.get("l", 0.0)), 0.0, World.DEATH_DROP_LIFE)
+	var p: Node3D = world.spawn_pickup(id, clampi(int(d.get("n", 1)), 1, 99), at, vel, false, maxf(life, 1.0) if d.has("l") else 0.0, Durability.clean_left(id, d.get("w", -1)))
 	p.uid = int(d.get("u", 0))
 
 
@@ -908,7 +913,7 @@ func on_pickup_spawned(p: Node) -> void:
 		return
 	var v: Vector3 = p.vel
 	var d := {"u": p.uid, "id": p.id, "n": p.amount, "x": p.global_position.x, "y": p.global_position.y, "z": p.global_position.z,
-		"vx": v.x, "vy": v.y, "vz": v.z}
+		"vx": v.x, "vy": v.y, "vz": v.z, "l": snappedf(p.life_left(), 1.0), "w": p.wear}
 	for peer in ready_peers:
 		ev.rpc_id(peer, "pickup_add", d)
 

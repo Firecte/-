@@ -303,17 +303,41 @@ func _compass_icon(x: float, y: float, col: Color, kind: String) -> void:
 
 # ── 도구 칸 ──────────────────────────────────────────
 
+## 2.19: 도구 칸 자리. 미니맵과 겹치지 않게 오른쪽 끝을 미니맵 앞에서 멈추고, 그래도 넘치면 칸을 줄인다(글자 125%·도구 많을 때).
+static func hotbar_layout(view: Vector2, n: int, minimap: bool) -> Dictionary:
+	var slot := 50.0
+	var gap := 6.0
+	var w := n * slot + (n - 1) * gap
+	var left_limit := 16.0
+	var right_limit := view.x - 16.0
+	if minimap:
+		right_limit = view.x - MINI_SIZE - 18.0 - 12.0
+	var avail := maxf(120.0, right_limit - left_limit)
+	if w > avail:
+		var k := avail / w
+		slot *= k
+		gap *= k
+		w = avail
+	var x0 := (view.x - w) * 0.5
+	if x0 + w > right_limit:
+		x0 = maxf(left_limit, right_limit - w)
+	return {"slot": slot, "gap": gap, "w": w, "x0": x0, "left": left_limit, "right": right_limit}
+
+
 func _draw_hotbar(s: SurvivalState, view: Vector2) -> void:
 	var player: Node = world.player
 	if player.vehicle != null:
 		return
 	# 2.18: 칸은 고정이 아니다. 맨손 다음에 가진 도구가 얻은 차례대로 온다(휠로 돌려 꺼낸다).
 	var bar: Array = s.hotbar
-	var slot := 50.0
-	var gap := 6.0
 	var n: int = bar.size()
-	var w := n * slot + (n - 1) * gap
-	var x0 := (view.x - w) * 0.5
+	var lay := hotbar_layout(view, n, Settings.show_minimap)
+	var slot: float = lay.slot
+	var gap: float = lay.gap
+	var w: float = lay.w
+	var x0: float = lay.x0
+	var left_limit: float = lay.left
+	var right_limit: float = lay.right
 	var y := view.y - slot - 16
 	for i in n:
 		var id: String = str(bar[i])
@@ -354,15 +378,17 @@ func _draw_hotbar(s: SurvivalState, view: Vector2) -> void:
 	elif player.held in Hotbar.PASSIVE:
 		label += " · 맨손처럼 알아서 꺼내 써요"
 	elif player.held == "torch":
-		label += Controls.fmt(" · {aim} 바닥에 꽂기")
+		# 2.19: 휠로 꺼낸 꺼진 횃불은 좌클릭으로 붙인다
+		label += Controls.fmt(" · {attack} 불 붙이기" if s.torch_time <= 0.0 else " · {aim} 바닥에 꽂기")
 	if Durability.tracked(player.held):
 		label += " · 내구도 %d%%" % int(round(Durability.ratio(s, player.held) * 100.0))
 	if n > 1:
 		label += Controls.fmt(" · 휠로 바꾸기")
 	# 손에 든 총·풀숲 위에서도 읽히게 어두운 띠를 깐다
 	var lw := UiKit.text_width(label, 13)
-	UiKit.panel(self, Rect2(view.x * 0.5 - lw * 0.5 - 8, y - 25, lw + 16, 22), Color(0.03, 0.04, 0.05, 0.55), Color(0, 0, 0, 0), 8)
-	UiKit.text_center(self, label, view.x * 0.5, y - 8, 13, UiKit.TEXT)
+	var cx := clampf(x0 + w * 0.5, left_limit + lw * 0.5 + 8.0, maxf(left_limit + lw * 0.5 + 8.0, right_limit - lw * 0.5 - 8.0))
+	UiKit.panel(self, Rect2(cx - lw * 0.5 - 8, y - 25, lw + 16, 22), Color(0.03, 0.04, 0.05, 0.55), Color(0, 0, 0, 0), 8)
+	UiKit.text_center(self, label, cx, y - 8, 13, UiKit.TEXT)
 
 
 ## 2.18: 도구가 부서지면 잠깐 맨손 칸을 붉게 비춘다

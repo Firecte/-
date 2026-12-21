@@ -59,6 +59,8 @@ var focus_target: Variant = null
 var push_t := 0.0
 var lift_dip := 0.0
 var _hotbar_t := 0.0
+## 2.19: 횃불 칸을 골라 쥐었을 때만 불을 붙인다(휠로 지나가기만 하면 꺼진 횃불을 든다). 좌클릭하면 붙인다.
+var torch_wanted := false
 
 
 func _ready() -> void:
@@ -200,18 +202,23 @@ func owns(slot: String) -> bool:
 	return Hotbar.owned(world.state, slot)
 
 
-func select(slot: String) -> void:
+## light: 꺼진 횃불을 쥐면 불을 붙인다(숫자 키·좌클릭). 휠로 지날 때는 거짓.
+func select(slot: String, light: bool = true) -> void:
 	if not owns(slot) or vehicle != null:
 		if slot != "hand" and world.state != null and Hotbar.ORDER.has(slot):
 			world.state.note("%s 없습니다. 제작 창({craft})에서 만들어 보세요" % Korean.josa(Hotbar.label(slot), "이"))
 		return
+	if slot == "torch":
+		torch_wanted = light or world.state.torch_time > 0.0
 	if held == slot:
+		if slot == "torch" and light and world.state.torch_time <= 0.0:
+			world.light_torch()
 		return
 	held = slot
 	hands.set_held(slot)
 	if world.sound != null:
 		world.sound.play("equip", -8.0, 0.08)
-	if slot == "torch" and world.state.torch_time <= 0.0:
+	if slot == "torch" and light and world.state.torch_time <= 0.0:
 		world.light_torch()
 	hands.torch_lit = world.state.torch_time > 0.0
 
@@ -231,7 +238,8 @@ func cycle(dir: int) -> void:
 	if bar.size() <= 1:
 		return
 	var i := maxi(0, bar.find(held))
-	select(str(bar[posmod(i + dir, bar.size())]))
+	# 2.19: 휠로 횃불 칸을 지나기만 해서는 불을 붙이지 않는다(횃불 하나를 쓰므로)
+	select(str(bar[posmod(i + dir, bar.size())]), false)
 
 
 ## 가진 것이 바뀌면 칸을 고친다. 든 것을 잃었으면 맨손으로.
@@ -483,10 +491,11 @@ func _update_lantern(state: SurvivalState, delta: float) -> void:
 		_hotbar_t = 0.25
 		sync_hotbar()
 	if held == "torch" and state.torch_time <= 0.0:
-		if state.count("torch") > 0:
-			world.light_torch()
-		else:
+		if state.count("torch") <= 0:
 			select("hand")
+		elif torch_wanted:
+			# 들고 있던 횃불이 다 타면 다음 횃불에 옮겨 붙인다
+			world.light_torch()
 
 
 # ── 탈것 ─────────────────────────────────────────────

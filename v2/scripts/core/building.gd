@@ -1,7 +1,7 @@
 class_name Building
 extends RefCounted
 ## 2.16 짓기: 나뭇가지·돌·통나무·풀줄기로 집을 짓고, 돌괭이로 밭을 일군다.
-## 2.17: 다 지은 집 안에 화덕·침대, 어디든 보관 상자, 밭에 울타리를 더한다.
+## 2.17: 다 지은 집 안에 화덕·침대, 어디든 보관 상자, 밭에 울타리를 더한다. 2.19: 밭에 허수아비.
 ## 짓기 창({build})에서 고른 뒤 자리를 보고 놓는다. 집은 터를 놓은 뒤 단계마다 재료를 더해 올린다.
 ## 규칙(값, 자리 검사)은 여기 두고 노드와 분리해 헤드리스로 검사한다.
 
@@ -19,7 +19,12 @@ const KINDS := {
 		"radius": 0.6, "ahead": 1.8, "icon": "log"},
 	"fence": {"name": "밭 울타리", "desc": "밭에 울타리를 둘러요. 울타리가 없으면 토끼가 와서 작물을 갉아먹어요",
 		"where": "plot", "icon": "branch"},
+	# 2.19 까마귀가 밭을 쪼아 먹는다. 울타리는 새를 막지 못한다.
+	"scarecrow": {"name": "허수아비", "desc": "밭 귀퉁이에 허수아비를 세워요. 둘레 6m 안의 밭에는 까마귀가 내려앉지 못해요(울타리로는 새를 못 막아요)",
+		"where": "plot", "icon": "fiber"},
 }
+## 2.19 허수아비가 까마귀를 쫓는 거리(m). 붙은 밭 둘레의 다른 밭도 지킨다.
+const SCARECROW_RANGE := 6.0
 ## 처음 놓을 때 드는 재료(집은 1단계 돌 기초)
 const COSTS := {
 	"plot": {"branch": 3},
@@ -27,6 +32,7 @@ const COSTS := {
 	"bed": {"log": 2, "fiber": 8, "hide": 2},
 	"chest": {"log": 3, "branch": 4, "fiber": 2},
 	"fence": {"branch": 8, "fiber": 3},
+	"scarecrow": {"branch": 5, "fiber": 6},
 }
 ## 집 단계별 재료. 1단계(돌 기초)는 터를 놓을 때 낸다.
 const HOUSE_STAGES := [
@@ -145,7 +151,7 @@ static func why_not_site(kind: String, heights: Array, water: bool, desert: floa
 		return "물 위에는 지을 수 없어요"
 	if blocked != "":
 		return blocked
-	if kind in ["plot", "fence"] and desert > 0.45:
+	if kind in ["plot", "fence", "scarecrow"] and desert > 0.45:
 		return "모래땅에서는 농사를 지을 수 없어요"
 	if heights.is_empty():
 		return "땅을 찾지 못했어요"

@@ -273,6 +273,22 @@ func host() -> void:
 		if pk.id == "knife":
 			knife_here = true
 	check(knife_here, "a tool the mate dropped from the bag lies on the ground here")
+	# 2.19: 동료가 떨군 닳은 돌칼은 닳음을 그대로 담고, 내가 떨군 닳은 도끼는 동료에게도 같게 간다
+	var knife_wear := -2
+	for pk in world.pickups.get_children():
+		if pk.id == "knife":
+			knife_wear = pk.wear
+	check(knife_wear == 12, "the mate's worn knife keeps its wear on the ground (2.19)")
+	world.spawn_stacks({"axe": 1}, mate.global_position + Vector3(1.2, 1.0, 0), Vector3.ZERO, true, {"axe": 7})
+	await say(world, "도끼 놓음")
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 20000 and not _heard(world, "새수달", "도끼 주움"):
+		await wait(0.1)
+	var axe_left := false
+	for pk in world.pickups.get_children():
+		if pk.id == "axe" and not pk.taken:
+			axe_left = true
+	check(_heard(world, "새수달", "도끼 주움") and not axe_left, "the mate picked up the worn axe, so it is gone here (2.19)")
 	await wait(4.0)
 
 
@@ -657,6 +673,27 @@ func client_2_17(world: Node) -> void:
 			await wait(0.05)
 		check(s.torch_time > 0.0 and world.torches.get_child_count() == 0, "pulling out the host's torch: the host says yes and I carry it")
 	s.tools["knife"] = true
-	check(world.drop_from_bag("knife", 1) == 1 and not s.has_tool("knife"), "dropping a tool from the bag")
+	# 2.19: 닳은 돌칼은 닳은 그대로 바닥에 놓인다
+	s.wear["knife"] = 12
+	check(world.drop_from_bag("knife", 1) == 1 and not s.has_tool("knife") and not s.wear.has("knife"), "dropping a tool from the bag")
 	await wait(1.0)
 	await say(world, "횃불 확인")
+	# 2.19: 방장이 떨군 닳은 도끼(쓰러질 때처럼)는 남은 시간과 닳음이 같게 오고, 주우면 닳음을 이어받는다
+	t0 = Time.get_ticks_msec()
+	var ax: Node = null
+	while Time.get_ticks_msec() - t0 < 15000 and ax == null:
+		for pk in world.pickups.get_children():
+			if pk.id == "axe" and pk.uid > 0 and not pk.taken:
+				ax = pk
+		await wait(0.1)
+	check(ax != null and ax.wear == 7 and ax.lifetime > 3000.0, "the host's worn axe arrives with its wear and its long lifetime (2.19)")
+	if ax != null:
+		world.player.global_position = ax.global_position + Vector3(1.0, 0.3, 0)
+		ax.age = 1.0
+		s.tools["axe"] = false
+		world.collect_pickup(ax)
+		t0 = Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 6000 and not s.has_tool("axe"):
+			await wait(0.05)
+		check(s.has_tool("axe") and int(s.wear.get("axe", -1)) == 7, "picking it up carries on its wear (2.19)")
+	await say(world, "도끼 주움")

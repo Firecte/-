@@ -7,6 +7,8 @@ extends Node3D
 ##   멀리 벗어나면 모두 날아가 버린다.
 ##   독수리는 높은 하늘을 맴돌다 아래에 사람이 보이면 내리꽂아 발톱으로 할퀴고 다시 솟아오른다.
 ##   지붕 있는 곳(오두막·지은 집) 안에서는 덤비지 않는다. 손에 든 것으로 가까이 온 새를 칠 수도 있다.
+## 2.19: 까마귀 떼는 사람이 없는 밭에 내려앉아 작물을 쪼아 먹는다(builder._bird_raids가 부른다).
+##   다가가거나 허수아비가 서면 날아간다.
 
 const KINDS := {
 	"crow": {"name": "까마귀", "loot": {"meat": 1, "feather": 2}, "sense": 9.0, "radius": 0.32},
@@ -37,6 +39,12 @@ var lake := {}
 var calm := 0.0
 var harass_t := 0.0
 var wander_t := 30.0
+## 2.19 밭을 쪼아 먹으러 온 떼: 그 밭(farm_plot), 내려앉아 쫀 시간, 밭을 노리고 새로 날아온 떼인가(떠나면 사라진다)
+var raid_plot: Node = null
+var raid_t := 0.0
+var visitor := false
+## 내려앉아 이만큼 쪼면 작물을 먹는다(초)
+const RAID_PECK := 6.0
 
 
 func setup(world_node: Node, kind_name: String, at: Vector3, count: int, seed_value: int) -> void:
@@ -156,6 +164,8 @@ func alive_count() -> int:
 func take_off(from: Vector3) -> void:
 	if kind == "eagle":
 		return
+	raid_plot = null
+	raid_t = 0.0
 	if mode == "harass":
 		_end_harass(from)
 		return
@@ -173,6 +183,30 @@ func take_off(from: Vector3) -> void:
 	mode = "fly"
 	fly_t = 0.0
 	world.sound.play_at(world, center, "wings_" + kind, 2.0, 45.0)
+
+
+## 2.19: 밭으로 날아가 내려앉는다
+func start_raid(plot: Node) -> void:
+	raid_plot = plot
+	raid_t = 0.0
+	var p: Vector3 = plot.global_position
+	target = Vector3(p.x, world.terrain.height_at(p.x, p.z), p.z)
+	if mode != "fly":
+		mode = "fly"
+		fly_t = 0.0
+		world.sound.play_at(world, center, "wings_crow", 0.0, 45.0)
+
+
+## 2.19: 밭에서 쫓겨난다(사람이 오거나 허수아비가 섰다). 날고 있었으면 다른 곳으로 방향을 바꾼다.
+func end_raid(from: Vector3) -> void:
+	if mode == "fly":
+		raid_plot = null
+		raid_t = 0.0
+		var away := target - from
+		away.y = 0
+		_plan_crows(away.normalized() if away.length() > 0.1 else Vector3(1, 0, 0))
+	else:
+		take_off(from)
 
 
 ## 까치: 둥지 둘레로 온 사람에게 날아올라 머리 위를 돌며 번갈아 내리꽂는다.
@@ -290,11 +324,35 @@ func _process(delta: float) -> void:
 			mode = "rest"
 			center = target
 			calm = 2.0
+			if raid_plot != null and is_instance_valid(raid_plot) and world.builds != null:
+				world.builds.crows_landed(raid_plot)
 			if kind == "duck" and center.distance_to(player) < 55.0:
 				for b in birds:
 					if b.alive:
 						Fx.burst(world, b.goal, "splash")
+	if kind == "crow":
+		_raid(delta, player)
 	if alive_count() == 0 and _all_fallen():
+		queue_free()
+
+
+## 2.19: 밭에 내려앉은 떼는 잠시 쪼다 작물을 먹고 날아간다. 밭을 노리고 온 떼는 떠난 뒤 멀어지면 사라진다.
+func _raid(delta: float, player: Vector3) -> void:
+	if raid_plot != null:
+		if not is_instance_valid(raid_plot) or not raid_plot.is_inside_tree():
+			raid_plot = null
+			return
+		var rp: Vector3 = raid_plot.global_position
+		if mode == "rest" and Vector2(center.x - rp.x, center.z - rp.z).length() < 2.0:
+			raid_t += delta
+			if raid_t >= RAID_PECK:
+				var plot := raid_plot
+				raid_plot = null
+				if world.builds != null:
+					world.builds.bird_peck(plot)
+				var a := rng.randf() * TAU
+				take_off(center + Vector3(cos(a), 0, sin(a)))
+	elif visitor and mode == "rest" and center.distance_to(player) > 60.0:
 		queue_free()
 
 
@@ -302,7 +360,7 @@ func _rest(b: Dictionary, delta: float) -> void:
 	var ground: float = TerrainField.WATER_Y if kind == "duck" else world.terrain.height_at(b.pos.x, b.pos.z)
 	b.peck = maxf(0.0, b.peck - delta)
 	b.hop = maxf(0.0, b.hop - delta)
-	if rng.randf() < delta * 0.5:
+	if rng.randf() < delta * (2.2 if raid_plot != null else 0.5):
 		if kind != "duck" and rng.randf() < 0.6:
 			b.peck = 0.5
 		else:
@@ -313,7 +371,7 @@ func _rest(b: Dictionary, delta: float) -> void:
 		step = Vector3(-sin(b.yaw), 0, -cos(b.yaw)) * (0.9 if kind != "duck" else 0.5) * delta
 	var to_center: Vector3 = center - b.pos
 	to_center.y = 0
-	if to_center.length() > 3.5:
+	if to_center.length() > (1.1 if raid_plot != null else 3.5):
 		step += to_center.normalized() * 0.6 * delta
 		b.yaw = atan2(-to_center.x, -to_center.z)
 	if kind != "duck" or DuckFlight.open_water(world.terrain, b.pos + step):
@@ -354,7 +412,7 @@ func _fly_duck(b: Dictionary, delta: float) -> void:
 func _fly_crow(b: Dictionary, delta: float) -> void:
 	var terrain: TerrainField = world.terrain
 	var alt: float = 14.0 + b.offset.y
-	var goal: Vector3 = target + b.offset
+	var goal: Vector3 = target + _goal_offset(b)
 	var flat := Vector2(goal.x - b.pos.x, goal.z - b.pos.z)
 	var dist := flat.length()
 	var cruise: float = terrain.height_at(b.pos.x, b.pos.z) + alt
@@ -530,6 +588,11 @@ func melee_target(origin: Vector3, dir: Vector3) -> int:
 	return best
 
 
+## 2.19: 밭에 내려앉을 때는 한데 모여 앉는다
+func _goal_offset(b: Dictionary) -> Vector3:
+	return b.offset * Vector3(0.25, 1.0, 0.25) if raid_plot != null else b.offset
+
+
 func _all_landed() -> bool:
 	for b in birds:
 		if b.alive:
@@ -537,7 +600,7 @@ func _all_landed() -> bool:
 				if b.pos.distance_to(b.goal) > 0.04:
 					return false
 				continue
-			var goal: Vector3 = target + b.offset
+			var goal: Vector3 = target + _goal_offset(b)
 			if fly_t <= 4.0 or Vector2(goal.x - b.pos.x, goal.z - b.pos.z).length() > 1.2:
 				return false
 	return true

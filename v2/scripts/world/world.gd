@@ -567,7 +567,21 @@ func _on_death() -> void:
 		exit_vehicle(true)
 	# 2.18: 가방 물건을 쓰러진 자리에 모두 떨군다
 	if not state.death_drop.is_empty():
-		drop_items(state.death_drop, player.global_position + Vector3(0, 0.8, 0), Vector3.ZERO, true)
+		# 2.19: 도구의 닳음은 떨군 물건에 옮겨 담는다(주운 사람이 이어 쓴다)
+		var wear := {}
+		for id in state.death_drop:
+			var w := Durability.left_or_new(state, str(id))
+			if w >= 0:
+				wear[id] = w
+			state.wear.erase(id)
+		# 2.19: 손이 닿지 않는 깊은 물에서 쓰러지면 가까운 물가에 떨군다
+		var at: Vector3 = player.global_position + Vector3(0, 0.8, 0)
+		if is_deep_water(at):
+			var shore := shore_near(at)
+			if shore.is_finite():
+				at = shore + Vector3(0, 0.8, 0)
+				state.note("물이 깊어 떨군 물건이 가까운 물가로 떠밀려 갔어요")
+		drop_items(state.death_drop, at, Vector3.ZERO, true, wear)
 		state.death_drop = {}
 	sound.play("death", -2.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -873,11 +887,6 @@ func feed_lantern() -> void:
 func plant_torch() -> bool:
 	if state.dead or player.vehicle != null:
 		return false
-	var time := state.torch_time
-	if time <= 0.0:
-		if not state.light_torch():
-			return false
-		time = state.torch_time
 	var fwd: Vector3 = -player.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
@@ -885,6 +894,11 @@ func plant_torch() -> bool:
 	if terrain.is_water(at.x, at.z) and terrain.height_at(at.x, at.z) < TerrainField.WATER_Y:
 		state.note("물에는 횃불을 꽂을 수 없어요")
 		return false
+	var time := state.torch_time
+	if time <= 0.0:
+		if not state.light_torch():
+			return false
+		time = state.torch_time
 	at.y = ground_at(at)
 	state.torch_time = 0.0
 	add_torch(at, time)
@@ -1095,12 +1109,16 @@ func exit_vehicle(force: bool = false) -> void:
 # ── 물건과 짐승 ──────────────────────────────────────
 
 ## shared가 참이면 LAN 동료와 함께 보는 물건(호스트가 번호를 붙여 알린다). 거짓이면 내 화면에만 있다.
-func spawn_pickup(id: String, amount: int, at: Vector3, vel: Vector3, shared: bool = true) -> Node3D:
+## 2.19: life(남은 시간, 0이면 기본)와 wear(도구의 남은 쓰임, -1이면 새것)를 함께 실어 동료에게도 같은 값을 알린다.
+func spawn_pickup(id: String, amount: int, at: Vector3, vel: Vector3, shared: bool = true, life: float = 0.0, wear: int = -1) -> Node3D:
 	var p := Node3D.new()
 	p.set_script(load("res://scripts/actors/pickup.gd"))
 	p.world = self
 	p.id = id
 	p.amount = amount
+	if life > 0.0:
+		p.lifetime = life
+	p.wear = Durability.clean_left(id, wear)
 	if shared:
 		p.uid = pickup_uid
 		pickup_uid += 1
@@ -1111,6 +1129,7 @@ func spawn_pickup(id: String, amount: int, at: Vector3, vel: Vector3, shared: bo
 	p.resting = vel == Vector3.ZERO
 	pickups.add_child(p)
 	p.global_position = at
+	p.room = cabin_at(at)
 	if shared and net != null:
 		net.on_pickup_spawned(p)
 	return p
@@ -1143,14 +1162,15 @@ func spawn_drops(at: Vector3, items: Dictionary, spread: float, mode: String = "
 const DROP_MAX := 999
 
 
-func drop_items(items: Dictionary, at: Vector3, toss: Vector3 = Vector3.ZERO, death := false) -> void:
+## wear: 도구별 남은 쓰임(2.19). 바닥 물건에 옮겨 담아 다시 줍는 사람이 그대로 이어 쓴다.
+func drop_items(items: Dictionary, at: Vector3, toss: Vector3 = Vector3.ZERO, death := false, wear: Dictionary = {}) -> void:
 	var clean := Net.clean_items(items, DROP_MAX)
 	if clean.is_empty():
 		return
 	if net != null and net.is_client():
-		net.event("bag_drop", {"at": [at.x, at.y, at.z], "items": clean, "toss": [toss.x, toss.y, toss.z], "death": death})
+		net.event("bag_drop", {"at": [at.x, at.y, at.z], "items": clean, "toss": [toss.x, toss.y, toss.z], "death": death, "wear": wear})
 		return
-	spawn_stacks(clean, at, toss, death)
+	spawn_stacks(clean, at, toss, death, wear)
 
 
 ## 2.18 가방 창에서 골라 떨구기: 앞으로 살짝 던져 놓는다(동료와 물건을 주고받을 때)
@@ -1159,6 +1179,13 @@ func drop_from_bag(id: String, amount: int) -> int:
 	var n := (1 if state.has_tool(id) else 0) if tool else mini(amount, state.count(id))
 	if n <= 0 or state.dead:
 		return 0
+	# 2.19: 도구는 닳은 만큼 바닥 물건에 옮겨 담는다(돌창은 모두 떨굴 때만 든 자루의 닳음을 함께)
+	var wear := {}
+	if Durability.tracked(id) and (tool or n >= state.count(id)):
+		var w := Durability.left_or_new(state, id)
+		if w >= 0:
+			wear[id] = w
+		state.wear.erase(id)
 	if tool:
 		state.tools[id] = false
 		player.sync_hotbar()
@@ -1167,7 +1194,11 @@ func drop_from_bag(id: String, amount: int) -> int:
 	var fwd: Vector3 = -player.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
-	drop_items({id: n}, player.global_position + fwd * 0.8 + Vector3(0, 1.1, 0), fwd * 2.0)
+	# 2.19: 집 안에서는 발 앞에 살짝 내려놓는다(벽 너머로 던지지 않게)
+	if cabin_at(player.global_position + Vector3(0, 0.5, 0)) != null:
+		drop_items({id: n}, player.global_position + fwd * 0.35 + Vector3(0, 0.7, 0), fwd * 0.6, false, wear)
+	else:
+		drop_items({id: n}, player.global_position + fwd * 0.8 + Vector3(0, 1.1, 0), fwd * 2.0, false, wear)
 	builds._after_bag_change(id)
 	sound.play("pickup", -10.0, 0.1)
 	if tool:
@@ -1178,19 +1209,23 @@ func drop_from_bag(id: String, amount: int) -> int:
 
 
 ## 방장·혼자: 무더기로 놓는다. toss가 없으면 둘레로 흩어진다.
-func spawn_stacks(items: Dictionary, at: Vector3, toss: Vector3, death: bool) -> void:
+## 2.19: 쓰러져 떨군 물건은 1시간 남는다. 남은 시간과 도구 닳음은 spawn_pickup에서 동료에게도 같이 알린다.
+const DEATH_DROP_LIFE := 3600.0
+
+
+func spawn_stacks(items: Dictionary, at: Vector3, toss: Vector3, death: bool, wear: Dictionary = {}) -> void:
 	var i := 0
 	var n_kinds := maxi(1, items.size())
 	for id in items:
 		var n: int = items[id]
+		var w := Durability.clean_left(str(id), wear.get(id, -1))
 		while n > 0:
 			var take := mini(n, 99)
 			n -= take
 			var a := float(i) / float(n_kinds) * TAU + 0.3
 			var v := toss + Vector3(cos(a), 0, sin(a)) * (1.6 if toss == Vector3.ZERO else 0.4) + Vector3(0, 2.6, 0)
-			var p := spawn_pickup(id, take, at, v, true)
-			if death:
-				p.lifetime = 3600.0
+			spawn_pickup(id, take, at, v, true, DEATH_DROP_LIFE if death else 0.0, w)
+			w = -1
 			i += 1
 
 
@@ -1198,12 +1233,22 @@ func collect_pickup(p: Node) -> void:
 	if not p.can_take():
 		return
 	var id: String = p.id
+	var at: Vector3 = p.global_position
+	# 2.19: 이미 가진 도구는 바닥 것이 더 많이 남았을 때만 바꿔 쥔다(쓰던 것은 그 자리에 둔다). 아니면 그대로 둔다.
+	var swap := false
+	if Items.TOOLS.has(id) and state.has_tool(id):
+		if not Durability.better(state, id, p.wear):
+			state.note("이미 %s 있어요 · 가방 창에서 내 것을 떨구면 바꿔 쥘 수 있어요" % Korean.josa(Items.label(id), "이"))
+			return
+		swap = true
 	_pickup_sound(id)
 	# 2.17: 참가자가 함께 보는 물건을 주우면 방장이 먼저 확인한다(둘이 같이 주워 두 배가 되지 않게)
 	if net != null and net.is_client() and p.uid > 0:
 		net.request("pickup_req", {"u": p.uid}, func(ok: bool, d: Dictionary) -> void:
 			if ok:
 				var got2 := Net.clean_items(d.get("got", {}))
+				for k in got2:
+					_take_with_wear(str(k), Durability.clean_left(str(k), d.get("w", -1)), at, swap and k == id)
 				state.grant(got2)
 				hud.toast(got2)
 				for k in got2:
@@ -1213,12 +1258,28 @@ func collect_pickup(p: Node) -> void:
 		p.fly_to(player.camera.global_position - Vector3(0, 0.4, 0))
 		return
 	var got := {id: p.amount}
+	_take_with_wear(id, p.wear, at, swap)
 	state.grant(got)
 	hud.toast(got)
 	if net != null:
 		net.on_pickup_taken(p)
 	p.fly_to(player.camera.global_position - Vector3(0, 0.4, 0))
 	tutorial_event("pickup_" + id)
+
+
+## 2.19: 주운 도구의 닳음을 이어받는다. swap이면 쓰던 같은 도구를 닳은 그대로 그 자리에 내려놓는다.
+## 돌창은 가진 것이 없을 때만 바닥 자루의 닳음을 받는다(가진 것이 있으면 든 자루가 그대로).
+func _take_with_wear(id: String, left_n: int, at: Vector3, swap: bool) -> void:
+	if not Durability.tracked(id):
+		return
+	if swap:
+		var mine := Durability.left_or_new(state, id)
+		state.tools[id] = false
+		drop_items({id: 1}, at + Vector3(0, 0.4, 0), Vector3.ZERO, false, {id: mine} if mine >= 0 else {})
+		state.note("더 튼튼한 %s 바꿔 쥐었어요 · 쓰던 것은 그 자리에 두었어요" % Korean.josa(Items.label(id), "로"))
+	elif not Items.TOOLS.has(id) and state.count(id) > 0:
+		return
+	Durability.take(state, id, left_n)
 
 
 func _pickup_sound(id: String) -> void:
@@ -1337,7 +1398,6 @@ func indoors() -> bool:
 	return weather != null and weather.indoors
 
 
-## p가 들어 있는 오두막·집(지붕까지 올린 것). 없으면 null.
 ## 2.18: 발 디딜 높이. 지은 집·오두막의 바닥 위면 바닥 높이, 아니면 땅 높이(집 안에 놓은 모닥불·횃불이 바닥에 묻히지 않게).
 func ground_at(p: Vector3) -> float:
 	var y: float = terrain.height_at(p.x, p.z)
@@ -1352,12 +1412,66 @@ func ground_at(p: Vector3) -> float:
 	return y
 
 
+## p가 들어 있는 오두막·집(지붕까지 올린 것). 없으면 null.
 func cabin_at(p: Vector3) -> Node:
 	for c in get_tree().get_nodes_in_group("cabin"):
 		var d: Vector3 = c.global_position - p
 		if d.x * d.x + d.z * d.z < 16.0 and c.contains(p):
 			return c
 	return null
+
+
+## 2.19: 손이 바닥에 닿지 않는 깊은 물인가(떨군 물건을 다시 주울 수 없는 곳). pickup.gd의 DEEP과 같은 값.
+const DEEP_WATER := 2.4
+
+
+func is_deep_water(p: Vector3) -> bool:
+	return terrain.height_at(p.x, p.z) < TerrainField.WATER_Y - DEEP_WATER
+
+
+## 2.19: p에서 가장 가까운 마른 물가(물에서 1m 더 들어간 땅). 없으면 INF.
+## 같은 곳을 여러 물건이 연달아 물으므로 마지막 답을 잠깐 기억한다.
+var _shore_cache := {"from": Vector3.INF, "to": Vector3.INF}
+
+
+func shore_near(p: Vector3, max_r: float = 120.0) -> Vector3:
+	var last: Vector3 = _shore_cache.from
+	if last.is_finite() and Vector2(last.x - p.x, last.z - p.z).length() < 3.0:
+		return _shore_cache.to
+	var found := Vector3.INF
+	var r := 2.0
+	while r <= max_r and not found.is_finite():
+		var steps := clampi(int(r * 1.2), 12, 72)
+		var best := INF
+		for k in steps:
+			var a := float(k) / steps * TAU
+			var dir := Vector3(cos(a), 0, sin(a))
+			var q := p + dir * r
+			if not terrain.inside(q.x, q.z, 10.0) or terrain.height_at(q.x, q.z) < TerrainField.WATER_Y + 0.05:
+				continue
+			var q2 := p + dir * (r + 1.0)
+			if terrain.height_at(q2.x, q2.z) < TerrainField.WATER_Y + 0.05:
+				continue
+			# 흩어져 굴러도 물에 다시 빠지지 않게 되도록 3m 더 뭍으로
+			var q3 := p + dir * (r + 3.5)
+			if terrain.height_at(q3.x, q3.z) >= TerrainField.WATER_Y + 0.2:
+				q2 = q3
+			# 같은 고리 안에서는 아무 데나(먼저 찾은 쪽)
+			if best == INF:
+				best = r
+				found = Vector3(q2.x, ground_at(q2), q2.z)
+		r += 1.5
+	_shore_cache = {"from": p, "to": found}
+	return found
+
+
+## 2.19: 밤 짐승이 벽을 세운 집·오두막 안으로 들어오지 못하게, 벽 안쪽에 든 위치를 가장 가까운 벽 바깥으로 민다.
+func keep_out_of_cabins(p: Vector3, margin: float = 0.45) -> Vector3:
+	for c in get_tree().get_nodes_in_group("cabin"):
+		var d: Vector3 = c.global_position - p
+		if d.x * d.x + d.z * d.z < 30.0:
+			p = c.push_out(p, margin)
+	return p
 
 
 func open_build() -> void:

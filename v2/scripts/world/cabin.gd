@@ -130,6 +130,52 @@ func contains(p: Vector3) -> bool:
 	return within and l.y > base_y - 0.6 and l.y < ceiling
 
 
+## 2.19: 벽(2단계)을 세운 뒤에는 p가 벽 바깥 margin만큼 떨어지도록 밀어낸 위치(높이는 그대로). 밖이면 p 그대로.
+func push_out(p: Vector3, margin: float) -> Vector3:
+	if stage < 2 or not is_inside_tree():
+		return p
+	var l := global_transform.affine_inverse() * p
+	var r := HALF + margin
+	if style == "desert":
+		var flat := Vector2(l.x, l.z)
+		if flat.length() >= r:
+			return p
+		var dir := flat.normalized() if flat.length() > 0.01 else Vector2(0, -1)
+		l.x = dir.x * r
+		l.z = dir.y * r
+	else:
+		if absf(l.x) >= r or absf(l.z) >= r:
+			return p
+		if absf(l.x) > absf(l.z):
+			l.x = r if l.x >= 0.0 else -r
+		else:
+			l.z = r if l.z >= 0.0 else -r
+	var out := global_transform * l
+	out.y = p.y
+	return out
+
+
+## 2.19: p를 벽 안쪽(margin만큼 떨어져)으로 끌어들인다. 집 안에서 떨군 물건이 벽을 뚫고 나가지 않게.
+func keep_inside(p: Vector3, margin: float) -> Vector3:
+	if not is_inside_tree():
+		return p
+	var l := global_transform.affine_inverse() * p
+	var lim := maxf(0.2, INNER - margin)
+	if style == "desert":
+		var flat := Vector2(l.x, l.z)
+		if flat.length() <= lim:
+			return p
+		flat = flat.normalized() * lim
+		l.x = flat.x
+		l.z = flat.y
+	else:
+		if absf(l.x) <= lim and absf(l.z) <= lim:
+			return p
+		l.x = clampf(l.x, -lim, lim)
+		l.z = clampf(l.z, -lim, lim)
+	return global_transform * l
+
+
 func door_closed() -> bool:
 	return door != null and not door.open
 

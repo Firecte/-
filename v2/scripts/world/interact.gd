@@ -130,6 +130,12 @@ func primary() -> void:
 			_fire()
 			return
 		"torch":
+			# 2.19: 휠로 꺼낸 꺼진 횃불은 좌클릭으로 불을 붙인다
+			if world.state.torch_time <= 0.0:
+				player.cooldown = 0.3
+				player.torch_wanted = true
+				world.light_torch()
+				return
 			_torch_swing()
 			return
 	refresh()
@@ -190,7 +196,8 @@ func _swing_empty() -> void:
 func _tree(i: int) -> void:
 	var player: Node = world.player
 	var forest: Node = world.forest
-	if player.held_auto_axe():
+	# 2.19: 맨손이면 곁가지부터 꺾는다(도끼가 있어도). 다 꺾었거나 도끼를 들었으면 벤다.
+	if forest.will_chop(i):
 		# 2.18: 크게 들어 올렸다 내려친다. 도끼가 닿는 순간에 소리·나무 조각·베기가 일어난다.
 		player.cooldown = CHOP_TIME * Characters.tool_cooldown(world.state.character)
 		if player.hand_like():

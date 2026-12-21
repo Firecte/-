@@ -5,6 +5,7 @@ extends Node3D
 ## 홀림불(wisp): 푸른 도깨비불. 빛을 좋아해 등불 곁으로 둥실 떠와 불씨를 빨아 간다.
 ##   한 번만 맞아도 터지지만 이리저리 피해 다닌다. 모닥불 불길은 싫어한다.
 ## 노드 위치는 땅 높이(맞히기 판정이 서리귀와 같게), 몸은 그 위에 그린다.
+## 2.19: 벽을 세운 집 안으로는 들어오지 못하고, 플레이어가 집 안에 있으면 물거나 불씨를 빨지 못한다.
 
 const WOLF_SPEED := 4.6
 const WOLF_DASH := 12.0
@@ -285,9 +286,11 @@ func _process(delta: float) -> void:
 	else:
 		p = wisp_step(p, player, Vector3(sin(t * 1.3 + orbit), 0, cos(t * 0.9)), world.fire_sources(), delta)
 		var dist := Vector2(player.x - p.x, player.z - p.z).length()
-		if dist < WISP_REACH and fade > 0.6 and not world.state.dead and not world.state.ember_out():
+		if dist < WISP_REACH and fade > 0.6 and not world.state.dead and not world.state.ember_out() and not world.indoors():
 			draining = true
 			world.state.ember = maxf(0.0, world.state.ember - WISP_DRAIN * delta)
+	# 2.19: 벽을 세운 집 안으로는 들어오지 못한다(문을 닫았든 열었든 벽 바깥을 맴돈다)
+	p = world.keep_out_of_cabins(p)
 	p.y = world.terrain.height_at(p.x, p.z)
 	var moved := Vector2(p.x - global_position.x, p.z - global_position.z)
 	global_position = p
@@ -319,7 +322,12 @@ func _wolf(delta: float, player: Vector3, p: Vector3) -> Vector3:
 	if dash_t > 0.0:
 		dash_t -= delta
 		p += dash_dir * WOLF_DASH * delta
-		if dist < 1.4:
+		if world.indoors():
+			# 2.19: 집 안으로 뛰어들다 벽에 막힌다
+			dash_t = 0.0
+			recoil_dir = -dash_dir
+			recoil_t = 0.5
+		elif dist < 1.4:
 			dash_t = 0.0
 			world.player_struck(p, WOLF_BITE, "어스름이리에게 물렸습니다", 0.7)
 			world.sound.play_at(world, p + Vector3(0, 0.8, 0), "badger_bite", 0.0, 30.0)
@@ -331,7 +339,7 @@ func _wolf(delta: float, player: Vector3, p: Vector3) -> Vector3:
 		hold += 2.5
 	p = wolf_step(p, player, hold, orbit, world.fire_sources(), delta)
 	dash_cd -= delta
-	if dash_cd <= 0.0 and fade > 0.8 and not s.dead and not s.near_fire and dist < hold + 5.0 and not _pack_dashing():
+	if dash_cd <= 0.0 and fade > 0.8 and not s.dead and not s.near_fire and not world.indoors() and dist < hold + 5.0 and not _pack_dashing():
 		dash_t = 0.6
 		dash_cd = rng.randf_range(4.5, 8.0)
 		dash_dir = to.normalized() if dist > 0.01 else Vector3.FORWARD

@@ -108,8 +108,13 @@ static func should_send(mode: String, held: bool, lvl: float, hang: float, delta
 	return [held, 0.0]
 
 
-## 2.18: 마이크를 실제로 열어 둘지. 끄기면 안 열고, 누르고 말하기는 누르는 동안과 뗀 뒤 잠깐(tail초)만 연다.
-static func mic_wanted(mode: String, held: bool, since_release: float, tail: float = 0.4) -> bool:
+## 2.19: 누르고 말하기에서 마지막으로 뗀 뒤 마이크 장치를 열어 두는 시간(초).
+## 누를 때마다 장치를 새로 열면 여는 동안의 첫마디가 잘린다. 대화가 오가는 동안은 열어 두고(보내지는 않음) 조용해지면 닫는다.
+const PTT_WARM := 90.0
+
+
+## 2.18: 마이크를 실제로 열어 둘지. 끄기면 안 열고, 누르고 말하기는 처음 누를 때 열어 뗀 뒤 tail초까지 열어 둔다.
+static func mic_wanted(mode: String, held: bool, since_release: float, tail: float = PTT_WARM) -> bool:
 	match mode:
 		"off":
 			return false

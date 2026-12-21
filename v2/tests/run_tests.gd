@@ -46,6 +46,7 @@ func _initialize() -> void:
 	nickname_rules()
 	rules_2_17()
 	rules_2_18()
+	rules_2_19()
 	fishing_rules()
 	rhythm_rules()
 	kiln_rules()
@@ -60,6 +61,9 @@ func _initialize() -> void:
 	elif OS.get_cmdline_user_args().has("218"):
 		await scene_2_18()
 		await create_timer(0.15).timeout
+	elif OS.get_cmdline_user_args().has("219"):
+		await scene_2_19()
+		await create_timer(0.15).timeout
 	elif not OS.get_cmdline_user_args().has("core"):
 		await smoke_scene()
 		await desert_scene()
@@ -69,6 +73,7 @@ func _initialize() -> void:
 		await scene_2_16()
 		await scene_2_17()
 		await scene_2_18()
+		await scene_2_19()
 		# 마지막 월드를 지운 뒤 오디오 스레드가 반복 재생 중인 소리를 놓도록 기다린다.
 		await create_timer(0.15).timeout
 	_clean_files()
@@ -1691,7 +1696,9 @@ func rules_2_18() -> void:
 	check(Durability.clean({"axe": 999, "nope": 3, "knife": 5}) == {"knife": 5}, "saved wear is cleaned")
 	# 2.18 버그 7: 마이크 끄기
 	check(VoiceRules.next_mode("ptt") == "open" and VoiceRules.next_mode("open") == "off" and VoiceRules.next_mode("off") == "ptt", "N cycles push-to-talk, open mic and off")
-	check(not VoiceRules.mic_wanted("off", true, 0.0) and not VoiceRules.mic_wanted("ptt", false, 5.0) and VoiceRules.mic_wanted("ptt", true, 0.0) and VoiceRules.mic_wanted("open", false, 9.0), "the mic is only opened when it is wanted")
+	check(not VoiceRules.mic_wanted("off", true, 0.0) and not VoiceRules.mic_wanted("ptt", false, VoiceRules.PTT_WARM + 1.0) and VoiceRules.mic_wanted("ptt", true, 0.0) and VoiceRules.mic_wanted("open", false, 9.0), "the mic is only opened when it is wanted")
+	# 2.19: 누르고 말하기는 뗀 뒤에도 잠시 열어 두어 다음 첫마디가 잘리지 않는다(처음 누르기 전에는 열지 않는다)
+	check(VoiceRules.mic_wanted("ptt", false, 5.0) and not VoiceRules.mic_wanted("ptt", false, 1.0e9), "push-to-talk keeps the mic warm between turns but not before the first press")
 	# 2.18: 목소리가 점점 늦어지지 않게(받는 쪽은 조용한 틈에 따라잡고, 마이크는 쌓인 옛 소리를 버림)
 	check(VoiceRules.keep_packet(0.1, 0.0) and VoiceRules.keep_packet(0.25, 0.2), "a short voice queue keeps every packet, a longer one still keeps speech")
 	check(not VoiceRules.keep_packet(0.25, 0.005) and not VoiceRules.keep_packet(VoiceRules.MAX_QUEUE + 0.01, 0.3), "a late voice queue drops quiet packets, and anything past the limit")
@@ -2155,3 +2162,314 @@ func voice_rules() -> void:
 	Settings.voice_muted = {}
 	check(InputMap.has_action("voice") and Controls.current_code("voice") == "key:86" and Controls.current_code("mic_toggle") == "key:78", "push to talk is V, always-on mic toggles with N")
 	check(bool(ProjectSettings.get_setting("audio/driver/enable_input", false)), "microphone input is enabled in the project")
+
+
+## 2.19 규칙: 도구 닳음 옮겨 담기, 도구 칸과 미니맵, 허수아비
+func rules_2_19() -> void:
+	var s := fresh()
+	s.tools["axe"] = true
+	check(Durability.left_or_new(s, "axe") == -1, "a new axe hands on as new")
+	s.wear["axe"] = 30
+	check(Durability.left_or_new(s, "axe") == 30, "a worn axe hands on its uses left")
+	check(Durability.clean_left("axe", 999.0) == -1 and Durability.clean_left("axe", 12.0) == 12 and Durability.clean_left("rock", 5) == -1 and Durability.clean_left("axe", "x") == -1, "wear from a save or a mate is cleaned")
+	check(Durability.better(s, "axe", -1) and not Durability.better(s, "axe", 10) and not Durability.better(s, "axe", 30), "only a less worn axe on the ground is worth swapping for")
+	Durability.take(s, "axe", 9)
+	check(int(s.wear.get("axe", 0)) == 9, "picking up a worn axe carries on its wear")
+	Durability.take(s, "axe", -1)
+	check(not s.wear.has("axe"), "picking up a new one is new")
+	var hud_script: GDScript = load("res://scripts/ui/hud.gd")
+	var view := Vector2(1280, 720) / 1.25
+	var mini_left: float = view.x - float(hud_script.MINI_SIZE) - 18.0
+	var ok := true
+	for n in range(1, Hotbar.ORDER.size() + 1):
+		var lay: Dictionary = hud_script.hotbar_layout(view, n, true)
+		if float(lay.x0) + float(lay.w) > mini_left - 4.0 or float(lay.x0) < 0.0:
+			ok = false
+	check(ok, "at 125%% text the hotbar never runs under the minimap (up to %d slots)" % Hotbar.ORDER.size())
+	var lay2: Dictionary = hud_script.hotbar_layout(Vector2(1280, 720), 4, true)
+	check(is_equal_approx(float(lay2.slot), 50.0) and absf(float(lay2.x0) + float(lay2.w) * 0.5 - 640.0) < 0.5, "a short hotbar stays centred at full size")
+	check(Building.attaches("scarecrow") == "plot" and Building.place_cost("scarecrow").has("fiber"), "a scarecrow stands by a field")
+	check(Building.why_not_kind(s, "scarecrow", 0, 0).contains("밭"), "a scarecrow needs a field first")
+
+
+## 2.19 장면: 집 안과 밤 짐승, 꽂은 횃불과 비, 집 안 떨구기, 휠과 횃불, 맨손 곁가지, 그루터기, 반짝이는 물건,
+## 깊은 물, 닳음 건네기, 까마귀와 허수아비, 2.17 저장의 채집물
+func scene_2_19() -> void:
+	var world: Node = await make_world("new", 5151)
+	await frames(5)
+	world.menu.hide_all()
+	world.start_game(false)
+	await frames(5)
+	var s: SurvivalState = world.state
+	var pl: Node = world.player
+	# 밤 짐승은 집 안으로 들어오지 못하고, 집 안에서는 물거나 불씨를 빨지 못한다
+	var spot := Vector3.INF
+	for r in range(30, 200, 7):
+		for a in 16:
+			var p := Vector3(cos(a * TAU / 16) * r, 0, sin(a * TAU / 16) * r)
+			p.y = world.terrain.height_at(p.x, p.z)
+			if world.builds.site_problem("house", p, 0.0) == "":
+				spot = p
+				break
+		if spot != Vector3.INF:
+			break
+	var h: Node = world.builds.place("house", spot, 0.0)
+	world.builds.set_stage(h, Cabin.STAGES)
+	if h.door != null and h.door.open:
+		h.door.set_open(false, true)
+	var inside: Vector3 = h.slot(Vector3(0, 0, 0.3)) + Vector3(0, 0.4, 0)
+	pl.global_position = inside
+	s.clock = SurvivalState.DAY_SECONDS + 30.0
+	await physics_frame
+	await physics_frame
+	await frames(2)
+	check(world.indoors(), "standing inside the finished house")
+	world.spawner.spawn_wraith("wolf", inside + Vector3(6, 0, 0))
+	world.spawner.spawn_wraith("wolf", inside + Vector3(6, 0, 2))
+	world.spawner.spawn_wraith("wisp", inside + Vector3(-5, 0, 0))
+	world.spawner.spawn_wraith("frost", inside + Vector3(0, 0, -6))
+	await frames(2)
+	var hp0: float = s.life
+	var e0: float = s.ember
+	for i in 200:
+		pl.global_position = inside
+		for w in world.wraiths.get_children():
+			if is_instance_valid(w) and not w.is_queued_for_deletion():
+				w._process(0.1)
+	check(s.life == hp0 and s.ember == e0, "night creatures cannot bite or drain you inside a house (2.19)")
+	var in_house := 0
+	for w in world.wraiths.get_children():
+		var l: Vector3 = h.global_transform.affine_inverse() * w.global_position
+		if absf(l.x) < Cabin.HALF and absf(l.z) < Cabin.HALF:
+			in_house += 1
+	check(in_house == 0, "and they stay outside the walls")
+	for w in world.wraiths.get_children():
+		w.queue_free()
+	s.clock = SurvivalState.START_CLOCK
+	await frames(2)
+	# 지붕 아래 꽂은 횃불은 비에 빨리 타지 않는다
+	var roofed: Node = world.add_torch(inside + Vector3(0.6, -0.4, 0.6), 100.0)
+	var open_air: Node = world.add_torch(spot + Vector3(9, 0, 9), 100.0)
+	world.weather.rain = 1.0
+	roofed._process(1.0)
+	open_air._process(1.0)
+	check(roofed.time_left > 98.9 and open_air.time_left < 98.5, "a torch planted under a roof does not burn faster in the rain (%.1f, %.1f)" % [roofed.time_left, open_air.time_left])
+	world.weather.rain = 0.0
+	roofed.queue_free()
+	open_air.queue_free()
+	# 집 안 벽 앞에서 떨군 물건은 벽 밖으로 나가지 않는다
+	for p in world.pickups.get_children():
+		p.free()
+	var near_wall: Vector3 = h.global_transform * Vector3(Cabin.HALF - 0.7, h.floor_y + 0.1, 0.0)
+	pl.global_position = near_wall
+	pl.rotation.y = h.rotation.y - PI * 0.5
+	s.add("rock", 5)
+	s.add("berry", 5)
+	world.drop_from_bag("rock", 99)
+	world.drop_from_bag("berry", 99)
+	for i in 120:
+		for p in world.pickups.get_children():
+			p._process(1.0 / 60.0)
+	var outside := 0
+	for p in world.pickups.get_children():
+		var l2: Vector3 = h.global_transform.affine_inverse() * p.global_position
+		if absf(l2.x) > Cabin.INNER or absf(l2.z) > Cabin.INNER:
+			outside += 1
+	check(world.pickups.get_child_count() == 2 and outside == 0, "things dropped by a wall inside a house stay inside (2.19)")
+	# 떨어진 물건은 테두리가 반짝인다
+	var mi: MeshInstance3D = null
+	for c in world.pickups.get_child(0).get_children():
+		if c is MeshInstance3D:
+			mi = c
+	check(mi != null and mi.material_overlay != null and (mi.material_overlay as ShaderMaterial).shader.resource_path.ends_with("pickup_outline.gdshader"), "dropped things glow round the edge")
+	for p in world.pickups.get_children():
+		p.free()
+	# 휠로 횃불 칸을 지나기만 해서는 불이 붙지 않는다
+	pl.global_position = spot + Vector3(12, 1, 12)
+	s.torch_time = 0.0
+	s.add("torch", 3)
+	pl.select("hand")
+	pl.sync_hotbar()
+	var torches: int = s.count("torch")
+	for k in s.hotbar.size() + 1:
+		pl.cycle(1)
+		pl._update_lantern(s, 0.05)
+	check(s.count("torch") == torches and s.torch_time <= 0.0, "turning the wheel past the torch does not light one (2.19)")
+	pl.select("hand")
+	pl.cycle(0)
+	while pl.held != "torch":
+		pl.cycle(1)
+	world.interact.primary()
+	check(s.count("torch") == torches - 1 and s.torch_time > 0.0, "a click lights the torch taken out with the wheel")
+	pl.select("hand")
+	s.torch_time = 0.0
+	# 도끼가 있어도 맨손이면 곁가지부터 꺾고, 도끼를 들면 벤다
+	var forest: Node = world.forest
+	var ti := _twig_tree(world, 2)
+	check(ti >= 0, "a tree with two branches")
+	s.tools["axe"] = true
+	pl.sync_hotbar()
+	pl.select("hand")
+	var b0 := s.count("branch")
+	pl.cooldown = 0.0
+	world.interact._tree(ti)
+	check(s.count("branch") == b0 + 1 and forest.branches[ti] == 1 and not forest.cutting.has(ti), "with an axe in the bag, bare hands still snap a branch (2.19)")
+	check(forest.actions(ti)[0].contains("꺾기"), "the hint says snap, not chop")
+	pl.select("axe")
+	pl.cooldown = 0.0
+	world.interact._tree(ti)
+	check(forest.cutting.has(ti) and forest.branches[ti] == 1, "holding the axe chops the tree")
+	# 그루터기 윗면은 위를 본다(속이 비어 보이지 않는다)
+	var si := -1
+	for i in forest.tree_count():
+		if forest.standing(i) and not forest.cutting.has(i):
+			si = i
+			break
+	forest._make_stump(si)
+	var arr: Array = (forest.stumps[si].mesh as ArrayMesh).surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var top_up := false
+	var side_out := true
+	for v in verts.size():
+		if verts[v].x == 0.0 and verts[v].z == 0.0:
+			top_up = norms[v].y > 0.9
+		elif verts[v].y < 0.0 and Vector2(norms[v].x, norms[v].z).dot(Vector2(verts[v].x, verts[v].z)) < 0.0:
+			side_out = false
+	check(top_up and side_out, "a stump's cut face and bark face outward (no hollow look)")
+	# 깊은 물에서 쓰러지면 떨군 물건이 물가로
+	var deep := Vector3.ZERO
+	var bd := 0.0
+	for x in range(-480, 480, 8):
+		for z in range(-480, 480, 8):
+			var hh: float = world.terrain.height_at(x, z)
+			if TerrainField.WATER_Y - hh > bd:
+				bd = TerrainField.WATER_Y - hh
+				deep = Vector3(x, hh, z)
+	check(world.is_deep_water(deep), "the deepest lake is deeper than a hand can reach (%.1fm)" % bd)
+	var shore: Vector3 = world.shore_near(deep)
+	check(shore.is_finite() and not world.terrain.is_water(shore.x, shore.z), "the nearest shore is found")
+	pl.global_position = Vector3(deep.x, TerrainField.WATER_Y - 0.6, deep.z)
+	s.add("rock", 4)
+	s.tools["axe"] = true
+	s.wear["axe"] = 33
+	s.die("test")
+	await frames(4)
+	if not s.death_drop.is_empty():
+		world._on_death()
+	for i in 240:
+		for p in world.pickups.get_children():
+			p._process(1.0 / 60.0)
+	var reachable := true
+	var axe_wear := -2
+	var long_life := true
+	for p in world.pickups.get_children():
+		if TerrainField.WATER_Y - world.ground_at(p.global_position) > world.DEEP_WATER:
+			reachable = false
+		if p.id == "axe":
+			axe_wear = p.wear
+		if p.lifetime < 3000.0:
+			long_life = false
+	check(world.pickups.get_child_count() >= 2 and reachable, "falling in deep water leaves your things on the shore (2.19)")
+	check(axe_wear == 33 and not s.wear.has("axe") and long_life, "the dropped axe keeps its wear, and the pile lasts an hour")
+	# 저장했다 불러오면 남은 시간과 닳음이 그대로
+	var snap: Dictionary = SaveGame.snapshot(world)
+	var back: Dictionary = JSON.parse_string(JSON.stringify(snap))
+	SaveGame.apply(world, back)
+	await frames(2)
+	var kept := false
+	for p in world.pickups.get_children():
+		if p.id == "axe" and p.wear == 33 and p.lifetime > 3000.0:
+			kept = true
+	check(kept, "a save keeps a dropped pile's time and a dropped tool's wear (2.19)")
+	world.menu.hide_all()
+	world.respawn()
+	await frames(2)
+	# 이미 가진 도구: 더 튼튼할 때만 바꿔 쥐고, 쓰던 것은 그 자리에
+	for p in world.pickups.get_children():
+		p.free()
+	s.tools["axe"] = true
+	s.wear["axe"] = 20
+	var ax: Node = world.spawn_pickup("axe", 1, pl.global_position + Vector3(0, 1, 0), Vector3.ZERO, true)
+	ax.age = 1.0
+	world.collect_pickup(ax)
+	await frames(2)
+	var left_on_ground := -2
+	for p in world.pickups.get_children():
+		if p != ax and not p.taken and p.id == "axe":
+			left_on_ground = p.wear
+	check(s.has_tool("axe") and not s.wear.has("axe") and left_on_ground == 20, "picking up a new axe swaps it for my worn one, left on the ground (2.19)")
+	var worn: Node = null
+	for p in world.pickups.get_children():
+		if p != ax and not p.taken and p.id == "axe":
+			worn = p
+	worn.age = 1.0
+	world.collect_pickup(worn)
+	check(is_instance_valid(worn) and not worn.taken and not s.wear.has("axe"), "a more worn axe is left alone, not destroyed")
+	s.wear["axe"] = 15
+	world.drop_from_bag("axe", 1)
+	await frames(1)
+	var mine: Node = null
+	for p in world.pickups.get_children():
+		if p != worn and not p.taken and p.id == "axe":
+			mine = p
+	check(mine != null and mine.wear == 15 and not s.wear.has("axe"), "dropping a worn axe puts its wear on the ground")
+	mine.age = 1.0
+	world.collect_pickup(mine)
+	check(s.has_tool("axe") and int(s.wear.get("axe", 0)) == 15, "and picking it back up carries it on")
+	for p in world.pickups.get_children():
+		p.free()
+	# 까마귀가 사람 없는 밭에 내려앉아 쪼아 먹고, 허수아비가 있으면 오지 못한다
+	var plot_at := Vector3.INF
+	for r in range(20, 160, 6):
+		for a in 12:
+			var q := spot + Vector3(cos(a * TAU / 12) * r, 0, sin(a * TAU / 12) * r)
+			q.y = world.terrain.height_at(q.x, q.z)
+			if world.builds.site_problem("plot", q, 0.0) == "":
+				plot_at = q
+				break
+		if plot_at != Vector3.INF:
+			break
+	var plot: Node = world.builds.place("plot", plot_at, 0.0)
+	plot.plant("carrot", s.clock - Farming.grow_seconds("carrot") * 0.6, false)
+	pl.global_position = plot_at + Vector3(40, 2, 0)
+	var g0: float = plot.growth()
+	check(world.builds.send_crows(plot, pl.global_position), "a crow flock is sent to the unwatched field")
+	var crows: Node = world.builds._raider_of(plot)
+	for i in 900:
+		if plot.pecked_at > -1000.0:
+			break
+		crows._process(0.05)
+	check(plot.pecked_at > -1000.0 and plot.growth() < g0 - 0.1, "crows land on the field and peck the crop (2.19)")
+	check(world.builds.send_crows(plot, pl.global_position), "they can be sent again")
+	world.builds.furnish("scarecrow", plot)
+	world.builds._bird_raids()
+	check(world.builds.scared(plot.global_position) and world.builds._raider_of(plot) == null, "a scarecrow sends them off and keeps the field safe")
+	var saved_builds: Array = world.builds.to_save()
+	var has_scarecrow := false
+	for d in saved_builds:
+		if d.get("kind", "") == "plot" and bool(d.get("scarecrow", false)):
+			has_scarecrow = true
+	check(has_scarecrow, "a field's scarecrow is saved")
+	# 2.17 저장의 캔 자리는 지금 배치 번호로 옮긴다(풀 비율이 바뀌어 번호가 밀렸다)
+	var moved := false
+	var key := Vector2i(TerrainField.CHUNKS / 2, TerrainField.CHUNKS / 2)
+	for dx in 6:
+		var k2 := key + Vector2i(dx, 0)
+		var old_list: Array = world.scatter._generate(k2, 1)
+		var new_list: Array = world.scatter._generate(k2, 2)
+		for e in old_list:
+			for e2 in new_list:
+				if e2.n == e.n and e2.type == e.type and e2.gid != e.gid:
+					var remapped: Dictionary = world.scatter.remap_saved({str(e.gid): 3}, 1)
+					moved = remapped.has(str(e2.gid)) and not remapped.has(str(e.gid))
+					break
+			if moved:
+				break
+		if moved:
+			break
+	check(moved, "a 2.17 save's gathered spot moves to its 2.18 number (2.19)")
+	var same := {"123": 2}
+	check(world.scatter.remap_saved(same, 2) == same, "a 2.18 save is left as it is")
+	world.queue_free()
+	await frames(3)

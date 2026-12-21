@@ -79,8 +79,14 @@ func entries(key: Vector2i) -> Array:
 	return chunks[key]
 
 
-func _generate(key: Vector2i) -> Array:
+## 2.19: 채집물 배치판. 1 = 2.1~2.17(풀이 적던 때), 2 = 2.18부터. 저장의 "scatter_layout"과 맞춘다.
+const LAYOUT := 2
+
+
+## layout: 위 배치판(2.17 저장을 옮길 때만 1). 각 항목의 n은 칸 안에서 몇 번째 뽑기인지(자리가 같으면 n도 같다).
+func _generate(key: Vector2i, layout: int = LAYOUT) -> Array:
 	var out := []
+	var high_tuft := 0.54 if layout >= 2 else 0.48
 	var r := RandomNumberGenerator.new()
 	r.seed = hash([seed_value, key.x, key.y, 31])
 	var x0 := key.x * CHUNK - TerrainField.HALF
@@ -125,20 +131,21 @@ func _generate(key: Vector2i) -> Array:
 				type = "sulfur"
 			elif roll < 0.42:
 				type = "pebble"
-			elif roll < 0.54:
+			elif roll < high_tuft:
 				type = "tuft"
 		else:
 			var stick_p := 0.06 + forest * 0.36
 			var bush_p := 0.05 + forest * 0.1
+			var tuft_p := (0.36 - forest * 0.14) if layout >= 2 else (0.26 - forest * 0.18)
 			if roll < stick_p:
 				type = "stick"
 			elif roll < stick_p + bush_p:
 				type = "bush"
 			elif roll < stick_p + bush_p + 0.14:
 				type = "pebble"
-			elif roll < stick_p + bush_p + 0.14 + (0.36 - forest * 0.14):
+			elif roll < stick_p + bush_p + 0.14 + tuft_p:
 				type = "tuft"
-			elif roll < stick_p + bush_p + 0.14 + (0.36 - forest * 0.14) + 0.035:
+			elif roll < stick_p + bush_p + 0.14 + tuft_p + 0.035:
 				type = "boulder"
 		if type == "":
 			continue
@@ -151,7 +158,41 @@ func _generate(key: Vector2i) -> Array:
 			var point := Vector3(x, h, z)
 			if DesertRules.nearest(point, world.plan.shelters).distance_squared_to(point) < 36.0:
 				continue
-		out.append({"gid": gid, "type": type, "pos": Vector3(x, h, z), "yaw": yaw, "s": s})
+		out.append({"gid": gid, "type": type, "pos": Vector3(x, h, z), "yaw": yaw, "s": s, "n": n})
+	return out
+
+
+## 2.19: 2.17까지의 저장은 풀 비율이 달라 칸 안 번호(k)가 밀려 있다. 캔 자리를 같은 뽑기(n)·같은 종류의 지금 번호로 옮긴다.
+## 지금 배치에서 그 자리가 비었거나 종류가 바뀌었으면 버린다(그 자리 채집물은 처음부터 있는 것으로 본다).
+func remap_saved(d: Dictionary, from_layout: int) -> Dictionary:
+	if from_layout >= LAYOUT:
+		return d
+	var out := {}
+	var cache := {}
+	for gid_s in d:
+		var gid := int(gid_s)
+		if gid >= FIXED_BASE or gid < 0:
+			out[str(gid)] = d[gid_s]
+			continue
+		@warning_ignore("integer_division")
+		var ci := gid / 1000
+		@warning_ignore("integer_division")
+		var key := Vector2i(ci % TerrainField.CHUNKS, ci / TerrainField.CHUNKS)
+		if not cache.has(key):
+			var old_by_k := {}
+			for e in _generate(key, from_layout):
+				old_by_k[int(e.gid) % 1000] = e
+			var new_by_n := {}
+			for e in _generate(key, LAYOUT):
+				new_by_n[int(e.n)] = e
+			cache[key] = [old_by_k, new_by_n]
+		var old_e: Variant = cache[key][0].get(gid % 1000)
+		if old_e == null:
+			continue
+		var new_e: Variant = cache[key][1].get(int(old_e.n))
+		if new_e == null or str(new_e.type) != str(old_e.type):
+			continue
+		out[str(new_e.gid)] = d[gid_s]
 	return out
 
 

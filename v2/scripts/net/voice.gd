@@ -26,7 +26,7 @@ var _carry := {"pos": 0.0, "sum": 0.0, "cnt": 0}
 var _pending := PackedFloat32Array()
 var _enc := [0, 0]
 var _hang := 0.0
-var _since_release := 99.0
+var _since_release := 1.0e9
 ## 말하는 사람 peer → {"player", "pb", "last"(ms), "level"}
 var speakers := {}
 ## 검사·화면용 수
@@ -45,7 +45,8 @@ func _process(delta: float) -> void:
 			clear_speakers()
 		sending = false
 		return
-	# 2.18: 끄기면 마이크를 열지 않고, 누르고 말하기는 누르는 동안만 연다(예전에는 함께하는 내내 열려 있었다)
+	# 2.18: 끄기면 마이크를 열지 않는다. 누르고 말하기는 처음 누를 때 열고, 2.19부터는 뗀 뒤에도 잠시(PTT_WARM) 열어 두어
+	# 다음에 누를 때 첫마디가 잘리지 않게 한다(누르지 않는 동안 읽은 소리는 보내지 않고 버린다).
 	var held := ptt_held()
 	_since_release = 0.0 if held else _since_release + delta
 	if testing or VoiceRules.mic_wanted(Settings.mic_mode, held, _since_release):

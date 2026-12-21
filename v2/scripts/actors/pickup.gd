@@ -19,6 +19,14 @@ var bob_t := 0.0
 var taken := false
 ## 2.18: 남아 있는 시간(초). 쓰러질 때 떨군 가방 물건은 더 오래 남는다.
 var lifetime := LIFETIME
+## 2.19: 도구의 남은 쓰임(내구도). -1이면 새것. 떨구거나 건넨 도구는 닳은 만큼 그대로 간다.
+var wear := -1
+## 2.19: 집 안에서 떨군 물건은 벽 밖으로 나가지 않는다(떨군 자리의 집)
+var room: Node = null
+## 2.19: 깊은 물에 가라앉은 물건은 한 번 물가로 떠밀려 온다
+var washed := false
+## 손이 닿지 않는 물 깊이(수면 아래 m)
+const DEEP := 2.4
 
 
 func _ready() -> void:
@@ -40,13 +48,36 @@ func _ready() -> void:
 			m.position = Vector3(cos(a), 0.0, sin(a)) * radius * 1.4
 			m.rotation.y = a * 1.7
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if radius < 0.07 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		# 2.19: 테두리만 은은하게 반짝여 떨어진 물건을 찾기 쉽게 한다
+		m.material_overlay = outline_material()
+		m.set_instance_shader_parameter("center", m.mesh.get_aabb().get_center())
+		m.set_instance_shader_parameter("phase", float(uid % 23) * 0.41 + k * 1.3)
 		add_child(m)
 	if spin == Vector3.ZERO and not resting:
 		spin = Vector3(randf_range(-6, 6), randf_range(-4, 4), randf_range(-6, 6))
 
 
+static var _outline: ShaderMaterial
+
+
+## 2.19: 떨어진 물건 테두리 반짝임(모든 물건이 같은 재질을 나눠 쓴다)
+static func outline_material() -> ShaderMaterial:
+	if _outline == null:
+		_outline = ShaderMaterial.new()
+		_outline.shader = load("res://shaders/pickup_outline.gdshader")
+	return _outline
+
+
 func describe() -> String:
-	return "%s ×%d" % [Items.label(id), amount] if amount > 1 else Items.label(id)
+	var label := "%s ×%d" % [Items.label(id), amount] if amount > 1 else Items.label(id)
+	if wear >= 0 and Durability.tracked(id):
+		label += " · 내구도 %d%%" % int(round(float(wear) / Durability.max_of(id) * 100.0))
+	return label
+
+
+## 2.19: 남은 시간(저장·동료에게 보낼 때)
+func life_left() -> float:
+	return maxf(0.0, lifetime - age)
 
 
 func actions() -> Array[String]:
@@ -74,6 +105,11 @@ func _process(delta: float) -> void:
 	vel.y -= GRAVITY * delta
 	position += vel * delta
 	rotation += spin * delta
+	if room != null:
+		if is_instance_valid(room) and room.is_inside_tree():
+			global_position = room.keep_inside(global_position, radius + 0.12)
+		else:
+			room = null
 	# 2.18: 집 바닥 위에 떨군 물건은 바닥에 놓인다
 	var ground: float = world.ground_at(position)
 	var water := terrain.is_water(position.x, position.z)
@@ -86,6 +122,14 @@ func _process(delta: float) -> void:
 			return
 		vel *= 0.85
 		vel.y = maxf(vel.y, -2.0)
+		# 2.19: 손이 닿지 않는 깊은 물에 가라앉으면 가까운 물가로 떠밀려 온다
+		if not washed and ground < TerrainField.WATER_Y - DEEP and position.y < TerrainField.WATER_Y - 0.6:
+			washed = true
+			var shore: Vector3 = world.shore_near(global_position)
+			if shore.is_finite():
+				global_position = shore + Vector3(0, 0.5, 0)
+				vel = Vector3(0, 1.5, 0)
+				return
 	if position.y < ground + 0.01:
 		position.y = ground + 0.01
 		if absf(vel.y) < 1.4 and Vector2(vel.x, vel.z).length() < 1.0:

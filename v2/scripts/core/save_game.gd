@@ -50,7 +50,9 @@ static func snapshot(world: Node) -> Dictionary:
 	for p in world.pickups.get_children():
 		if p.taken or pickups.size() >= MAX_PICKUPS:
 			continue
-		pickups.append({"id": p.id, "n": p.amount, "x": p.global_position.x, "y": p.global_position.y, "z": p.global_position.z})
+		# 2.19: 남은 시간(l)과 도구 닳음(w)도 남긴다(전에는 불러오면 모두 20분·새것)
+		pickups.append({"id": p.id, "n": p.amount, "x": p.global_position.x, "y": p.global_position.y, "z": p.global_position.z,
+			"l": snappedf(p.life_left(), 1.0), "w": p.wear})
 	# 2.18 꽂아 둔 횃불
 	var torches := []
 	if world.torches != null:
@@ -74,6 +76,7 @@ static func snapshot(world: Node) -> Dictionary:
 		"branches": world.forest.saved_branches(),
 		"twigs": world.forest.saved_twigs(),
 		"gathered": world.scatter.saved(),
+		"scatter_layout": world.scatter.LAYOUT,
 		"pickups": pickups,
 		"vehicles": vehicles,
 		"builds": world.builds.to_save(),
@@ -145,13 +148,20 @@ static func load_into(world: Node) -> bool:
 
 
 static func apply(world: Node, d: Dictionary) -> bool:
+	# 2.19: 배치판 표시가 없는 저장은 2.18(도구 칸 "hotbar"가 있음) 아니면 2.17 이전이다
+	if not d.has("scatter_layout"):
+		var st: Variant = d.get("state", {})
+		d["scatter_layout"] = 2 if st is Dictionary and (st as Dictionary).has("hotbar") else 1
 	world.state.load_dict(d.get("state", {}))
 	apply_world(world, d)
 	for p in world.pickups.get_children():
 		p.free()
 	for pd in d.get("pickups", []):
 		if pd is Dictionary and Items.storable(str(pd.get("id", ""))):
-			world.spawn_pickup(str(pd.id), clampi(int(pd.get("n", 1)), 1, 99), Vector3(float(pd.get("x", 0)), float(pd.get("y", 0)), float(pd.get("z", 0))), Vector3.ZERO)
+			var id := str(pd.id)
+			var life := clampf(float(pd.get("l", 0.0)), 30.0, World.DEATH_DROP_LIFE) if pd.has("l") else 0.0
+			world.spawn_pickup(id, clampi(int(pd.get("n", 1)), 1, 99), Vector3(float(pd.get("x", 0)), float(pd.get("y", 0)), float(pd.get("z", 0))), Vector3.ZERO,
+				true, life, Durability.clean_left(id, pd.get("w", -1)))
 	world.load_fog(str(d.get("fog", "")))
 	world.tutorial.load_dict(d.get("tutorial", {}))
 	world.interact.gun_loaded = bool(d.get("gun_loaded", false))
@@ -168,7 +178,7 @@ static func apply(world: Node, d: Dictionary) -> bool:
 	world.player.held = "hand"
 	world.player.sync_hotbar()
 	if held in Hotbar.ORDER:
-		world.player.select(held)
+		world.player.select(held, false)
 	return true
 
 
@@ -199,7 +209,10 @@ static func apply_world(world: Node, d: Dictionary) -> void:
 	var cut: Variant = d.get("cutting", {})
 	if cut is Dictionary:
 		world.forest.apply_cutting(cut)
-	world.scatter.apply_saved(d.get("gathered", {}))
+	# 2.19: 예전 배치판으로 저장한 캔 자리는 지금 번호로 옮긴다
+	var gathered: Variant = d.get("gathered", {})
+	if gathered is Dictionary:
+		world.scatter.apply_saved(world.scatter.remap_saved(gathered, int(d.get("scatter_layout", world.scatter.LAYOUT))))
 	var vs: Array = d.get("vehicles", [])
 	for v in world.vehicles.get_children():
 		for vd in vs:

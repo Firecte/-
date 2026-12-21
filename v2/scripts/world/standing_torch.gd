@@ -70,6 +70,9 @@ func _process(delta: float) -> void:
 	var rain := 0.0
 	if world != null and world.weather != null:
 		rain = clampf(world.weather.rain, 0.0, 1.0)
+		# 2.19: 지붕 아래(집·오두막 안)에 꽂은 횃불은 비를 맞지 않는다
+		if rain > 0.0 and _roofed():
+			rain = 0.0
 	time_left = maxf(0.0, time_left - delta * (1.0 + rain))
 	if time_left <= 0.0:
 		flame.emitting = false
@@ -80,3 +83,16 @@ func _process(delta: float) -> void:
 			get_tree().create_timer(3.0, false).timeout.connect(queue_free)
 		return
 	light.light_energy = (1.6 + 0.25 * sin(t * 13.0) + 0.15 * sin(t * 31.0)) * clampf(time_left / 20.0, 0.3, 1.0)
+
+
+var _roof_t := 0.0
+var _roof := false
+
+
+## 지붕 아래인가(집을 짓거나 부술 수 있으니 2초마다 다시 본다)
+func _roofed() -> bool:
+	if _roof_t <= 0.0:
+		_roof_t = 2.0
+		_roof = world.cabin_at(global_position + Vector3(0, 0.5, 0)) != null
+	_roof_t -= get_process_delta_time()
+	return _roof

@@ -25,6 +25,11 @@ var fenced := false
 var _fence: MeshInstance3D
 ## 토끼가 마지막으로 갉아먹은 시각(월드 시계, 한동안 다시 먹지 않는다)
 var nibbled_at := -1000.0
+## 2.19 허수아비를 세웠으면 둘레 밭에 까마귀가 내려앉지 못한다(Building.SCARECROW_RANGE)
+var scarecrow := false
+var _scarecrow: MeshInstance3D
+## 까마귀가 마지막으로 쪼아 먹은 시각
+var pecked_at := -1000.0
 
 
 func _ready() -> void:
@@ -55,6 +60,11 @@ func _ready() -> void:
 	_fence.visibility_range_end = 200.0
 	add_child(_fence)
 	refresh_fence()
+	_scarecrow = MeshInstance3D.new()
+	_scarecrow.material_override = Shapes.material(0.9)
+	_scarecrow.visibility_range_end = 220.0
+	add_child(_scarecrow)
+	refresh_scarecrow()
 	_refresh()
 
 
@@ -86,6 +96,48 @@ func refresh_fence() -> void:
 		for y in [0.28, 0.56]:
 			Shapes.stick(st, a + Vector3(0, y, 0), b + Vector3(0, y, 0), 0.022, 0.022, wood.darkened(0.2), 5)
 	_fence.mesh = Shapes.finish(st)
+
+
+## 2.19 허수아비: 팻말 반대쪽 귀퉁이. 말뚝과 팔 막대, 짚 몸통, 헝겊 머리와 밀짚모자, 팔 끝의 짚 다발.
+const SCARECROW_SPOT := Vector3(SIZE * 0.5 + 0.1, 0, -SIZE * 0.5 - 0.1)
+
+
+func refresh_scarecrow() -> void:
+	if _scarecrow == null:
+		return
+	if not scarecrow:
+		_scarecrow.mesh = null
+		return
+	var st := Shapes.begin()
+	var base := SCARECROW_SPOT
+	var p := global_transform * base if is_inside_tree() else position + base
+	base.y = world.terrain.height_at(p.x, p.z) - position.y
+	var wood := Color(0.45, 0.32, 0.2)
+	var straw := Color(0.86, 0.74, 0.42)
+	var cloth := Color(0.62, 0.24, 0.18)
+	var sack := Color(0.8, 0.7, 0.52)
+	Shapes.stick(st, base - Vector3(0, 0.2, 0), base + Vector3(0, 1.75, 0), 0.04, 0.035, wood, 6)
+	Shapes.stick(st, base + Vector3(-0.62, 1.28, 0), base + Vector3(0.62, 1.3, 0), 0.03, 0.03, wood, 5)
+	# 헝겊 웃옷(짚을 넣어 불룩)과 허리 끈
+	Shapes.box(st, Vector3(0.46, 0.52, 0.26), Shapes.xf(base + Vector3(0, 1.08, 0)), cloth)
+	Shapes.box(st, Vector3(0.48, 0.06, 0.28), Shapes.xf(base + Vector3(0, 0.84, 0)), wood.darkened(0.3))
+	for side in [-1.0, 1.0]:
+		Shapes.box(st, Vector3(0.42, 0.18, 0.2), Shapes.xf(base + Vector3(side * 0.34, 1.28, 0)), cloth.darkened(0.1))
+		# 소매 끝 짚 다발
+		for k in 4:
+			var a := float(k) * 1.4
+			Shapes.stick(st, base + Vector3(side * 0.56, 1.29, 0), base + Vector3(side * (0.7 + 0.05 * (k % 2)), 1.2 + 0.06 * sin(a), 0.06 * cos(a)), 0.012, 0.006, straw, 3)
+	# 아랫단 짚
+	for k in 7:
+		var a2 := float(k) / 7.0 * TAU
+		Shapes.stick(st, base + Vector3(cos(a2) * 0.16, 0.86, sin(a2) * 0.09), base + Vector3(cos(a2) * 0.22, 0.66, sin(a2) * 0.13), 0.014, 0.006, straw, 3)
+	# 머리(자루)와 밀짚모자
+	Shapes.ball(st, 0.17, Shapes.xf(base + Vector3(0, 1.52, 0)), sack, 8, 5)
+	Shapes.cyl(st, 0.34, 0.34, 0.03, Shapes.xf(base + Vector3(0, 1.66, 0)), straw, 12)
+	Shapes.cyl(st, 0.12, 0.17, 0.16, Shapes.xf(base + Vector3(0, 1.74, 0)), straw.darkened(0.08), 10)
+	Shapes.box(st, Vector3(0.05, 0.03, 0.02), Shapes.xf(base + Vector3(-0.06, 1.55, -0.16)), Color(0.1, 0.08, 0.06))
+	Shapes.box(st, Vector3(0.05, 0.03, 0.02), Shapes.xf(base + Vector3(0.06, 1.55, -0.16)), Color(0.1, 0.08, 0.06))
+	_scarecrow.mesh = Shapes.finish(st)
 
 
 func _soil_mesh() -> Mesh:
@@ -157,7 +209,7 @@ func actions() -> Array[String]:
 		if owned.size() > 1:
 			lines.append(Controls.hint("attack", "다른 씨앗 고르기"))
 		return lines
-	var fence_line := "울타리를 둘렀어요 · 토끼가 못 들어와요" if fenced else Controls.fmt("울타리가 없으면 토끼가 갉아먹어요 · 짓기 창({build})에서 밭 울타리")
+	var fence_line := guard_line()
 	if ripe():
 		return [Controls.hint("use", "거두기"), fence_line]
 	var left := Farming.seconds_left(crop, planted, s.clock, wet())
@@ -271,11 +323,35 @@ func clear(by_me: bool) -> void:
 		world.net.event("plot", {"at": _at(), "crop": "", "planted": 0.0})
 
 
+## 2.19: 이 밭을 무엇이 지키는지(울타리 = 토끼, 허수아비 = 까마귀)
+func guard_line() -> String:
+	var birds_off: bool = world != null and world.builds != null and world.builds.scared(global_position)
+	if fenced and birds_off:
+		return "울타리와 허수아비가 토끼와 까마귀를 막아요"
+	if fenced:
+		return Controls.fmt("울타리가 토끼를 막아요 · 까마귀는 허수아비로 막아요(짓기 창 {build})")
+	if birds_off:
+		return Controls.fmt("허수아비가 까마귀를 막아요 · 토끼는 울타리로 막아요(짓기 창 {build})")
+	return Controls.fmt("토끼와 까마귀가 먹을 수 있어요 · 짓기 창({build})에서 울타리·허수아비")
+
+
 ## 2.17 토끼가 갉아먹는다(방장이나 혼자일 때). 자람이 되돌아가고, 싹이 작으면 다 먹힌다. 다 먹혔으면 true.
 func nibble() -> bool:
 	if crop == "" or fenced:
 		return false
 	nibbled_at = world.state.clock
+	return _set_back()
+
+
+## 2.19 까마귀가 쪼아 먹는다(방장이나 혼자일 때). 토끼와 같이 자람이 되돌아간다. 다 먹혔으면 true.
+func peck() -> bool:
+	if crop == "":
+		return false
+	pecked_at = world.state.clock
+	return _set_back()
+
+
+func _set_back() -> bool:
 	if growth() <= Farming.NIBBLE:
 		clear(true)
 		return true

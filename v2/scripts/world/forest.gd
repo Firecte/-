@@ -541,13 +541,26 @@ func describe(i: int) -> String:
 	return label + " · 가지를 다 꺾음"
 
 
+## 2.19: 이 나무를 누르면 도끼로 베는가. 도끼를 들었으면 벤다. 맨손(또는 보이기만 하는 도구)이면
+## 곁가지가 남아 있는 동안은 먼저 꺾고, 다 꺾었거나 이미 베는 중이면 가진 도끼를 꺼내 벤다.
+func will_chop(i: int) -> bool:
+	var player: Node = world.player
+	if player == null or not world.state.has_tool("axe"):
+		return false
+	if player.held == "axe":
+		return true
+	if not player.held_auto_axe():
+		return false
+	return cutting.has(i) or branches[i] <= 0
+
+
 func actions(i: int) -> Array[String]:
 	var s: SurvivalState = world.state
 	var out: Array[String] = []
-	if s.has_tool("axe") and world.player.held_auto_axe():
+	if will_chop(i):
 		out.append(Controls.hint("attack", "도끼로 베기"))
 	elif branches[i] > 0:
-		out.append(Controls.hint("attack", "곁가지 잡아 꺾기"))
+		out.append(Controls.hint("attack", "곁가지 잡아 꺾기" + (" · 도끼를 들면 베기" if s.has_tool("axe") else "")))
 	if knots.has(i):
 		out.append("E  송진 받기" if s.has_tool("knife") else "송진을 받으려면 돌칼이 필요해요")
 	elif kinds[i] == Kind.PINE and not cutting.has(i):
@@ -696,10 +709,11 @@ func _make_stump(i: int) -> void:
 		var b1 := Vector3(sin(a1) * r0, -0.25, cos(a1) * r0)
 		var t0 := Vector3(sin(a0) * r1, cut_y, cos(a0) * r1)
 		var t1 := Vector3(sin(a1) * r1, cut_y, cos(a1) * r1)
-		for v in [b0, t1, t0, b0, b1, t1]:
+		# 2.19: 앞면이 바깥·위를 보도록 시계 방향으로 감는다(전에는 뒤집혀 속이 빈 통처럼 보였다)
+		for v in [b0, t0, t1, b0, t1, b1]:
 			st.set_color(bark)
 			st.add_vertex(v)
-		for v in [Vector3(0, cut_y + 0.02, 0), t0, t1]:
+		for v in [Vector3(0, cut_y + 0.02, 0), t1, t0]:
 			st.set_color(wood)
 			st.add_vertex(v)
 	st.generate_normals()

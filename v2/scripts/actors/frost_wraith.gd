@@ -272,7 +272,7 @@ func _process(delta: float) -> void:
 		return
 	if recoil_t > 0.0:
 		recoil_t -= delta
-		var rp := global_position + recoil_dir * 7.0 * delta
+		var rp: Vector3 = world.keep_out_of_cabins(global_position + recoil_dir * 7.0 * delta)
 		rp.y = world.terrain.height_at(rp.x, rp.z) + 0.3
 		global_position = rp
 		return
@@ -289,14 +289,16 @@ func _process(delta: float) -> void:
 		if lunge_t > 0.0:
 			lunge_t -= delta
 			p += lunge_dir * 11.0 * delta
-			if dist < 1.3 and lunge_t > 0.0:
+			if dist < 1.3 and lunge_t > 0.0 and not world.indoors():
 				lunge_t = 0.0
 				world.player_struck(global_position, LUNGE_DAMAGE, "서리귀의 손톱에 할퀴였습니다")
-		elif lunge_cd <= 0.0 and world.state.ember < LUNGE_EMBER and dist < 7.0 and fade > 0.8:
+		elif lunge_cd <= 0.0 and world.state.ember < LUNGE_EMBER and dist < 7.0 and fade > 0.8 and not world.indoors():
 			lunge_t = 0.6
 			lunge_cd = 5.5
 			lunge_dir = Vector3(player.x - p.x, 0, player.z - p.z).normalized()
 			world.sound.play_at(world, p + Vector3(0, 1.6, 0), "wraith_lunge", 4.0, 30.0)
+	# 2.19: 벽을 세운 집 안으로는 들어오지 못한다
+	p = world.keep_out_of_cabins(p)
 	p.y = world.terrain.height_at(p.x, p.z) + sin(t * 1.7) * 0.12
 	global_position = p
 	var look := player
@@ -331,13 +333,13 @@ func _ash_step(delta: float, player: Vector3) -> Vector3:
 	if target_fire != null and dist < 1.8:
 		smothering = true
 		target_fire.smother(SMOTHER_RATE * delta)
-	elif target_fire == null and Vector2(player.x - p.x, player.z - p.z).length() < 3.2:
+	elif target_fire == null and Vector2(player.x - p.x, player.z - p.z).length() < 3.2 and not world.indoors():
 		leeching = true
 		world.state.ember = maxf(0.0, world.state.ember - LEECH_RATE * delta)
 	return p
 
 
 func chill() -> float:
-	if kind != "frost" or fade < 0.4 or banished:
+	if kind != "frost" or fade < 0.4 or banished or world.indoors():
 		return 0.0
 	return chill_at(global_position.distance_to(world.player_position())) * fade

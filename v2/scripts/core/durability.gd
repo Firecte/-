@@ -80,3 +80,38 @@ static func clean(raw: Variant) -> Dictionary:
 				if n < max_of(k):
 					out[k] = n
 	return out
+
+
+## 2.19: 바닥 물건·저장·동료에게서 온 '남은 횟수'를 고친다. -1은 새것(닳지 않는 것도 -1).
+static func clean_left(id: String, raw: Variant) -> int:
+	if not tracked(id) or not (raw is int or raw is float):
+		return -1
+	var n := int(raw)
+	if n < 0 or n >= max_of(id):
+		return -1
+	return maxi(1, n)
+
+
+## 2.19: 내가 가진 것의 남은 횟수(새것이면 -1). 떨굴 때 바닥 물건에 옮겨 담는다.
+static func left_or_new(state: SurvivalState, id: String) -> int:
+	if not tracked(id) or not state.wear.has(id):
+		return -1
+	return left(state, id)
+
+
+## 2.19: 주운 도구의 남은 횟수를 내 것으로 삼는다(-1이면 새것)
+static func take(state: SurvivalState, id: String, left_n: int) -> void:
+	if not tracked(id):
+		return
+	if left_n < 0 or left_n >= max_of(id):
+		state.wear.erase(id)
+	else:
+		state.wear[id] = maxi(1, left_n)
+
+
+## 2.19: 바닥 도구가 내 것보다 많이 남았는가(이미 가진 도구를 주울 때 바꿔 쥘지)
+static func better(state: SurvivalState, id: String, ground_left: int) -> bool:
+	if not tracked(id):
+		return false
+	var theirs := max_of(id) if ground_left < 0 else ground_left
+	return theirs > left(state, id)

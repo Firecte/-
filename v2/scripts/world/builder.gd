@@ -10,6 +10,14 @@ extends Node3D
 const LURE_RANGE := 28.0
 const NIBBLE_GAP := 90.0
 const GUARD_RANGE := 7.0
+## 2.19 까마귀: 한 밭을 다시 쪼아 먹기까지(월드 시계 초), 1초마다 밭마다 떼가 날아올 확률,
+## 사람이 이만큼 가까우면 내려앉지 않고 앉아 있던 떼도 날아간다, 이 안에 쉬는 떼를 부른다(없으면 멀리서 작은 떼가 온다),
+## 한꺼번에 밭에 오는 떼 수
+const RAID_GAP := 150.0
+const RAID_CHANCE := 0.025
+const RAID_SCARE := 9.0
+const RAID_FROM := 120.0
+const RAID_MAX := 2
 
 var world: Node
 var placing := ""
@@ -221,6 +229,9 @@ func attach_problem(kind: String, t: Node) -> String:
 		"fence":
 			if t.fenced:
 				return "이 밭에는 울타리가 이미 있어요"
+		"scarecrow":
+			if t.scarecrow:
+				return "이 밭에는 허수아비가 이미 있어요"
 	return ""
 
 
@@ -435,6 +446,9 @@ func furnish(kind: String, t: Node, fuel: float = -1.0) -> void:
 		"fence":
 			t.fenced = true
 			t.refresh_fence()
+		"scarecrow":
+			t.scarecrow = true
+			t.refresh_scarecrow()
 
 
 ## 침대가 생긴 자리에 내가 서 있으면 침대 곁으로 비킨다
@@ -458,6 +472,8 @@ func _furnished(kind: String, at: Vector3) -> void:
 			world.state.note("침대를 놓았어요 · 누워 보면({use}) 쓰러져도 이 집에서 다시 시작해요")
 		"fence":
 			world.state.note("밭에 울타리를 둘렀어요 · 이제 토끼가 작물을 먹지 못해요")
+		"scarecrow":
+			world.state.note("허수아비를 세웠어요 · 둘레 %dm 밭에는 까마귀가 내려앉지 못해요" % int(Building.SCARECROW_RANGE))
 	world.tutorial_event("build_" + kind)
 
 
@@ -475,7 +491,7 @@ func check_remote_furnish(kind: String, at: Vector3) -> String:
 		return "집이나 밭을 찾지 못했어요"
 	var why_not := attach_problem(kind, t)
 	if why_not != "":
-		return why_not.replace("이 집에는", "동료가 먼저 놓아 이 집에는").replace("이 밭에는", "동료가 먼저 둘러 이 밭에는")
+		return why_not.replace("이 집에는", "동료가 먼저 놓아 이 집에는").replace("이 밭에는", "동료가 먼저 %s 이 밭에는" % ("세워" if kind == "scarecrow" else "둘러"))
 	furnish(kind, t)
 	var tp: Vector3 = t.global_position
 	world.net.event("furnish", {"kind": kind, "at": [tp.x, tp.y, tp.z]})
@@ -596,6 +612,7 @@ func _after_bag_change(id: String) -> void:
 func _pests() -> void:
 	if world == null or not world.playing or (world.net != null and world.net.is_client()):
 		return
+	_bird_raids()
 	var crops: Array = plots().filter(func(pl: Node) -> bool: return pl.crop != "" and not pl.fenced)
 	if crops.is_empty():
 		return
@@ -636,13 +653,115 @@ func nibble(pl: Node) -> void:
 		world.net.event("nibble", {"at": [at.x, at.y, at.z], "crop": name, "gone": gone})
 
 
-func nibble_note(at: Vector3, crop_name: String, gone: bool) -> void:
+func nibble_note(at: Vector3, crop_name: String, gone: bool, by: String = "rabbit") -> void:
 	if world.player == null or world.player.global_position.distance_to(at) > 70.0:
+		return
+	if by == "crow":
+		if gone:
+			world.state.note("까마귀가 밭의 %s 싹을 다 쪼아 먹었어요! 짓기 창({build})에서 허수아비를 세워요" % crop_name)
+		else:
+			world.state.note("까마귀가 밭의 %s 쪼아 먹었어요 · 허수아비를 세우면 막을 수 있어요" % Korean.josa(crop_name, "을"))
 		return
 	if gone:
 		world.state.note("토끼가 밭의 %s 싹을 다 먹어 버렸어요! 짓기 창({build})에서 밭 울타리를 둘러요" % crop_name)
 	else:
 		world.state.note("토끼가 밭의 %s 갉아먹었어요 · 울타리를 두르면 막을 수 있어요" % Korean.josa(crop_name, "을"))
+
+
+# ── 2.19 까마귀 ──────────────────────────────────────
+
+## 허수아비가 지키는 자리인가(둘레 SCARECROW_RANGE 안 밭에 허수아비가 있다)
+func scared(at: Vector3) -> bool:
+	for pl in plots():
+		if pl.scarecrow and _flat(pl.global_position, at) < Building.SCARECROW_RANGE:
+			return true
+	return false
+
+
+func _raider_of(pl: Node) -> Node:
+	for f in get_tree().get_nodes_in_group("flock"):
+		if f.kind == "crow" and f.raid_plot == pl:
+			return f
+	return null
+
+
+## 방장(또는 혼자): 낮에 사람이 멀고 허수아비가 없는 밭에 까마귀 떼를 부른다. 사람이 다가오거나 허수아비가 서면 날려 보낸다.
+func _bird_raids() -> void:
+	var raiding := 0
+	for f in get_tree().get_nodes_in_group("flock"):
+		if f.kind == "crow" and f.raid_plot != null:
+			raiding += 1
+	for pl in plots():
+		var at: Vector3 = pl.global_position
+		var raider := _raider_of(pl)
+		var guard: Dictionary = world.nearest_player(at)
+		var person_near: bool = float(guard.dist) < RAID_SCARE
+		if raider != null:
+			if person_near or pl.crop == "" or scared(at):
+				for f in get_tree().get_nodes_in_group("flock"):
+					if f.kind == "crow" and f.raid_plot == pl:
+						f.end_raid(guard.pos if person_near else at + Vector3(1, 0, 0))
+			continue
+		if pl.crop == "" or person_near or world.state.is_night() or raiding >= RAID_MAX:
+			continue
+		if world.state.clock - pl.pecked_at < RAID_GAP or scared(at) or _rng.randf() >= RAID_CHANCE:
+			continue
+		if send_crows(pl, guard.pos):
+			raiding += 1
+
+
+## 가까이 쉬는 까마귀 떼를 밭으로 보낸다. 없으면 사람 반대쪽 멀리서 작은 떼가 날아온다. 보냈으면 true.
+func send_crows(pl: Node, person: Vector3) -> bool:
+	var at: Vector3 = pl.global_position
+	var best: Node = null
+	var bd := RAID_FROM
+	for f in get_tree().get_nodes_in_group("flock"):
+		if f.kind != "crow" or f.mode != "rest" or f.raid_plot != null or f.alive_count() == 0:
+			continue
+		var d := _flat(f.center, at)
+		if d < bd:
+			bd = d
+			best = f
+	if best == null:
+		var away := Vector3(at.x - person.x, 0, at.z - person.z)
+		var base_a := atan2(away.z, away.x) if away.length() > 0.5 else _rng.randf() * TAU
+		for k in 12:
+			var a := base_a + _rng.randf_range(-1.0, 1.0)
+			var p := at + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(70.0, 100.0)
+			if not world.terrain.inside(p.x, p.z, 40.0) or world.terrain.is_water(p.x, p.z):
+				continue
+			p.y = world.terrain.height_at(p.x, p.z)
+			var f := Node3D.new()
+			f.set_script(load("res://scripts/actors/flock.gd"))
+			f.setup(world, "crow", p, _rng.randi_range(3, 5), _rng.randi())
+			f.visitor = true
+			world.birds.add_child(f)
+			best = f
+			break
+	if best == null:
+		return false
+	best.start_raid(pl)
+	return true
+
+
+## 떼가 밭에 내려앉았다: 가까운 사람에게 알린다
+func crows_landed(pl: Node) -> void:
+	if world.player != null and world.player.global_position.distance_to(pl.global_position) < 80.0:
+		world.state.note("까마귀 떼가 밭에 내려앉았어요! 다가가면 날아가요")
+
+
+## 내려앉은 떼가 다 쪼았다(방장이나 혼자일 때)
+func bird_peck(pl: Node) -> void:
+	if pl == null or not is_instance_valid(pl) or pl.crop == "" or scared(pl.global_position):
+		return
+	var name: String = Farming.CROPS[pl.crop]["name"]
+	var gone: bool = pl.peck()
+	var at: Vector3 = pl.global_position
+	world.sound.play_at(world, at, "harvest", -10.0, 20.0)
+	Fx.burst(world, at + Vector3(0, 0.3, 0), "leaf")
+	nibble_note(at, name, gone, "crow")
+	if world.net != null:
+		world.net.event("nibble", {"at": [at.x, at.y, at.z], "crop": name, "gone": gone, "by": "crow"})
 
 
 # ── 놓기·올리기 ──────────────────────────────────────
@@ -783,6 +902,8 @@ func to_save() -> Array:
 			d["crop"] = n.crop
 			d["planted"] = n.planted
 			d["fenced"] = n.fenced
+			if n.scarecrow:
+				d["scarecrow"] = true
 		out.append(d)
 	return out
 
@@ -824,6 +945,8 @@ func apply_saved(list: Variant) -> void:
 					plots_n += 1
 					if bool(d.get("fenced", false)):
 						furnish("fence", pl)
+					if bool(d.get("scarecrow", false)):
+						furnish("scarecrow", pl)
 			"chest":
 				if chests_n < Building.MAX_CHESTS:
 					# 집 안 상자는 바닥 높이를 저장된 값으로(땅보다 높다)
@@ -860,6 +983,11 @@ func _ghost_mesh(kind: String) -> Mesh:
 				for s2 in [-1.0, 1.0]:
 					Shapes.box(st, Vector3(h * 2.0, 0.7, 0.06), Shapes.xf(Vector3(0, 0.35, s2 * h)), c)
 					Shapes.box(st, Vector3(0.06, 0.7, h * 2.0), Shapes.xf(Vector3(s2 * h, 0.35, 0)), c)
+			"scarecrow":
+				var sp: Vector3 = load("res://scripts/world/farm_plot.gd").SCARECROW_SPOT
+				Shapes.box(st, Vector3(0.08, 1.75, 0.08), Shapes.xf(sp + Vector3(0, 0.88, 0)), c)
+				Shapes.box(st, Vector3(1.24, 0.08, 0.08), Shapes.xf(sp + Vector3(0, 1.29, 0)), c)
+				Shapes.box(st, Vector3(1.8, 0.04, 1.8), Shapes.xf(Vector3(0, 0.03, 0)), c)
 			_:
 				Shapes.box(st, Vector3(1.8, 0.12, 1.8), Shapes.xf(Vector3(0, 0.06, 0)), c)
 	return Shapes.finish(st)
